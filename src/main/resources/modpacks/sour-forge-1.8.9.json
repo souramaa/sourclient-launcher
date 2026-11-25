@@ -1,0 +1,17 @@
+{
+  "id": "sour-forge-1.8.9",
+  "name": "Sour Forge 1.8.9 Starter",
+  "description": "Manifest-driven 1.8.9 Forge modpack support. Drop legally redistributable jars into bundled-mods/sour-forge-1.8.9/mods or add verified URLs here. On launch, jars in the profile mods/ folder that duplicate built-in Sour Client features (crosshair, block overlay, FOV, etc.) are moved to sourclient/superseded-mods/ so Sour Client Mods / Edit HUD stay the single settings UI.",
+  "mods": [
+    {
+      "id": "local-dropin-slot-1",
+      "fileName": "README-local-mods.txt",
+      "url": "",
+      "sha1": "",
+      "note": "Place your own redistributable 1.8.9 performance jars in the external bundled-mods folder.",
+      "enabled": true,
+      "supportedVersions": ["1.8.9"],
+      "supportedLoaders": ["forge"]
+    }
+  ]
+}

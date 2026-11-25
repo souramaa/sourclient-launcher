@@ -1,0 +1,92 @@
+[package]
+name = "sourclient-launcher"
+version = "0.1.0"
+description = "SourClient launcher - Tauri shell (Rust migration, Phase 0)"
+edition = "2021"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset", "tray-icon", "image-ico"] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-notification = "2"
+# Only for ResizeDirection, which tauri 2 does not re-export.
+tauri-runtime = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+base64 = "0.22"
+tokio = { version = "1", features = ["sync", "time"] }
+png = "0.17"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+# Core-mod hashes (coremods.rs): SHA-256 for the bundled jars, SHA-512 for the Modrinth pins.
+sha2 = "0.10"
+
+[dev-dependencies]
+
+[target.'cfg(windows)'.dependencies]
+# The WebView2 COM types wry already links (same versions as Cargo.lock), for the low-memory hint while the
+# window is minimized or in the tray (shell::memory_low). windows-core 0.62 is the one webview2-com is built on.
+webview2-com = "0.39"
+windows-core = "0.62"
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Imaging",
+    "Win32_Networking_WinHttp",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_DataExchange",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
+    "Win32_Storage_Xps",
+    "Win32_System_SystemInformation",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(not(windows))'.dependencies]
+# unixdesk.rs: per-thread nice for scan/thumbnail threads, EXDEV for the Trash; screenshot thumbnails.
+libc = "0.2"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+# http.rs off Windows: ureq on rustls (bundled roots) for WinHTTP, RustCrypto for BCrypt's SHA-1/MD5/SHA-384.
+ureq = "2"
+sha1 = "0.10"
+md5 = { package = "md-5", version = "0.10" }
+# msauth PKCE + rollout draw (BCryptGenRandom on Windows); update signature (BCryptVerifySignature on Windows).
+getrandom = "0.2"
+rsa = { version = "0.9", default-features = false, features = ["std"] }
+sha2 = { version = "0.10", features = ["oid"] }
+# dpapi.rs off Windows (tokenlock.rs): AES-256-GCM, key in the Secret Service over libdbus (rust crypto for the
+# session, so no OpenSSL to match per distro), else a 0600 key file.
+aes-gcm = "0.10"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# tokenlock.rs on a Mac: the key lives in the login Keychain.
+keyring = { version = "3", features = ["apple-native"] }
+# maclights.rs: the window buttons centred on the page's top bar (the same calls tao makes for its inset).
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSButton", "NSControl", "NSResponder", "NSView", "NSWindow"] }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# shot.rs capture mode on Linux: WebKitGTK's own snapshot of the page (the versions Tauri/wry already link).
+webkit2gtk = "2.0"
+cairo-rs = { version = "0.18", features = ["png"] }
+gio = "0.18"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

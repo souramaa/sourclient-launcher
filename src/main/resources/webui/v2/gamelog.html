@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Game log</title>
+<style>
+@font-face { font-family: 'Figtree'; src: url('../fonts/Figtree-Variable.woff2') format('woff2'); font-weight: 300 900; font-display: block; }
+:root { --bg: #0C0C0D; --bar: #141416; --line: rgba(255,255,255,.07); --fg: #EEEEF0; --dim: #8B8B93; --zest: #2FC24A; --warn: #E8B44A; --err: #F06A6A; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 13px/1.4 Figtree, 'Segoe UI', sans-serif; }
+body { display: flex; flex-direction: column; }
+header { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: var(--bar); border-bottom: 1px solid var(--line); }
+header b { font-weight: 700; font-size: 14px; }
+.st { display: inline-flex; align-items: center; gap: 6px; color: var(--dim); font-size: 12px; }
+.st i { width: 8px; height: 8px; border-radius: 50%; background: var(--zest); }
+.st.off i { background: var(--dim); }
+.grow { flex: 1; }
+input { background: #1C1C1F; border: 1px solid var(--line); color: var(--fg); border-radius: 8px; padding: 6px 10px; font: inherit; width: 200px; outline: none; }
+input:focus { border-color: rgba(47,194,74,.6); }
+button { background: #1C1C1F; border: 1px solid var(--line); color: var(--fg); border-radius: 8px; padding: 6px 12px; font: inherit; font-weight: 600; cursor: pointer; }
+button:hover { background: #242428; }
+button.on { border-color: rgba(47,194,74,.6); color: var(--zest); }
+#log { flex: 1; overflow: auto; margin: 0; padding: 10px 14px 14px; font: 12px/1.5 Consolas, 'Cascadia Mono', monospace; white-space: pre-wrap; word-break: break-word; }
+#log div.w { color: var(--warn); }
+#log div.e { color: var(--err); }
+#log div.hide { display: none; }
+#empty { color: var(--dim); padding: 18px 14px; font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <b id="name">Game log</b><span class="st" id="st"><i></i><span>Running</span></span>
+  <span class="grow"></span>
+  <input id="find" type="search" placeholder="Filter lines" spellcheck="false" autocomplete="off">
+  <button id="follow" class="on" title="Keep the newest line in view">Follow</button>
+  <button id="copy" title="Copy the whole log">Copy</button>
+</header>
+<div id="empty">Waiting for the game to write its first line…</div>
+<pre id="log"></pre>
+<script src="../bridge.js"></script>
+<script src="gamelog.js"></script>
+</body>
+</html>

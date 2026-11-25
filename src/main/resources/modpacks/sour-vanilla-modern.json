@@ -1,0 +1,17 @@
+{
+  "id": "sour-vanilla-modern",
+  "name": "Sour Vanilla Modern Starter",
+  "description": "Manifest-driven modern version pack support. Use for resource packs, lightweight helper jars, or future verified client-side downloads.",
+  "mods": [
+    {
+      "id": "local-dropin-slot-1",
+      "fileName": "README-local-mods.txt",
+      "url": "",
+      "sha1": "",
+      "note": "Place legal redistributable jars into bundled-mods/sour-vanilla-modern/mods if you want them copied automatically.",
+      "enabled": true,
+      "supportedVersions": ["latest-release"],
+      "supportedLoaders": ["vanilla"]
+    }
+  ]
+}

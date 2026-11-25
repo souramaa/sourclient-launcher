@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "atlas": {
+    "width": 1024,
+    "height": 512,
+    "scale": 16
+  },
+  "designs": [
+    {
+      "id": "minimal",
+      "name": "Minimal",
+      "note": "Plain cloth, the logo centred. No border."
+    },
+    {
+      "id": "classic",
+      "name": "Classic",
+      "note": "Plain cloth in gold trim, the logo centred."
+    },
+    {
+      "id": "medallion",
+      "name": "Medallion",
+      "note": "The logo radiating light, SOUR GOLD under it. Framed."
+    },
+    {
+      "id": "prism",
+      "name": "Prism",
+      "note": "Faceted metal like a cut gem, the logo set in it."
+    }
+  ],
+  "colours": [
+    {
+      "id": "gold",
+      "name": "Gold",
+      "role": null,
+      "swatch": [
+        "#FFE38A",
+        "#C08A26",
+        "#8C6118"
+      ]
+    },
+    {
+      "id": "rose",
+      "name": "Rose Gold",
+      "role": null,
+      "swatch": [
+        "#FFD6C8",
+        "#BD7668",
+        "#8E4E46"
+      ]
+    },
+    {
+      "id": "platinum",
+      "name": "Platinum",
+      "role": null,
+      "swatch": [
+        "#F2F6F8",
+        "#8995A0",
+        "#58646E"
+      ]
+    },
+    {
+      "id": "zest",
+      "name": "Zest",
+      "role": null,
+      "swatch": [
+        "#B8F26A",
+        "#469E1E",
+        "#2F7414"
+      ]
+    },
+    {
+      "id": "beta",
+      "name": "Beta Tester",
+      "role": "beta",
+      "swatch": [
+        "#B8F6EF",
+        "#2AA9A0",
+        "#17665F"
+      ]
+    },
+    {
+      "id": "developer",
+      "name": "Developer",
+      "role": "developer",
+      "swatch": [
+        "#E9203E",
+        "#81081E",
+        "#510513"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "solid",
+      "name": "Solid edges"
+    },
+    {
+      "id": "wrap",
+      "name": "Wrap around"
+    }
+  ]
+}

@@ -1,0 +1,170 @@
+/*
+ * Obsidian Rail design tokens.
+ *
+ * This file is the single source of colour and geometry for the whole UI. Nothing below it should
+ * hardcode a hex value; if a screen needs a colour that is not here, the colour is wrong or the
+ * token is missing.
+ *
+ * The accent and background values are OVERWRITTEN AT RUNTIME (the accent-preset and light-mode
+ * settings) via inline custom properties on :root. The values here are the factory defaults, i.e.
+ * what a first run sees before any preference is applied.
+ */
+
+@font-face {
+  font-family: 'Bebas Neue';
+  src: url('fonts/BebasNeue-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'InterSC';
+  src: url('fonts/Inter-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'InterSC';
+  src: url('fonts/Inter-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-display: swap;
+}
+
+:root {
+  /* Surfaces. The rail and the chrome are ONE surface (#111826) and it sits ABOVE the ground, not
+     below it — the overhaul spec's token table, which is a deliberate reversal of the old ladder.
+     The frame now reads as a lit shell holding a darker stage, instead of three near-black steps
+     nobody could tell apart.
+
+     NOTE: the bundled reference HTML still carries the old split (#0d121a / #0a0e15) in its theme
+     table; the design token table supersedes it and is what this follows. */
+  --rail: #111826;
+  --chrome: #111826;
+  --ground: #0b0f16;
+  --card: #141b26;
+  --well: #1a2230;
+  --brd: rgba(235, 240, 247, 0.08);
+  --brd-strong: rgba(235, 240, 247, 0.10);
+
+  --text: #ebf0f7;
+  --text-2: #9aa5b4;
+  --text-3: #616b7a;
+  --text-4: #3d4757;
+
+  /* Two greens on purpose. --accent is the FILL of a primary button; --zest is the readable one
+     used for text, caret bars and hairlines, because --accent on a dark background fails contrast
+     at small sizes. */
+  --accent: #087815;
+  --accent-hover: #0aa01d;
+  --zest: #2fc24a;
+  /*
+   * The same two colours as bare `r, g, b` triples, so a tinted surface can write
+   * `rgba(var(--zest-rgb), .13)` instead of hardcoding the house green at some alpha.
+   *
+   * This is what made the accent picker look half-finished: --accent and --zest were repointed at
+   * runtime, but roughly forty tinted surfaces — chips, Equip buttons, focus rings, switch fills,
+   * sparkline bars, the drop zone, every `.on` state — spelled the green out as
+   * `rgba(47, 194, 74, …)` and therefore stayed green forever. Set the accent to purple and the page
+   * came back two-tone.
+   *
+   * These are written alongside --accent/--zest. The page still never computes a colour; it only
+   * varies the alpha, which is a shading decision rather than a hue one.
+   */
+  --accent-rgb: 8, 120, 21;
+  --zest-rgb: 47, 194, 74;
+  --gold: #e7c46b;
+  /* Same colour as a bare triple, so a tinted surface (the amber cape-check mark) can shade it
+     without hardcoding the hue - the pattern the accent-picker note above explains. */
+  --gold-rgb: 231, 196, 107;
+  --danger: #e5624d;
+  --danger-rgb: 229, 98, 77;
+
+  --r: 12px;
+  --r2: 10px;
+
+  /*
+   * Headings are InterSC 700, UPPERCASE, opened out.
+   *
+   * The earlier note here argued that uppercase turns a multi-word label ("Player Lookup",
+   * "Registry & Config") into a shout. That was true of the setting it described — 26px all-caps
+   * Bebas, a condensed display face at heading size. It is not true of what replaced it: Inter 700
+   * at a REDUCED size with generous tracking reads as a machined label, which is what a heading in
+   * a launcher chrome should be. The three parts are one decision and only work together:
+   *
+   *   case      uppercase
+   *   tracking  .06em — caps set at sentence-case tracking always look jammed
+   *   size      DOWN roughly 30% — caps have no descenders and every letter is at cap height, so
+   *             the same px reads about a third larger. --h2 26 -> 21 keeps the optical weight a
+   *             page title had before, rather than making every screen shout its own name.
+   *
+   * --head-track-tight is the OLD value, kept for the large sentence-case display text that is not
+   * a heading — the Gold claim, plan prices, the ladder rung. Those are still set in --head and
+   * still want their letters pulled in; handing them the caps tracking would space out a running
+   * sentence at 48px. Two tokens because there are genuinely two jobs.
+   *
+   * --brand is a brand mark, not a heading: the "Sour Client" wordmark (title-bar pill and the Home
+   * splash) and the PLAY label. Those keep Bebas. Anything else reaching for --brand is a mistake.
+   */
+  --head: 'InterSC', 'Segoe UI', system-ui, sans-serif;
+  --head-wt: 700;
+  --head-case: uppercase;
+  --head-track: .06em;
+  --head-track-tight: -0.015em;
+  --brand: 'Bebas Neue', 'InterSC', sans-serif;
+  --body: 'InterSC', 'Segoe UI', system-ui, sans-serif;
+  --mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+
+  /* --hero is the ONE size not reduced: it belongs to the Gold claim, which is a sentence and stays
+     sentence case, so the caps correction above does not apply to it. */
+  --hero: 48px;
+  --h1: 24px;
+  --h2: 21px;
+  --h3: 15px;
+
+  --rail-w-open: 236px;
+  --rail-w-compact: 76px;
+  --chrome-h: 46px;
+}
+
+* { box-sizing: border-box; }
+
+/* The `hidden` attribute must win.
+   The UA stylesheet implements it as `[hidden] { display: none }`, which ANY class rule setting a
+   display outranks — so a card styled `display: flex` stays on screen while the code that set
+   `hidden = true` believes it is gone. That is how the empty-state message ended up sitting under
+   a full table of results. */
+[hidden] { display: none !important; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--ground);
+  color: var(--text);
+  font-family: var(--body);
+  -webkit-font-smoothing: antialiased;
+  /* This is a desktop app window, not a document. Text selection and the context menu are the two
+     things that most give away a webview pretending to be native. */
+  user-select: none;
+  cursor: default;
+}
+
+input, textarea { user-select: text; }
+
+a { color: var(--zest); text-decoration: none; }
+a:hover { color: var(--accent-hover); }
+
+button { font-family: inherit; cursor: pointer; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: rgba(235, 240, 247, 0.10);
+  border-radius: 6px;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(235, 240, 247, 0.20);
+  background-clip: padding-box;
+}

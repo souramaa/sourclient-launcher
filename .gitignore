@@ -1,0 +1,4 @@
+target/
+launcher-rs/target/
+node_modules/
+*.log
