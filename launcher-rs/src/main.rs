@@ -16,6 +16,7 @@ mod log;
 mod maclights;
 mod armlwjgl;
 mod accounts;
+mod gamekey;
 mod shared;
 mod discord;
 mod actions;

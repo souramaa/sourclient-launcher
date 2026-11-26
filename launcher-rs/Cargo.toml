@@ -23,6 +23,10 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 # Core-mod hashes (coremods.rs): SHA-256 for the bundled jars, SHA-512 for the Modrinth pins.
 sha2 = "0.10"
+# gamekey.rs: the token fields of the files a game reads (accounts.json, backend-session.json, active-account.json)
+# are sealed AES-256-GCM under a launcher-held key the game gets in its environment, never on disk in the profile.
+aes-gcm = "0.10"
+getrandom = "0.2"
 
 [dev-dependencies]
 
@@ -61,13 +65,9 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 ureq = "2"
 sha1 = "0.10"
 md5 = { package = "md-5", version = "0.10" }
-# msauth PKCE + rollout draw (BCryptGenRandom on Windows); update signature (BCryptVerifySignature on Windows).
-getrandom = "0.2"
+# update signature (BCryptVerifySignature on Windows). getrandom is a common dependency now (gamekey.rs).
 rsa = { version = "0.9", default-features = false, features = ["std"] }
 sha2 = { version = "0.10", features = ["oid"] }
-# dpapi.rs off Windows (tokenlock.rs): AES-256-GCM, key in the Secret Service over libdbus (rust crypto for the
-# session, so no OpenSSL to match per distro), else a 0600 key file.
-aes-gcm = "0.10"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # tokenlock.rs on a Mac: the key lives in the login Keychain.

@@ -39,6 +39,63 @@ Some good places to start if you want to check our work:
 | Which files does it write, and where? | [`install.rs`](launcher-rs/src/install.rs), [`gamefiles.rs`](launcher-rs/src/gamefiles.rs) |
 | What does my public player profile share? | [`privacy.rs`](launcher-rs/src/privacy.rs) |
 
+## What the launcher does on your computer
+
+A short, complete list, with the file to read for each part.
+
+### Your sign-in
+
+- **Your Microsoft and Minecraft tokens are encrypted on disk.** On Windows they are locked with Windows'
+  own encryption (DPAPI), so only your Windows account on that PC can open them. On macOS and Linux they are
+  sealed with AES-256 under a key kept in your system keyring, or in a private key file only you can read.
+  See [`dpapi.rs`](launcher-rs/src/dpapi.rs) and [`tokenlock.rs`](launcher-rs/src/tokenlock.rs).
+- **Your Minecraft token only goes to Mojang.** To prove you own your account, the launcher does the same
+  "join" handshake as connecting to any Minecraft server. Sour Client's server receives your username, your
+  UUID and a one-time code. See [`handshake.rs`](launcher-rs/src/handshake.rs).
+- **The tokens the game needs are encrypted too.** The in-game account switcher reads a small file in your
+  game folder. Its tokens are sealed with a key that only the game the launcher starts is given, through
+  its environment, so a copied or shared game folder holds nothing usable.
+  See [`gamekey.rs`](launcher-rs/src/gamekey.rs).
+- **Tokens are kept out of every log file.**
+
+### Every website it talks to
+
+| Who | Why |
+| --- | --- |
+| Microsoft and Xbox (`login.live.com`, `login.microsoftonline.com`, `*.auth.xboxlive.com`) | Signing you in |
+| Mojang (`api.minecraftservices.com`, `sessionserver.mojang.com`, `piston-meta.mojang.com`, `libraries.minecraft.net`, `resources.download.minecraft.net`, `textures.minecraft.net`) | Your profile and skin, and the game files |
+| Sour Client (`api.sourclient.com`, `updates.sourclient.com`, `downloads.sourclient.com`) | Your plan and cosmetics, friends, playtime, and launcher updates |
+| Modrinth and CurseForge (`api.modrinth.com`, `cdn.modrinth.com`, `*.forgecdn.net`) | Mods you choose to install |
+| Adoptium and Azul (`api.adoptium.net`, `cdn.azul.com`) | The Java runtime the game needs |
+| Forge and Fabric (`maven.minecraftforge.net`, `maven.fabricmc.net`, `repo1.maven.org`) | The mod loaders |
+| OptiFine (`optifine.net`) | OptiFine, when you install it |
+
+The launcher's own window is locked down by its content security policy (see
+[`tauri.conf.json`](launcher-rs/tauri.conf.json)): the interface can display images from the web and can send
+nothing anywhere. Every network call goes through the Rust code listed above. There is no analytics or tracking code in the
+launcher. What Sour Client's server keeps about you is set out in the
+[privacy policy](https://sourclient.com/privacy).
+
+### Every program it starts
+
+| Program | When |
+| --- | --- |
+| Java | When you press Play. It runs Minecraft with your profile's settings ([`run.rs`](launcher-rs/src/run.rs)) |
+| The updater | When you accept an update. A small PowerShell window, built into the launcher, waits for the launcher to close and runs the signed installer behind the normal Windows admin prompt ([`update/apply.rs`](launcher-rs/src/update/apply.rs)). Its command line uses `-ExecutionPolicy Bypass -WindowStyle Hidden`, which only applies to that one built-in script |
+| `reg` | Only when you switch on "Start with Windows", and again to remove it when you switch it off ([`settings.rs`](launcher-rs/src/settings.rs)) |
+| `mklink /J` | To share a folder, such as your worlds, between two profiles ([`shared.rs`](launcher-rs/src/shared.rs)) |
+| Explorer or your file manager | To show a screenshot or a folder you asked to open |
+| `pkexec` (Linux) | Only when you click Install for an optional extra such as FFmpeg. Your password goes into your desktop's own prompt ([`linuxtools.rs`](launcher-rs/src/linuxtools.rs)) |
+
+When you press Stop, the launcher ends the game it started and anything that game started, and nothing
+else ([`play.rs`](launcher-rs/src/play.rs)).
+
+### Files it reads outside its own folders
+
+Only when you use **Import from another client**: it reads the game folder location, your game settings,
+OptiFine settings, server list and HUD layout from that client, and copies them into a new profile. It
+never opens another client's accounts or tokens ([`imports.rs`](launcher-rs/src/imports.rs)).
+
 <p align="center">
   <img src=".github/media/settings.jpg" alt="Launcher settings, appearance page" width="88%" />
 </p>
@@ -56,6 +113,29 @@ src/main/resources/     everything the app shows and bundles
 ```
 
 The in-game mod and the Sour Client servers live in a separate private repository.
+
+## Build it yourself
+
+You can build the launcher from this code to check it matches what you read.
+
+1. Install [Rust](https://rustup.rs) (stable).
+2. On Windows, make sure the [WebView2 runtime](https://developer.microsoft.com/microsoft-edge/webview2/) is
+   installed (it ships with Windows 11). On Linux, install the
+   [Tauri system packages](https://v2.tauri.app/start/prerequisites/) for your distribution.
+3. From the `launcher-rs` folder, run:
+
+   ```
+   cargo build --release
+   ```
+
+   and start `target/release/sourclient-launcher`.
+
+To run the tests: `cargo test` in the same folder.
+
+A launcher you build yourself keeps its settings and sign-ins in a separate test folder
+(`%LOCALAPPDATA%\SourClient-rs-dev` on Windows, `~/.local/share/SourClient-rs-dev` elsewhere), so it never
+touches an installed Sour Client. Builds you make are for reading and testing; the licence below does not
+allow sharing them.
 
 ## Download
 

@@ -244,6 +244,7 @@ pub fn install(app: &AppHandle, repair: bool) -> Installed {
         Ok(()) => log(app, "Menu background, theme, splash and backend config written."),
         Err(why) => declined!(app, "exports", why),
     }
+    scrub_old_game_tokens(&data_dir);
     crate::accounts::export_roster(app, Path::new(&instance));
     log_step(app, "Game files written", step_start, None);
     match run_prepare("readme", json!({ "profileName": name, "versionId": version_id })) {
@@ -437,6 +438,21 @@ pub fn launch(app: &AppHandle, version_id: &str, facts: &Value) -> Launched {
     Launched::Started(Started { pid, profile_name, adopt })
 }
 
+/// Once per launcher run, before the first launch writes its roster: blank the plain-text tokens that games and
+/// launchers from before gamekey.rs left in every profile's sourclient/*.json (gamekey::scrub_plaintext).
+fn scrub_old_game_tokens(data_dir: &str) {
+    static DONE: std::sync::Once = std::sync::Once::new();
+    if data_dir.trim().is_empty() {
+        return;
+    }
+    DONE.call_once(|| {
+        let n = crate::gamekey::scrub_plaintext(&Path::new(data_dir).join("instances"));
+        if n > 0 {
+            crate::slog!("[gamekey] blanked plain-text tokens in {n} old game file(s)");
+        }
+    });
+}
+
 /// Start the game with stdout+stderr into the launch log and no console window (spawn.rs's `spawn_game`).
 fn start(command: &[String], instance: &Path, log_file: &Path, tools_bin: Option<&Path>) -> Result<(u32, std::process::Child), String> {
     let (program, args) = command.split_first().ok_or("empty command")?;
@@ -446,6 +462,11 @@ fn start(command: &[String], instance: &Path, log_file: &Path, tools_bin: Option
     process.args(args).current_dir(instance).stdin(std::process::Stdio::null()).stdout(out).stderr(err);
     if let Some(bin) = tools_bin {
         process.env("PATH", crate::linuxtools::game_path(bin));
+    }
+    // The key the token fields of its sourclient/*.json files are sealed with (gamekey.rs). The environment, so it
+    // is never on the command line (which other programs and the launch log can read) nor in the profile folder.
+    if let Some(key) = crate::gamekey::key_text() {
+        process.env(crate::gamekey::ENV, key);
     }
     #[cfg(windows)]
     {

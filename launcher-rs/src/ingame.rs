@@ -69,7 +69,8 @@ pub fn effective(marker: Option<&str>, accounts: &Value, launch: &Player) -> Pla
     if let Some(known) = accounts.as_array().into_iter().flatten().find(|a| normalize_uuid(&text(&a["uuid"])).as_deref() == Some(uuid.as_str())) {
         return Player { uuid, name: text(&known["displayName"]), id: Some(text(&known["id"])), marker_token: None };
     }
-    let (name, token) = (text(&fields["name"]), text(&fields["token"]));
+    // The game seals the token it writes (gamekey.rs); an older game's plaintext passes through.
+    let (name, token) = (text(&fields["name"]), crate::gamekey::open(&text(&fields["token"])));
     if name.trim().is_empty() || token.trim().is_empty() || !valid_name(&name) {
         return launch.clone();
     }
@@ -145,6 +146,12 @@ pub fn heartbeat_body(minutes: i64, total: Option<i64>, first_session: Option<i6
         }
         None => format!("{{\"minutes\":{minutes}{first}}}"),
     }
+}
+
+/// Does `backend-session.json` already say this uuid and (opened) token?
+fn same_session(now: Option<&str>, uuid: &str, token: &str, open: impl Fn(&str) -> String) -> bool {
+    let Some(fields) = now.and_then(|raw| serde_json::from_str::<Value>(raw).ok()) else { return false };
+    text(&fields["uuid"]) == uuid && !token.is_empty() && open(&text(&fields["token"])) == token
 }
 
 /// Write `body` to `target` through `<name>.tmp` + rename, skipping an unchanged file (the game's file watch).
@@ -279,9 +286,15 @@ impl Poller {
     }
 
     /// The game's backend bearer for the stats proxy.
+    /// The token is sealed (gamekey.rs), and a fresh nonce makes every seal differ, so "unchanged" is judged on the
+    /// OPENED token - otherwise the game's file watch would re-read it on every poll.
     fn export_game_session(&mut self, token: &str, uuid: &str) {
-        let body = format!("{{\"uuid\":\"{uuid}\",\"token\":\"{token}\"}}");
-        if let Err(e) = write_if_changed(&self.sourclient("backend-session.json"), &body) {
+        let target = self.sourclient("backend-session.json");
+        if same_session(std::fs::read_to_string(&target).ok().as_deref(), uuid, token, crate::gamekey::open) {
+            return;
+        }
+        let body = format!("{{\"uuid\":\"{uuid}\",\"token\":\"{}\"}}", crate::gamekey::seal(token));
+        if let Err(e) = write_if_changed(&target, &body) {
             self.log.push(format!("game session export failed: {e}"));
         }
     }
@@ -633,6 +646,17 @@ pub fn start(app: &AppHandle, pid: u32, instance: PathBuf, launch_id: String, al
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn backend_session_unchanged_is_judged_on_the_opened_token() {
+        let open = |s: &str| s.strip_prefix("S:").unwrap_or(s).to_string();
+        let now = r#"{"uuid":"u1","token":"S:tok"}"#;
+        assert!(same_session(Some(now), "u1", "tok", open));
+        assert!(!same_session(Some(now), "u1", "other", open));
+        assert!(!same_session(Some(now), "u2", "tok", open));
+        assert!(!same_session(None, "u1", "tok", open));
+        assert!(!same_session(Some(r#"{"uuid":"u1","token":""}"#), "u1", "", open), "a blank never counts as written");
+    }
 
     fn launch() -> Player {
         Player { uuid: "a".repeat(32), name: "Launch".into(), id: Some("L".into()), marker_token: None }

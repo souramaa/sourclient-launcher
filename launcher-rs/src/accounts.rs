@@ -78,7 +78,9 @@ pub fn export_roster(app: &AppHandle, instance: &std::path::Path) {
     let facts = tauri::async_runtime::block_on(facts(app));
     let (accounts, active) = accounts_and_active(app);
     let ms = app.state::<StateHub>().get(&["settings", "microsoftClientId"]).unwrap_or(Value::Null);
-    let body = roster_json(&accounts, &active, &ms, &facts, &crate::dpapi::reveal);
+    // Each token is sealed for the game (gamekey.rs): the launcher's own copy unlocked, then locked again under the
+    // key only the game it starts is given. The file itself never holds a usable token.
+    let body = roster_json(&accounts, &active, &ms, &facts, &|stored| crate::gamekey::seal(&crate::dpapi::reveal(stored)));
     let dir = instance.join("sourclient");
     let tmp = dir.join("accounts.json.tmp");
     let done = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&tmp, body)).and_then(|()| std::fs::rename(&tmp, dir.join("accounts.json")));
