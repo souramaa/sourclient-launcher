@@ -430,19 +430,22 @@ fn default_args(version: &str) -> &'static str {
 /// 30 s instead of ZGC's 5 min. Tested on an i5-2400 at a 3 GB slider: ~1 GB free -> 2.6 GB with Discord open,
 /// 4 GB free after leaving a server, one 1 s dip with shaders; a 2 GB soft cap collected too often.
 /// Later on the line than the heap flags, so these win; the box's own text still comes after and wins over both.
-pub fn zgc_heap_args(version: &str, slider_mb: i64) -> String {
+/// `cap_mb` is the profile's own "Clean up memory at" (`gcCapMb`, for PCs with 8 GB or less): 0 keeps 5/6 of the
+/// slider, anything else is clamped to 512 MB..the slider so it can never ask for more than -Xmx allows.
+pub fn zgc_heap_args(version: &str, slider_mb: i64, cap_mb: i64) -> String {
     if version != ZGC_VERSION {
         return String::new();
     }
     let max = slider_mb.max(512);
-    format!("-Xms{}M -XX:SoftMaxHeapSize={}M -XX:ZUncommitDelay=30", max.min(512), max * 5 / 6)
+    let soft = if cap_mb > 0 { cap_mb.clamp(512, max) } else { max * 5 / 6 };
+    format!("-Xms{}M -XX:SoftMaxHeapSize={}M -XX:ZUncommitDelay=30", max.min(512), soft)
 }
 
 /// The profile's extra JVM arguments, or the defaults when its box is empty.
 fn extra_java_args(profile: &Value, version: &str) -> String {
     let boxed = jstr(&profile["extraJavaArgs"]);
     let defaults = || {
-        let heap = zgc_heap_args(version, int_or(&profile["maxRamMb"], 4096));
+        let heap = zgc_heap_args(version, int_or(&profile["maxRamMb"], 4096), int_or(&profile["gcCapMb"], 0));
         if heap.is_empty() { default_args(version).to_string() } else { format!("{} {heap}", default_args(version)) }
     };
     let mut args = if boxed.trim().is_empty() {
@@ -996,8 +999,13 @@ mod tests {
         );
         assert_eq!(heap_args("1.8.9", 4096, 1024, 32000, 16), vec!["-Xms4096M", "-Xmx4096M"]);
         assert_eq!(heap_args("1.21.11", 4096, 4096, 8000, 4)[0], "-Xms2048M");
-        assert_eq!(zgc_heap_args("1.21.11", 3072), "-Xms512M -XX:SoftMaxHeapSize=2560M -XX:ZUncommitDelay=30");
-        assert_eq!(zgc_heap_args("1.20.1", 3072), "");
+        assert_eq!(zgc_heap_args("1.21.11", 3072, 0), "-Xms512M -XX:SoftMaxHeapSize=2560M -XX:ZUncommitDelay=30");
+        assert_eq!(zgc_heap_args("1.21.11", 4096, 2048), "-Xms512M -XX:SoftMaxHeapSize=2048M -XX:ZUncommitDelay=30");
+        assert_eq!(zgc_heap_args("1.21.11", 3072, 9000), "-Xms512M -XX:SoftMaxHeapSize=3072M -XX:ZUncommitDelay=30");
+        assert_eq!(zgc_heap_args("1.21.11", 3072, 100), "-Xms512M -XX:SoftMaxHeapSize=512M -XX:ZUncommitDelay=30");
+        assert_eq!(zgc_heap_args("1.20.1", 3072, 2048), "");
+        let capped = serde_json::json!({"extraJavaArgs": "", "maxRamMb": 4096, "gcCapMb": 2048});
+        assert!(extra_java_args(&capped, "1.21.11").ends_with("-XX:SoftMaxHeapSize=2048M -XX:ZUncommitDelay=30"));
         let p = |b: &str| serde_json::json!({"extraJavaArgs": b, "maxRamMb": 3072});
         let zgc = "-XX:+UseZGC -XX:+ZGenerational -XX:+DisableExplicitGC -Xms512M -XX:SoftMaxHeapSize=2560M -XX:ZUncommitDelay=30";
         assert!(extra_java_args(&p(""), "1.21.11").ends_with(zgc));

@@ -386,6 +386,16 @@ fn save(profiles: &mut [Value], i: usize, request: &Value, state: &Value, data_d
     profiles[i]["maxRamMb"] = Value::from(ram);
     profiles[i]["fullscreen"] = Value::from(request["fullscreen"] == Value::Bool(true));
     profiles[i]["extraJavaArgs"] = Value::from(java_trim(&text(&request["jvmArgs"])).to_string());
+    if request.get("gcCapMb").is_some() {
+        // "Clean up memory at" (1.21.11's ZGC only): 0 = automatic (5/6 of Memory), stored only when set.
+        let cap = number(&request["gcCapMb"], 0).max(0);
+        let p = profiles[i].as_object_mut().expect("a profile is an object");
+        if cap > 0 {
+            p.insert("gcCapMb".into(), Value::from(cap));
+        } else {
+            p.remove("gcCapMb");
+        }
+    }
     if request.get("javaMajor").is_some() {
         let j = number(&request["javaMajor"], 0);
         let j = if crate::java189::applies(&profiles[i]) {
@@ -513,6 +523,7 @@ pub(crate) fn data(state: &Value) -> Map<String, Value> {
                 "ramMb": max_ram(a), "fullscreen": a["fullscreen"] == Value::Bool(true), "jvmArgs": text(&a["extraJavaArgs"]),
                 "javaMajor": java_shown(&data_dir, a),
                 "ownMods": java189_own_mods(&data_dir, a),
+                "gcCapMb": a["gcCapMb"].as_i64().unwrap_or(0),
             }),
         );
     }
@@ -1050,7 +1061,7 @@ mod tests {
     fn data_matches_the_java_page() {
         let dir = temp("data");
         let d = data(&state(&dir));
-        assert_eq!(d["selected"], json!({ "id": "b", "name": "Modern", "version": "1.21.11", "loader": "Fabric", "ramMb": 6144, "fullscreen": false, "jvmArgs": "", "javaMajor": 0, "ownMods": 0 }));
+        assert_eq!(d["selected"], json!({ "id": "b", "name": "Modern", "version": "1.21.11", "loader": "Fabric", "ramMb": 6144, "fullscreen": false, "jvmArgs": "", "javaMajor": 0, "ownMods": 0, "gcCapMb": 0 }));
         assert_eq!(d["versions"], json!(["1.21.11"]));
         assert_eq!(d["versionsByLoader"]["Vanilla"], json!([]), "Vanilla is not offered by the picker and no profile holds it");
         assert_eq!(d["versionsByLoader"]["Forge"], json!(["1.8.9"]));

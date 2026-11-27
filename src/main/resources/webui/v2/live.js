@@ -1681,7 +1681,7 @@
       if (p) {
         p.mem = Math.round((s.ramMb || 4096) / 1024);
         p.args = s.jvmArgs || '';
-        p.full = !!s.fullscreen; p.jnew = !!s.javaMajor; p.ownMods = s.ownMods || 0;
+        p.full = !!s.fullscreen; p.jnew = !!s.javaMajor; p.ownMods = s.ownMods || 0; p.gcCap = s.gcCapMb || 0;
         p.vers = (r.versionsByLoader || {})[loaderName(s.loader, s.version)] || r.versions || [p.ver];
         if (!p.vers.includes(p.ver)) p.vers = [p.ver, ...p.vers];
       }
@@ -1713,6 +1713,7 @@
         ramMb: (+p.mem || 4) * 1024,
         fullscreen: !!p.full,
         jvmArgs: q('pargs') ? q('pargs').value : p.args,
+        gcCapMb: q('pgccap') ? +q('pgccap').value || 0 : p.gcCap || 0,
         // the experimental newer Java ("Run on Java 21 / 25"): 0 = the version's usual one
         javaMajor: p.jnew ? (p.ver === '1.21.11' ? 25 : 21) : 0,
       };

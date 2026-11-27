@@ -431,6 +431,7 @@ function Detail() {
       <div class="kv"><span class="t"><b>Java</b><span>Sour Client picks the right Java for ${p.ver}</span></span><span class="pill">Automatic</span></div>
       <div class="kv"><span class="t"><b>Start in fullscreen</b><span>The game opens fullscreen instead of in a window</span></span><button class="tog ${p.full ? 'on' : ''}" data-a="pflag" data-v="full" aria-label="Start in fullscreen"></button></div>
       ${p.ver === '1.8.9' || p.ver === '1.21.11' ? `<div class="kv"><span class="t"><b>Run on ${jvLabel(p.ver)}</b><span>${jvHint(p.ver, p.ver === '1.8.9' ? p.ownMods || 0 : 0)}</span></span><button class="tog ${p.jnew ? 'on' : ''}" data-a="pflag" data-v="jnew" aria-label="Run on ${jvLabel(p.ver)}"></button></div>` : ''}
+      ${GcCapRow(p)}
       <div class="kv"><span class="t"><b>Extra Java arguments</b><span>Leave empty unless you know you need one</span></span><input class="sel-in" id="pargs" style="width:200px" placeholder="-XX:+UseG1GC" value="${esc(p.args || '')}" data-in="dirty"></div>
       <div class="kv"><span class="t"><b>Delete this profile</b><span>Removes its mods, worlds and screenshots from this PC</span></span><button class="btn sm danger" data-a="dlg" data-v="deleteProfile" data-x="${p.id}">${ic('trash', 14)}Delete</button></div>
     </section></div>`;
@@ -1937,6 +1938,17 @@ function motionPlay(b, removed) {
     }
   });
   // 2) exits
+// "Clean up memory at": 1.21.11's ZGC keeps the heap under this before it collects.
+// Only on PCs with 8 GB or less (a row with nothing to do is hidden), or once a cap is already set.
+function GcCapRow(p) {
+  if (p.ver !== '1.21.11' || !((D.pcGb && D.pcGb <= 8) || p.gcCap > 0)) return '';
+  const memMb = (+p.mem || 4) * 1024, auto = Math.round(memMb * 5 / 6 / 1024 * 10) / 10;
+  const opts = [];
+  for (let mb = 1536; mb <= memMb; mb += 512) opts.push(mb);
+  if (p.gcCap > 0 && !opts.includes(p.gcCap)) opts.push(p.gcCap);
+  opts.sort((a, b) => a - b);
+  return `<div class="kv"><span class="t"><b>Clean up memory at</b><span>Lower keeps more RAM free for other apps, but cleans more often</span></span><select class="sel-in" id="pgccap" data-in="dirty"><option value="0" ${p.gcCap > 0 ? '' : 'selected'}>Automatic (${auto} GB)</option>${opts.map((mb) => `<option value="${mb}" ${mb === p.gcCap ? 'selected' : ''}>${mb / 1024} GB</option>`).join('')}</select></div>`;
+}
   const ghostTo = (el) => el.matches('.toast') ? 'translateY(8px) scale(.97)' : el.matches('.lpop') ? 'translateX(18px)' : el.matches('.bottom') ? 'translateY(30px)' : 'translateY(-4px) scale(.97)';
   const famsNow = new Set([...win.querySelectorAll('[data-flip]')].map((e) => fam(e.dataset.flip)));
   removed.forEach((node) => {
@@ -2379,9 +2391,12 @@ win.addEventListener('contextmenu', (e) => {
 win.addEventListener('keydown', (e) => {
   if (e.target.id === 'chatin') {
     const sg = emoSuggest(S.chatDraft);
-    if (sg && (e.key === 'Tab' || e.key === 'Enter')) { e.preventDefault(); ACT.emosug(sg.list[0][1]); render(); return; }
+    // morph() never writes the value of the FOCUSED input (it would fight the typing), and Enter/Tab leave
+    // focus in the box - so a draft changed from here has to be written into the box by hand, or the sent
+    // text stays sitting in it.
+    if (sg && (e.key === 'Tab' || e.key === 'Enter')) { e.preventDefault(); ACT.emosug(sg.list[0][1]); e.target.value = S.chatDraft; render(); return; }
     if (e.key === 'Escape' && S.emojiOpen) { e.preventDefault(); e.stopPropagation(); S.emojiOpen = false; render(); return; }
-    if (e.key === 'Enter') { e.preventDefault(); if (ACT.chatsend() !== false) render(); return; }
+    if (e.key === 'Enter') { e.preventDefault(); if (ACT.chatsend() !== false) { e.target.value = S.chatDraft; render(); } return; }
   }
   if (e.key === 'Escape') { if (S.dialog) closeDlg(); else if (S.menu) { S.menu = null; render(); } else if (S.tour != null) { S.tour = null; render(); } else if (S.shotSel) { S.shotSel = null; render(); } }
   if (e.key === 'Enter' && e.target.matches('[role=button]')) e.target.click();
