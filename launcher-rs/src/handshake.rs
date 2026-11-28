@@ -6,7 +6,9 @@
 //! here, in ONE place for every caller:
 //!
 //! - **Backoff, checked before any network call** - 30 s doubling to a 30 minute cap, cleared on success.
-//!   A failing backend costs zero requests to Mojang, not one per poll.
+//!   A failing backend costs zero requests to Mojang, not one per poll. A failure that never reached Mojang
+//!   (the line dropped at `auth/begin`, or no valid Minecraft token yet, so no join) has its own count starting
+//!   at 5 s, so a first handshake that ran before the Microsoft token refreshed does not hold Gold back for 30 s.
 //! - **One handshake per account in flight.** A backoff alone cannot stop concurrent pollers: each passes the
 //!   check before the first failure lands. A caller that arrives while one is running waits for it and shares
 //!   its result.
@@ -20,6 +22,8 @@ use std::sync::{Condvar, Mutex};
 
 const BACKOFF_BASE_MS: i64 = 30_000;
 const BACKOFF_MAX_MS: i64 = 30 * 60_000;
+/// The first wait after a failure that sent nothing to Mojang. Same doubling, same cap.
+const QUIET_BASE_MS: i64 = 5_000;
 pub const MOJANG_JOIN_URL: &str = "https://sessionserver.mojang.com/session/minecraft/join";
 
 #[derive(Debug, Clone, PartialEq)]
@@ -38,6 +42,8 @@ pub enum Outcome {
 struct Inner {
     /// uuid -> (retry at ms, consecutive failures)
     backoff: HashMap<String, (i64, u32)>,
+    /// uuid -> consecutive failures that made no Mojang call
+    quiet: HashMap<String, u32>,
     in_flight: HashSet<String>,
     last: HashMap<String, Outcome>,
 }
@@ -84,12 +90,23 @@ impl Handshakes {
             }
             inner.in_flight.insert(uuid.clone());
         }
-        let (outcome, why) = handshake(req, post, join_url, log);
+        let mut joined = false;
+        let (outcome, why) = handshake(req, post, join_url, log, &mut joined);
         let mut inner = self.inner.lock().unwrap();
         match &outcome {
             Outcome::Ok { .. } => {
                 // Cleared on success, so a backend that comes back is picked up on the next poll.
                 inner.backoff.remove(&uuid);
+                inner.quiet.remove(&uuid);
+            }
+            _ if !joined => {
+                // The Mojang count is kept as it is, so a later failure after a join waits as long as it would have.
+                let failures = inner.backoff.get(&uuid).map(|b| b.1).unwrap_or(0);
+                let quiet = inner.quiet.get(&uuid).copied().unwrap_or(0) + 1;
+                inner.quiet.insert(uuid.clone(), quiet);
+                let wait = BACKOFF_MAX_MS.min(QUIET_BASE_MS << (quiet - 1).min(16));
+                inner.backoff.insert(uuid.clone(), (now() + wait, failures));
+                log.push(format!("backend handshake failed ({why}) before any Mojang call; attempt {quiet}, not retrying for {}s.", wait / 1000));
             }
             _ => {
                 let failures = inner.backoff.get(&uuid).map(|b| b.1 + 1).unwrap_or(1);
@@ -108,8 +125,9 @@ impl Handshakes {
     }
 }
 
-/// The calls themselves. Returns the outcome and the backoff reason.
-fn handshake(req: &Request, post: Post, join_url: &str, log: &mut Vec<String>) -> (Outcome, String) {
+/// The calls themselves. Returns the outcome and the backoff reason; `joined` is set once the Mojang join has
+/// been sent.
+fn handshake(req: &Request, post: Post, join_url: &str, log: &mut Vec<String>, joined: &mut bool) -> (Outcome, String) {
     let failed = |why: String| (Outcome::Failed { clear_ban: true }, why);
     let begin_body = format!(r#"{{"uuid":{},"name":{}}}"#, quote(req.uuid), quote(req.name));
     let (status, body) = match post(&format!("{}/auth/begin", req.base), &begin_body) {
@@ -132,6 +150,7 @@ fn handshake(req: &Request, post: Post, join_url: &str, log: &mut Vec<String>) -
     // Prove account ownership to Mojang (same handshake as joining any MC server).
     if !req.access_token.trim().is_empty() {
         let join_body = format!(r#"{{"accessToken":{},"selectedProfile":{},"serverId":{}}}"#, quote(req.access_token), quote(req.uuid), quote(&challenge));
+        *joined = true;
         match post(join_url, &join_body) {
             Ok((204, _)) => {}
             Ok((s, _)) => log.push(format!("mojang joinServer -> {s} (continuing; dev-auth backends accept anyway)")),
@@ -144,7 +163,8 @@ fn handshake(req: &Request, post: Post, join_url: &str, log: &mut Vec<String>) -
         log.push("no valid MC access token; attempting dev-auth login".into());
     }
 
-    let complete_body = format!(r#"{{"uuid":{},"name":{},"challenge":{}}}"#, quote(req.uuid), quote(req.name), quote(&challenge));
+    // + the launcher version and, from an official build, its build proof (checkin.rs - the backend tells our builds apart).
+    let complete_body = format!(r#"{{"uuid":{},"name":{},"challenge":{}{}}}"#, quote(req.uuid), quote(req.name), quote(&challenge), crate::checkin::auth_fields(&challenge));
     let (status, body) = match post(&format!("{}/auth/complete", req.base), &complete_body) {
         Ok(r) => r,
         Err(e) => {
@@ -217,7 +237,7 @@ mod tests {
         assert_eq!(seen.len(), 3);
         assert_eq!(seen[0].1, r#"{"uuid":"u1","name":"Tester"}"#);
         assert_eq!(seen[1].1, r#"{"accessToken":"MCTOK","selectedProfile":"u1","serverId":"CH"}"#);
-        assert_eq!(seen[2].1, r#"{"uuid":"u1","name":"Tester","challenge":"CH"}"#);
+        assert_eq!(seen[2].1, format!(r#"{{"uuid":"u1","name":"Tester","challenge":"CH"{}}}"#, crate::checkin::auth_fields("CH")));
         assert_eq!(log, vec!["backend session established for Tester (u1)".to_string()]);
         assert!(log.iter().all(|l| !l.contains("MCTOK") && !l.contains("SESSION")), "no token in a log line");
     }
@@ -230,16 +250,39 @@ mod tests {
         let now = || *clock.borrow();
         let mut log = vec![];
         assert_eq!(h.run(&req(""), &now, &post, "j", &mut log), Outcome::Failed { clear_ban: true });
-        assert!(log.iter().any(|l| l.contains("auth/complete 401); attempt 1, not retrying for 30s")));
+        assert!(log.iter().any(|l| l.contains("auth/complete 401) before any Mojang call; attempt 1, not retrying for 5s")), "{log:?}");
         let calls = seen.lock().unwrap().len();
         assert_eq!(calls, 2, "no Mojang join without a valid token");
-        *clock.borrow_mut() += 29_000;
+        *clock.borrow_mut() += 4_000;
         assert_eq!(h.run(&req(""), &now, &post, "j", &mut log), Outcome::Backoff);
         assert_eq!(seen.lock().unwrap().len(), calls, "the backoff costs zero requests");
         *clock.borrow_mut() += 2_000;
         let mut log2 = vec![];
         h.run(&req(""), &now, &post, "j", &mut log2);
-        assert!(log2.iter().any(|l| l.contains("attempt 2, not retrying for 60s")));
+        assert!(log2.iter().any(|l| l.contains("attempt 2, not retrying for 10s")), "{log2:?}");
+    }
+
+    #[test]
+    fn a_failure_after_the_mojang_join_keeps_the_30s_ladder() {
+        let (post, seen) = script(vec![("/auth/begin", 200, r#"{"challenge":"CH"}"#), ("/join", 204, ""), ("/auth/complete", 401, r#"{"error":"not_verified"}"#)]);
+        let h = Handshakes::default();
+        let clock = RefCell::new(1_000_000i64);
+        let now = || *clock.borrow();
+        let mut log = vec![];
+        h.run(&req("MCTOK"), &now, &post, "http://m/join", &mut log);
+        assert!(log.iter().any(|l| l.contains("auth/complete 401); attempt 1, not retrying for 30s")), "{log:?}");
+        assert_eq!(seen.lock().unwrap().len(), 3);
+        *clock.borrow_mut() += 29_000;
+        assert_eq!(h.run(&req("MCTOK"), &now, &post, "http://m/join", &mut vec![]), Outcome::Backoff);
+        assert_eq!(seen.lock().unwrap().len(), 3, "no join inside the window");
+        // Quiet failures in between (the line drops at auth/begin) never shorten the next Mojang wait.
+        *clock.borrow_mut() += 2_000;
+        let (dead, _) = script(vec![]);
+        h.run(&req("MCTOK"), &now, &dead, "http://m/join", &mut vec![]);
+        *clock.borrow_mut() += 6_000;
+        let mut log2 = vec![];
+        h.run(&req("MCTOK"), &now, &post, "http://m/join", &mut log2);
+        assert!(log2.iter().any(|l| l.contains("attempt 2, not retrying for 60s")), "{log2:?}");
     }
 
     #[test]

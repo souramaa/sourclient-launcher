@@ -25,14 +25,22 @@ const RESPONSE_TIMEOUT_MS: i32 = 30_000;
 pub struct ReqOpts {
     pub follow: bool,
     pub timeout_ms: Option<i32>,
+    /// Ask for the body from this byte on (`Range: bytes=N-`). A server that ignores it and answers 200 gets its
+    /// body left UNREAD (the caller restarts from byte 0 itself), so a full body is never appended to a partial file.
+    pub range_from: Option<u64>,
 }
 
 impl Default for ReqOpts {
     fn default() -> Self {
-        ReqOpts { follow: true, timeout_ms: None }
+        ReqOpts { follow: true, timeout_ms: None, range_from: None }
     }
 }
 const RETRY_WAITS_MS: [u64; 2] = [1_500, 4_000];
+/// [`Client::download_resume_to`]: waits between tries that made NO progress. A try that got any bytes resets the
+/// count, because resuming costs nothing - only a line that delivers nothing at all should end the download.
+const RESUME_WAITS_MS: [u64; 5] = [1_500, 4_000, 8_000, 15_000, 30_000];
+/// A hard ceiling on tries, progress or not, so a line that trickles a few bytes a minute cannot pin a thread.
+const RESUME_MAX_TRIES: usize = 60;
 
 /// A refusal the server answered (`HttpStatusException`) or a network fault (`IOException`).
 #[derive(Debug)]
@@ -125,6 +133,90 @@ impl Client {
             self.get(url, None, &mut file, "Download failed for", url)?;
             file.finish().map_err(|e| Fault::Network(format!("{}: {e}", temp.display())))
         })
+    }
+
+    /// GET `url` into `part`, CONTINUING it: bytes already in `part` are kept and only the rest is asked for
+    /// (`Range: bytes=N-`), across retries within this call and across calls (a later check finds the same `part`).
+    /// The update downloads use it - a dropped line used to throw the partial file away and the next check
+    /// started from byte 0, which on a capped plan is the whole monthly allowance gone.
+    ///
+    /// `expected`: the final size when known (the delta index's entries); a `part` that already holds that many
+    /// bytes is returned without a request, and one holding more is started over. The CALLER checks the hash: a
+    /// resumed file is only as good as what was there before, so a mismatch must go back to byte 0 once.
+    /// A server that ignores Range (200) restarts at byte 0; 416 (nothing left to send) is taken as complete
+    /// for the hash to judge. Err keeps `part` on disk, so a network drop stays a FAILED check with nothing lost.
+    pub fn download_resume_to(&self, url: &str, part: &Path, expected: Option<u64>) -> Result<(), (String, Option<u32>)> {
+        let host = split_url(url).map(|p| p.host).unwrap_or_else(|| url.to_string());
+        let mut idle = 0usize;
+        let mut tries = 0usize;
+        loop {
+            tries += 1;
+            let have = fs::metadata(part).map(|m| m.len()).unwrap_or(0);
+            if let Some(size) = expected {
+                if have == size {
+                    return Ok(());
+                }
+                if have > size {
+                    fs::remove_file(part).map_err(|e| (format!("{}: {e}", part.display()), None))?;
+                    continue;
+                }
+            }
+            let fault = match self.resume_once(url, part, have) {
+                Ok(()) => return Ok(()),
+                Err(f) => f,
+            };
+            let now = fs::metadata(part).map(|m| m.len()).unwrap_or(0);
+            if now > have {
+                idle = 0;
+            }
+            if !fault.retryable() || idle >= RESUME_WAITS_MS.len() || tries >= RESUME_MAX_TRIES {
+                return Err(match fault {
+                    Fault::Status(msg, status) => (msg, Some(status)),
+                    Fault::Network(msg) => (format!("{msg} ({host}, {tries} tries, {now} bytes kept)"), None),
+                });
+            }
+            std::thread::sleep(Duration::from_millis(RESUME_WAITS_MS[idle]));
+            idle += 1;
+        }
+    }
+
+    /// One try of [`Client::download_resume_to`] from byte `have`.
+    fn resume_once(&self, url: &str, part: &Path, have: u64) -> Result<(), Fault> {
+        let parts = split_url(url).ok_or_else(|| Fault::Network(format!("Unsupported URL: {url}")))?;
+        let opts = ReqOpts { range_from: Some(have).filter(|&h| h > 0), ..ReqOpts::default() };
+        let mut file = AppendFile { path: part, offset: have, file: None };
+        let mut raw = String::new();
+        let status = win::send(&self.session, "GET", &parts, None, None, &mut file, false, Some(&mut raw), opts)?;
+        match status {
+            206 if have > 0 => {
+                // The server must be answering from where we are; anything else is not this file's tail.
+                let from = parse_headers(&raw)
+                    .into_iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case("Content-Range"))
+                    .and_then(|(_, v)| v.strip_prefix("bytes ").and_then(|r| r.split('-').next()).and_then(|n| n.trim().parse::<u64>().ok()));
+                if from != Some(have) {
+                    drop(file);
+                    let _ = fs::remove_file(part);
+                    return Err(Fault::Network(format!("Download of {url} resumed at the wrong place; starting over")));
+                }
+                file.finish().map_err(|e| Fault::Network(format!("{}: {e}", part.display())))?;
+                drop(file);
+                whole(part, have, &raw, url)
+            }
+            // A Range was asked and ignored: the body was left unread. Start over from byte 0.
+            200 if have > 0 => {
+                drop(file);
+                fs::remove_file(part).map_err(|e| Fault::Network(format!("{}: {e}", part.display())))?;
+                self.resume_once(url, part, 0)
+            }
+            416 if have > 0 => Ok(()),
+            s if (200..300).contains(&s) => {
+                file.finish().map_err(|e| Fault::Network(format!("{}: {e}", part.display())))?;
+                drop(file);
+                whole(part, 0, &raw, url)
+            }
+            s => Err(Fault::Status(format!("Download failed for {url} with HTTP {s}"), s)),
+        }
     }
 
     /// One GET into `temp`, no retry (CoreModService.download): Ok(None) = 2xx written (the file is created on the
@@ -263,6 +355,65 @@ impl LazyFile<'_> {
 }
 
 impl Write for LazyFile<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.open()?.write(buf)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        match self.file.as_mut() {
+            Some(f) => f.flush(),
+            None => Ok(()),
+        }
+    }
+}
+
+/// Did this try deliver everything the server promised? A dropped line does not always surface as a read error -
+/// WinHTTP can end the body quietly - so a part shorter than `from + Content-Length` is a network fault (the bytes
+/// stay for the next try), never a finished download. Found by the flaky-server test.
+fn whole(part: &Path, from: u64, raw_headers: &str, url: &str) -> Result<(), Fault> {
+    let promised = parse_headers(raw_headers)
+        .into_iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("Content-Length"))
+        .and_then(|(_, v)| v.trim().parse::<u64>().ok());
+    let Some(promised) = promised else { return Ok(()) };
+    let got = fs::metadata(part).map(|m| m.len()).unwrap_or(0);
+    if got < from + promised {
+        return Err(Fault::Network(format!("Download of {url} stopped early ({got} of {} bytes)", from + promised)));
+    }
+    Ok(())
+}
+
+/// The sink of a resumed download: opens `path` on the first body byte and writes from `offset` on (0 = a fresh
+/// file, truncated). Every write goes straight to the file, so whatever arrived before a drop is still there.
+struct AppendFile<'a> {
+    path: &'a Path,
+    offset: u64,
+    file: Option<fs::File>,
+}
+
+impl AppendFile<'_> {
+    fn open(&mut self) -> std::io::Result<&mut fs::File> {
+        if self.file.is_none() {
+            let f = if self.offset == 0 {
+                fs::File::create(self.path)?
+            } else {
+                let f = fs::OpenOptions::new().write(true).open(self.path)?;
+                // Drop anything past what we counted (a torn last write), then continue at the end.
+                f.set_len(self.offset)?;
+                use std::io::Seek;
+                let mut f = f;
+                f.seek(std::io::SeekFrom::Start(self.offset))?;
+                f
+            };
+            self.file = Some(f);
+        }
+        Ok(self.file.as_mut().unwrap())
+    }
+    fn finish(&mut self) -> std::io::Result<()> {
+        self.open()?.flush()
+    }
+}
+
+impl Write for AppendFile<'_> {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         self.open()?.write(buf)
     }
@@ -507,6 +658,11 @@ mod win {
             let never = WINHTTP_OPTION_REDIRECT_POLICY_NEVER.to_ne_bytes();
             unsafe { WinHttpSetOption(Some(request.0 as *const c_void), WINHTTP_OPTION_REDIRECT_POLICY, Some(&never)) }.map_err(|_| last_error("redirect policy"))?;
         }
+        let ranged = opts.range_from.map(|from| match header {
+            Some(h) if !h.is_empty() => format!("{h}\r\nRange: bytes={from}-"),
+            _ => format!("Range: bytes={from}-"),
+        });
+        let header = ranged.as_deref().or(header);
         let headers: Option<Vec<u16>> = header.map(|h| h.encode_utf16().collect());
         unsafe {
             let (data, len) = match body {
@@ -546,6 +702,9 @@ mod win {
         }
         if !error_body && !(200..300).contains(&status) {
             return Ok(status); // body not read
+        }
+        if opts.range_from.is_some() && status == 200 {
+            return Ok(status); // Range ignored: the caller starts over rather than append a whole file
         }
         let mut buf = vec![0u8; 64 * 1024];
         loop {
@@ -710,6 +869,9 @@ mod unix {
     pub fn send(session: &Handle, method: &str, url: &UrlParts, header: Option<&str>, body: Option<&[u8]>, sink: &mut dyn Write, error_body: bool, raw_headers: Option<&mut String>, opts: ReqOpts) -> Result<u32, Fault> {
         let agent = if opts.follow { &session.follow } else { &session.never };
         let mut req = with_headers(agent.request(method, &url_of(url)), header);
+        if let Some(from) = opts.range_from {
+            req = req.set("Range", &format!("bytes={from}-"));
+        }
         if let Some(ms) = opts.timeout_ms.filter(|ms| *ms > 0) {
             req = req.timeout(Duration::from_millis(ms as u64));
         }
@@ -740,6 +902,9 @@ mod unix {
         }
         if !error_body && !(200..300).contains(&status) {
             return Ok(status); // body not read
+        }
+        if opts.range_from.is_some() && status == 200 {
+            return Ok(status); // Range ignored: see the Windows `send`
         }
         pump(&mut response.into_reader(), sink)?;
         Ok(status)
@@ -775,6 +940,114 @@ mod tests {
         assert_eq!(u.path, "/");
         assert!(split_url("ftp://x/y").is_none());
         assert!(split_url("https:///nohost").is_none());
+    }
+
+    /// A one-file HTTP server on 127.0.0.1: honours `Range: bytes=N-` when `ranges`, and on the first `cut`
+    /// connections sends only part of what it promised and then hangs up (a dropped line). Returns the port and
+    /// the log of what each request asked for.
+    fn flaky_server(body: Vec<u8>, ranges: bool, cut: usize) -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use std::io::{BufRead, BufReader};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = seen.clone();
+        std::thread::spawn(move || {
+            for (n, stream) in listener.incoming().enumerate() {
+                let Ok(mut stream) = stream else { break };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut from = 0u64;
+                let mut range = String::from("-");
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line.trim().is_empty() {
+                        break;
+                    }
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("range: bytes=") {
+                        range = v.trim().to_string();
+                        from = range.trim_end_matches('-').parse().unwrap_or(0);
+                    }
+                }
+                log.lock().unwrap().push(range);
+                let from = if ranges { from.min(body.len() as u64) as usize } else { 0 };
+                let tail = &body[from..];
+                let head = if ranges && from > 0 {
+                    let crlf = "\r\n";
+                    format!("HTTP/1.1 206 Partial Content{crlf}Content-Length: {}{crlf}Content-Range: bytes {}-{}/{}{crlf}Connection: close{crlf}{crlf}", tail.len(), from, body.len() - 1, body.len())
+                } else {
+                    let crlf = "\r\n";
+                    format!("HTTP/1.1 200 OK{crlf}Content-Length: {}{crlf}Connection: close{crlf}{crlf}", tail.len())
+                };
+                let _ = stream.write_all(head.as_bytes());
+                let send = if n < cut { tail.len() / 3 } else { tail.len() };
+                let _ = stream.write_all(&tail[..send]);
+                let _ = stream.flush();
+                let _ = stream.shutdown(std::net::Shutdown::Both);
+            }
+        });
+        (port, seen)
+    }
+
+    fn body(len: usize) -> Vec<u8> {
+        (0..len).map(|i| (i * 31 % 251) as u8).collect()
+    }
+
+    fn part_file(tag: &str) -> std::path::PathBuf {
+        let p = std::env::temp_dir().join(format!("sour-resume-{tag}-{}.part", std::process::id()));
+        let _ = fs::remove_file(&p);
+        p
+    }
+
+    /// A drop mid-update used to throw the partial file away. Now the next try asks for the rest only.
+    #[test]
+    fn a_dropped_download_continues_from_the_bytes_it_has() {
+        let data = body(600_000);
+        let (port, seen) = flaky_server(data.clone(), true, 1);
+        let part = part_file("drop");
+        let client = Client::new().unwrap();
+        client.download_resume_to(&format!("http://127.0.0.1:{port}/f"), &part, Some(data.len() as u64)).unwrap();
+        assert_eq!(fs::read(&part).unwrap(), data);
+        let seen = seen.lock().unwrap().clone();
+        assert_eq!(seen.len(), 2, "one cut try, one resumed try: {seen:?}");
+        assert_eq!(seen[0], "-");
+        assert_eq!(seen[1], format!("{}-", data.len() / 3), "the second try asked only for the rest");
+        let _ = fs::remove_file(&part);
+    }
+
+    /// A partial file left by an EARLIER launcher run (a failed check) is continued too, not deleted.
+    #[test]
+    fn a_partial_file_from_an_earlier_run_is_continued() {
+        let data = body(300_000);
+        let part = part_file("earlier");
+        fs::write(&part, &data[..123_456]).unwrap();
+        let (port, seen) = flaky_server(data.clone(), true, 0);
+        Client::new().unwrap().download_resume_to(&format!("http://127.0.0.1:{port}/f"), &part, None).unwrap();
+        assert_eq!(fs::read(&part).unwrap(), data);
+        assert_eq!(seen.lock().unwrap().clone(), vec!["123456-".to_string()]);
+        let _ = fs::remove_file(&part);
+    }
+
+    /// A server that ignores Range answers 200 with the whole file: never appended to the partial one.
+    #[test]
+    fn a_server_without_ranges_starts_over_cleanly() {
+        let data = body(200_000);
+        let part = part_file("norange");
+        fs::write(&part, &data[..50_000]).unwrap();
+        let (port, _) = flaky_server(data.clone(), false, 0);
+        Client::new().unwrap().download_resume_to(&format!("http://127.0.0.1:{port}/f"), &part, None).unwrap();
+        assert_eq!(fs::read(&part).unwrap(), data);
+        let _ = fs::remove_file(&part);
+    }
+
+    /// Nothing to fetch when the part already holds the expected size; the caller's hash decides.
+    #[test]
+    fn a_complete_part_costs_no_request() {
+        let data = body(10_000);
+        let part = part_file("complete");
+        fs::write(&part, &data).unwrap();
+        let (port, seen) = flaky_server(data.clone(), true, 0);
+        Client::new().unwrap().download_resume_to(&format!("http://127.0.0.1:{port}/f"), &part, Some(10_000)).unwrap();
+        assert!(seen.lock().unwrap().is_empty());
+        let _ = fs::remove_file(&part);
     }
 
     #[test]

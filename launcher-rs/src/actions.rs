@@ -70,7 +70,7 @@ pub async fn handle(app: &AppHandle, action: &str, request: &Value) -> Option<Re
         a if a.starts_with("settings.") => return crate::settings::handle(app, a, request).await,
         // The Play button (play.rs).
         "gamelog.read" => return crate::gamelog::handle(app, action, request).await,
-        "launch.start" | "launch.cancel" | "launch.state" => return crate::play::handle(app, action, request).await,
+        "launch.start" | "launch.cancel" | "launch.state" | "launch.joinRunning" => return crate::play::handle(app, action, request).await,
         "shell.updateState" | "shell.applyUpdate" => return crate::update::page(app, action, request).await,
         "linux.extras" | "linux.installExtras" => return crate::linuxtools::handle(app, action, request).await,
         _ => return None,

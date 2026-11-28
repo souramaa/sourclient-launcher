@@ -400,6 +400,23 @@ pub async fn handle(app: &AppHandle, action: &str, request: &Value) -> Option<Re
             }
             out
         }
+        // A friend's Join while that profile's game is already open: hand the running game the server (the mod's
+        // SourJoinServer picks it up within a second and connects).
+        "launch.joinRunning" => {
+            let profile = request["profile"].as_str().unwrap_or("").to_string();
+            let server = request["server"].as_str().unwrap_or("").to_string();
+            let instance = with(|c| {
+                c.games.iter().rev().find(|g| (profile.is_empty() || g.profile == profile) && g.proc.alive())
+                    .map(|g| g.instance.clone())
+            });
+            match instance {
+                None => json!({ "ok": true, "joined": false, "error": "That game is not running." }),
+                Some(dir) => match crate::launch::write_join_request(&dir, &server) {
+                    Ok(()) => json!({ "ok": true, "joined": true }),
+                    Err(e) => json!({ "ok": true, "joined": false, "error": e }),
+                },
+            }
+        }
         "launch.cancel" => {
             // {profile}: stop that one game only (two running at once); none = the launch, else every game.
             match request["profile"].as_str().filter(|p| !p.is_empty()) {

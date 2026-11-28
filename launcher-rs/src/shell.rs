@@ -100,6 +100,15 @@ pub fn memory_low(window: &tauri::WebviewWindow, low: bool) {
             };
             use windows_core::Interface;
             let level = if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
+            // msedgewebview2 kept using GPU with the launcher in the tray. Hiding the HWND does not tell
+            // WebView2 the page is hidden, so the home page's animations kept being drawn for nobody. IsVisible
+            // false stops rendering (the page sees visibilityState 'hidden', rAF and CSS animations pause); script
+            // and pushes keep running, timers are throttled. Restored with the window.
+            // SAFETY: as below.
+            match unsafe { w.controller().SetIsVisible(!low) } {
+                Ok(()) => eprintln!("[shell] webview rendering {}", if low { "paused (hidden)" } else { "on" }),
+                Err(e) => eprintln!("[shell] webview visibility not set: {e}"),
+            }
             // SAFETY: plain COM calls on the live controller, made on the webview's own thread by with_webview.
             let done = unsafe {
                 w.controller().CoreWebView2().and_then(|c| c.cast::<ICoreWebView2_19>()).and_then(|c| c.SetMemoryUsageTargetLevel(level))

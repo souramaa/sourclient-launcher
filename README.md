@@ -57,6 +57,10 @@ A short, complete list, with the file to read for each part.
   its environment, so a copied or shared game folder holds nothing usable.
   See [`gamekey.rs`](launcher-rs/src/gamekey.rs).
 - **Tokens are kept out of every log file.**
+- **It says which build it is, once per start.** About 30 seconds after it opens, the launcher sends
+  `api.sourclient.com` one short note: its version, your OS, a fingerprint of its own exe, a build id and your Minecraft account id, so
+  renamed or modified copies of Sour Client can be spotted. It never sends files, tokens or what you play.
+  See [`checkin.rs`](launcher-rs/src/checkin.rs).
 
 ### Every website it talks to
 

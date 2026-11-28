@@ -75,7 +75,7 @@ pub async fn handle(app: &AppHandle, action: &str, request: &Value) -> Option<Re
         }
         if !uuids.is_empty() {
             let a = app.clone();
-            run(app, async move { push_badges_for(&a, &uuids).await });
+            run(app, async move { own_badges(&a, &uuids).await });
         }
         return Some(Ok(ok));
     }
@@ -572,13 +572,32 @@ pub fn badge_of(flags: &Value) -> Value {
 /// `POST /players/query`, fifty at a time; pushed as `friends.badges`: uuid -> {mark, color}. A failed batch
 /// pushes nothing at all.
 async fn push_badges(app: &AppHandle, snap: &Value) {
-    push_badges_for(app, &friend_uuids(snap)).await;
+    let _ = push_badges_for(app, &friend_uuids(snap)).await;
 }
 
-async fn push_badges_for(app: &AppHandle, uuids: &[String]) {
+/// The page's own accounts are asked once per roster refresh. On a flaky line that one ask could land while
+/// the backend login was still backing off ("no backend session"), nothing was pushed, nothing asked again, and
+/// the Beta tester mark stayed off until a restart. So a failed ask is repeated (15 s, 30 s, then every 60 s, about
+/// 8 minutes in all); a newer ask from the page takes over and the older loop stops.
+async fn own_badges(app: &AppHandle, uuids: &[String]) {
+    static ASK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let me = ASK.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    for wait_s in [15u64, 30, 60, 60, 60, 60, 60, 60, 60, 0] {
+        if push_badges_for(app, uuids).await || wait_s == 0 {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(wait_s)).await;
+        if ASK.load(std::sync::atomic::Ordering::SeqCst) != me {
+            return;
+        }
+    }
+}
+
+/// True once every batch was answered (an empty answer is an answer).
+async fn push_badges_for(app: &AppHandle, uuids: &[String]) -> bool {
     let mut badges = Map::new();
     for batch in uuids.chunks(50) {
-        let Some((200, body)) = crate::notifs::call(app, "POST", "/players/query", Some(json!({ "uuids": batch }))).await else { return };
+        let Some((200, body)) = crate::notifs::call(app, "POST", "/players/query", Some(json!({ "uuids": batch }))).await else { return false };
         for (who, flags) in body.as_object().into_iter().flatten().filter(|(_, f)| f.is_object()) {
             badges.insert(who.clone(), badge_of(flags));
         }
@@ -586,6 +605,7 @@ async fn push_badges_for(app: &AppHandle, uuids: &[String]) {
     if !badges.is_empty() {
         push(app, json!({ "type": "friends.badges", "badges": badges }));
     }
+    true
 }
 
 // ---- presence + account switches ------------------------------------------------------------------

@@ -176,6 +176,15 @@
     };
     HOOK.startLaunch = (id, force, server) => {
       id = id || S.sel;
+      // That profile's game is already open: hand it the server instead of a second launch (its SourJoinServer reads
+      // the file the launcher drops and connects within a second).
+      if (S.runs[id] === 'run' && server && !String(server).startsWith('world:')) {
+        const p = D.profiles.find((x) => x.id === id);
+        call('launch.joinRunning', { profile: p ? p.name : '', server }).then((r) => {
+          if (!r || !r.joined) toast((r && r.error) || 'Could not reach the open game.');
+        }).catch((e) => toast('Could not reach the open game. ' + (e.message || '')));
+        return;
+      }
       if (S.runs[id]) return;
       // No Gold: say so straight away (otherwise the "Run both" dialog opens for a free account, and its
       // Always allow toggle cannot turn on, because Rust stores the setting as off without Gold).
@@ -2621,10 +2630,13 @@
       ]).then(() => { refreshPlaytime(); soft(call('screenshots.list')); D.profiles.forEach((p) => loadInstalled(p.id)); render(); });
     }
     on('account', (p) => { applyAccount(p.account); refresh(); storeC = null; goldc = null; loadCos(); if (window.__sourBgRecheck) window.__sourBgRecheck(); });
-    on('accounts', () => refresh());
+    // A Gold answer can land minutes after start on a bad line (a couple of minutes), long after settle() stopped
+    // asking, so the roster push and the identity push both bring the saved Gold background back too.
+    const bgRecheck = () => { if (window.__sourBgRecheck) window.__sourBgRecheck(); };
+    on('accounts', () => refresh().then(() => soft(call('shell.boot')).then((b) => { if (b) { applyAccount(b.account); setView(); render(); } bgRecheck(); })));
     on('account.roster', (r) => { applyRoster(r); render(); });
     on('identityRefreshed', () => {
-      soft(call('shell.boot')).then((b) => { if (b) applyAccount(b.account); render(); });
+      soft(call('shell.boot')).then((b) => { if (b) applyAccount(b.account); render(); bgRecheck(); });
       // the server's notices are re-read (the launcher dropped its cached copy), so the one that explains the change shows
       soft(call('standing.get', { force: true })).then(applyStanding);
     });

@@ -288,7 +288,7 @@ fn live_send(req: &Req) -> Option<(u32, Vec<u8>)> {
         lines.push(format!("Content-Type: {kind}"));
     }
     let header = lines.join("\r\n");
-    let opts = crate::http::ReqOpts { follow: false, timeout_ms: Some(15_000) };
+    let opts = crate::http::ReqOpts { follow: false, timeout_ms: Some(15_000), range_from: None };
     let (status, _, body) = client.exchange_full(req.method, req.url, (!header.is_empty()).then_some(header.as_str()), req.body, opts).ok()?;
     Some((status, body))
 }

@@ -387,7 +387,7 @@ fn save(profiles: &mut [Value], i: usize, request: &Value, state: &Value, data_d
     profiles[i]["fullscreen"] = Value::from(request["fullscreen"] == Value::Bool(true));
     profiles[i]["extraJavaArgs"] = Value::from(java_trim(&text(&request["jvmArgs"])).to_string());
     if request.get("gcCapMb").is_some() {
-        // "Clean up memory at" (1.21.11's ZGC only): 0 = automatic (5/6 of Memory), stored only when set.
+        // "Clean up memory at" (1.21.11's ZGC only): 0 = automatic (5/6 of Memory, at most 1.5 GB), stored only when set.
         let cap = number(&request["gcCapMb"], 0).max(0);
         let p = profiles[i].as_object_mut().expect("a profile is an object");
         if cap > 0 {

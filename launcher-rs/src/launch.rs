@@ -72,9 +72,33 @@ pub fn build(inp: &Inputs) -> Result<Vec<String>, String> {
     command.push(merged.main_class.clone());
     command.extend(game_args(profile, &merged, &vars, &jstr(&settings["gameResolution"])));
     if let Some(server) = join {
-        command.extend(join_args(&server, legacy));
+        if legacy && !server.starts_with(WORLD_PREFIX) {
+            // 1.8.9's --server never connected under Sour's own title screen (a friend's Join only
+            // launched the game). The mod joins from a file instead (SourJoinServer) - the same file a game that
+            // is already open is handed, so there is one path.
+            if let Err(e) = write_join_request(&instance, &server) {
+                crate::slog!("[launch] could not hand the game its server: {e}");
+            }
+        } else {
+            command.extend(join_args(&server, legacy));
+        }
     }
     Ok(command)
+}
+
+/// The file the mod's SourJoinServer (1.8.9, 1.21.11, 26.3) reads about once a second and then deletes:
+/// `<game dir>/sourclient/join-server.txt`, holding `host` or `host:port`.
+pub fn write_join_request(instance: &str, server: &str) -> Result<(), String> {
+    let server = server.trim();
+    if !is_server_address(server) {
+        return Err(format!("not a server address: {server}"));
+    }
+    let dir = std::path::Path::new(instance).join("sourclient");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    // written aside and renamed in, so the game never reads half an address
+    let part = dir.join("join-server.txt.part");
+    std::fs::write(&part, server.as_bytes()).map_err(|e| e.to_string())?;
+    std::fs::rename(&part, dir.join("join-server.txt")).map_err(|e| e.to_string())
 }
 
 /// Quick join (Home widget): the server the NEXT launch goes straight into. Set by `launch.start {server}`,
@@ -137,6 +161,18 @@ mod join_tests {
         assert!(!is_server_address("a b"));
         assert!(!is_server_address("x;calc"));
         assert!(!is_server_address("host:99999"));
+    }
+
+    #[test]
+    fn join_request_file() {
+        let dir = std::env::temp_dir().join(format!("sour-join-{}", std::process::id()));
+        let inst = dir.to_string_lossy().to_string();
+        write_join_request(&inst, " mc.hypixel.net ").unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("sourclient").join("join-server.txt")).unwrap(), "mc.hypixel.net");
+        write_join_request(&inst, "as.minemen.club:25566").unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("sourclient").join("join-server.txt")).unwrap(), "as.minemen.club:25566");
+        assert!(write_join_request(&inst, "x;calc").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
@@ -431,13 +467,13 @@ fn default_args(version: &str) -> &'static str {
 /// 4 GB free after leaving a server, one 1 s dip with shaders; a 2 GB soft cap collected too often.
 /// Later on the line than the heap flags, so these win; the box's own text still comes after and wins over both.
 /// `cap_mb` is the profile's own "Clean up memory at" (`gcCapMb`, for PCs with 8 GB or less): 0 keeps 5/6 of the
-/// slider, anything else is clamped to 512 MB..the slider so it can never ask for more than -Xmx allows.
+/// slider capped at 1.5 GB, anything else is clamped to 512 MB..the slider so it can never ask for more than -Xmx allows.
 pub fn zgc_heap_args(version: &str, slider_mb: i64, cap_mb: i64) -> String {
     if version != ZGC_VERSION {
         return String::new();
     }
     let max = slider_mb.max(512);
-    let soft = if cap_mb > 0 { cap_mb.clamp(512, max) } else { max * 5 / 6 };
+    let soft = if cap_mb > 0 { cap_mb.clamp(512, max) } else { (max * 5 / 6).min(1536) };
     format!("-Xms{}M -XX:SoftMaxHeapSize={}M -XX:ZUncommitDelay=30", max.min(512), soft)
 }
 
@@ -999,15 +1035,16 @@ mod tests {
         );
         assert_eq!(heap_args("1.8.9", 4096, 1024, 32000, 16), vec!["-Xms4096M", "-Xmx4096M"]);
         assert_eq!(heap_args("1.21.11", 4096, 4096, 8000, 4)[0], "-Xms2048M");
-        assert_eq!(zgc_heap_args("1.21.11", 3072, 0), "-Xms512M -XX:SoftMaxHeapSize=2560M -XX:ZUncommitDelay=30");
+        assert_eq!(zgc_heap_args("1.21.11", 3072, 0), "-Xms512M -XX:SoftMaxHeapSize=1536M -XX:ZUncommitDelay=30");
         assert_eq!(zgc_heap_args("1.21.11", 4096, 2048), "-Xms512M -XX:SoftMaxHeapSize=2048M -XX:ZUncommitDelay=30");
         assert_eq!(zgc_heap_args("1.21.11", 3072, 9000), "-Xms512M -XX:SoftMaxHeapSize=3072M -XX:ZUncommitDelay=30");
         assert_eq!(zgc_heap_args("1.21.11", 3072, 100), "-Xms512M -XX:SoftMaxHeapSize=512M -XX:ZUncommitDelay=30");
+        assert_eq!(zgc_heap_args("1.21.11", 1536, 0), "-Xms512M -XX:SoftMaxHeapSize=1280M -XX:ZUncommitDelay=30");
         assert_eq!(zgc_heap_args("1.20.1", 3072, 2048), "");
         let capped = serde_json::json!({"extraJavaArgs": "", "maxRamMb": 4096, "gcCapMb": 2048});
         assert!(extra_java_args(&capped, "1.21.11").ends_with("-XX:SoftMaxHeapSize=2048M -XX:ZUncommitDelay=30"));
         let p = |b: &str| serde_json::json!({"extraJavaArgs": b, "maxRamMb": 3072});
-        let zgc = "-XX:+UseZGC -XX:+ZGenerational -XX:+DisableExplicitGC -Xms512M -XX:SoftMaxHeapSize=2560M -XX:ZUncommitDelay=30";
+        let zgc = "-XX:+UseZGC -XX:+ZGenerational -XX:+DisableExplicitGC -Xms512M -XX:SoftMaxHeapSize=1536M -XX:ZUncommitDelay=30";
         assert!(extra_java_args(&p(""), "1.21.11").ends_with(zgc));
         assert!(extra_java_args(&p(MODERN_ZGC), "1.21.11").ends_with(zgc));
         assert!(extra_java_args(&p("-Xmx3G"), "1.21.11").ends_with(&format!("{zgc} -Xmx3G")));

@@ -79,6 +79,7 @@ pub fn call(send: SendFn, ask: &Value) -> Value {
     let opts = crate::http::ReqOpts {
         follow: ask["redirects"].as_str() != Some("never"),
         timeout_ms: ask["timeoutMs"].as_i64().and_then(|ms| i32::try_from(ms).ok()),
+        range_from: None,
     };
     match send(method, url, if header.is_empty() { None } else { Some(&header) }, body.as_deref(), opts) {
         Ok((status, headers, bytes)) => json!({

@@ -14,6 +14,12 @@ const TEST_DELTA_SIG: &str = "WTEfXyzZapVAIi4denJH3G1pRh7pZ/AvIHp9k7XkS+zS3/tKgM
 struct FakeNet {
     files: HashMap<String, Result<Vec<u8>, Option<u32>>>,
     calls: RefCell<Vec<String>>,
+    /// Ranges on: `download_resume` continues from what the file holds, and a url here has its line cut after
+    /// that many bytes (once), the way a dropped connection leaves a partial file.
+    ranges: bool,
+    cuts: RefCell<HashMap<String, usize>>,
+    /// Where each ranged request started, as "url@offset".
+    resumed_from: RefCell<Vec<String>>,
 }
 
 impl FakeNet {
@@ -27,6 +33,14 @@ impl FakeNet {
     }
     fn drop_line(mut self, url: &str) -> Self {
         self.files.insert(url.into(), Err(None));
+        self
+    }
+    fn ranged(mut self) -> Self {
+        self.ranges = true;
+        self
+    }
+    fn cut_after(self, url: &str, bytes: usize) -> Self {
+        self.cuts.borrow_mut().insert(url.into(), bytes);
         self
     }
     fn answer(&self, url: &str) -> Result<Vec<u8>, Fetch> {
@@ -50,6 +64,28 @@ impl Net for FakeNet {
     fn download(&self, url: &str, target: &Path) -> Result<(), Fetch> {
         let b = self.answer(url)?;
         fs::write(target, b).map_err(|e| Fetch::Network(e.to_string()))
+    }
+    fn download_resume(&self, url: &str, part: &Path, expected: Option<u64>) -> Result<(), Fetch> {
+        if !self.ranges {
+            let _ = fs::remove_file(part);
+            return self.download(url, part);
+        }
+        let have = fs::metadata(part).map(|m| m.len() as usize).unwrap_or(0);
+        if expected == Some(have as u64) {
+            return Ok(());
+        }
+        self.resumed_from.borrow_mut().push(format!("{url}@{have}"));
+        let body = self.answer(url)?;
+        let from = have.min(body.len());
+        let mut out = fs::read(part).unwrap_or_default();
+        out.truncate(from);
+        if let Some(n) = self.cuts.borrow_mut().remove(url) {
+            out.extend_from_slice(&body[from..n.max(from).min(body.len())]);
+            fs::write(part, out).unwrap();
+            return Err(Fetch::Network(format!("connection reset ({url})")));
+        }
+        out.extend_from_slice(&body[from..]);
+        fs::write(part, out).map_err(|e| Fetch::Network(e.to_string()))
     }
 }
 
@@ -255,6 +291,56 @@ fn the_full_installer_is_downloaded_verified_and_old_ones_pruned() {
     assert_eq!(a.message, "SourClient is rolling back to 1.0.5 \u{2014} this replaces 1.1.0, which had a problem.");
 }
 
+/// A dropped download used to restart from zero. The full installer's partial file now survives a
+/// dropped line, and the next check asks only for the rest - still a FAILED check in between, never a fallback.
+#[test]
+fn a_dropped_installer_download_continues_on_the_next_check() {
+    let dir = temp("resume-full");
+    let cache = dir.join("updates");
+    let body = b"installer-bytes-0123456789";
+    let m = manifest(json!({}), body);
+    let net = FakeNet::default().ranged().ok(MANIFEST_URL, m.as_bytes()).ok(INSTALLER_URL, body).cut_after(INSTALLER_URL, 10);
+    let a = run(&ask(&dir, None), &net);
+    assert_eq!(a.state, "FAILED");
+    assert_eq!(fs::read(cache.join("SourClient-1.2.0.exe.part")).unwrap(), &body[..10], "the 10 bytes that arrived are kept");
+
+    let net = FakeNet::default().ranged().ok(MANIFEST_URL, m.as_bytes()).ok(INSTALLER_URL, body);
+    let a = run(&ask(&dir, None), &net);
+    assert_eq!(a.state, "READY");
+    assert_eq!(fs::read(cache.join("SourClient-1.2.0.exe")).unwrap(), body);
+    assert_eq!(*net.resumed_from.borrow(), [format!("{INSTALLER_URL}@10")], "only the rest was asked for");
+
+    // Kept bytes that were not this installer: one fresh download from byte 0, then READY.
+    fs::remove_file(cache.join("SourClient-1.2.0.exe")).unwrap();
+    fs::write(cache.join("SourClient-1.2.0.exe.part"), b"WRONGBYTES").unwrap();
+    let net = FakeNet::default().ranged().ok(MANIFEST_URL, m.as_bytes()).ok(INSTALLER_URL, body);
+    let a = run(&ask(&dir, None), &net);
+    assert_eq!(a.state, "READY");
+    assert_eq!(*net.resumed_from.borrow(), [format!("{INSTALLER_URL}@10"), format!("{INSTALLER_URL}@0")]);
+    assert_eq!(fs::read(cache.join("SourClient-1.2.0.exe")).unwrap(), body);
+}
+
+/// The same for one big file of the changed-files route: its `.dl` is continued, not refetched.
+#[test]
+fn a_dropped_delta_file_continues_on_the_next_check() {
+    let dir = temp("resume-delta");
+    let (install, index, blobs) = delta_fixture(&dir);
+    let jar_blob = blobs[2].0.clone();
+    let net = delta_net(&index, &blobs).ranged().cut_after(&jar_blob, 4);
+    let a = run(&ask(&dir, Some(install.clone())), &net);
+    assert_eq!(a.state, "FAILED");
+    assert_eq!(net.count(INSTALLER_URL), 0, "a dropped line must not fall back to the full installer");
+    let staged = dir.join("updates/delta-1.2.0/PFiles64/SourClient");
+    assert_eq!(fs::read(staged.join("app/launcher.jar.dl")).unwrap(), b"jar-");
+
+    let net = delta_net(&index, &blobs).ranged();
+    let a = run(&ask(&dir, Some(install.clone())), &net);
+    assert_eq!(a.state, "READY");
+    assert_eq!(fs::read(staged.join("app/launcher.jar")).unwrap(), b"jar-NEW!");
+    assert!(net.resumed_from.borrow().contains(&format!("{jar_blob}@4")), "{:?}", net.resumed_from.borrow());
+    assert_eq!(net.count(INSTALLER_URL), 0);
+}
+
 /// An install folder of three files, and the index of a release that changed one of them.
 fn delta_fixture(dir: &Path) -> (PathBuf, String, Vec<(String, Vec<u8>)>) {
     let install = dir.join("install");
@@ -425,6 +511,24 @@ fn live_delta_stages_against_an_app_image() {
         cache_dir: PathBuf::from(parts[2]),
         install_dir: Some(PathBuf::from(parts[0])),
     };
+    let client = crate::http::Client::new().unwrap();
+    let started = std::time::Instant::now();
+    let answer = check(&a, &client, PUBLIC_KEY_B64, &mut || 0, &mut |l| eprintln!("{l}"));
+    eprintln!("{} in {:?}: {} -> {:?}", answer.state, started.elapsed(), answer.message, answer.installer);
+    assert_eq!(answer.state, "READY");
+}
+
+/// The real full-installer route from "version 0" into a scratch cache: downloads and verifies only, never runs
+/// anything. Kill the process mid-download and run it again: the second run must log "continuing ... from N
+/// bytes" and still end READY (the hash is checked over the joined file). `SOUR_UPDATE_FULL_LIVE=<cache dir>`.
+#[test]
+#[ignore]
+fn live_full_installer_resumes_across_runs() {
+    let Ok(cache) = std::env::var("SOUR_UPDATE_FULL_LIVE") else {
+        return;
+    };
+    let a = Ask { manifest_url: "https://updates.sourclient.com/launcher/latest.json".into(), current: "0".into(), bucket: 0, cache_dir: PathBuf::from(cache), install_dir: None };
+    fs::create_dir_all(&a.cache_dir).unwrap();
     let client = crate::http::Client::new().unwrap();
     let started = std::time::Instant::now();
     let answer = check(&a, &client, PUBLIC_KEY_B64, &mut || 0, &mut |l| eprintln!("{l}"));

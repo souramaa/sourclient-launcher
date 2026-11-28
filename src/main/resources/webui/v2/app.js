@@ -1465,6 +1465,17 @@ document.addEventListener('keydown', (e) => {
    can start the way the player wants it. Folded by default; nothing here is needed to make one. */
 const jvLabel = (v) => v === '1.21.11' ? 'Java 25' : 'Java 21';
 // 1.8.9 runs on Java 21 by default; a profile with the player's own mods starts on Java 8 (java189.rs).
+// "Clean up memory at": 1.21.11's ZGC keeps the heap under this before it collects.
+// Only on PCs with 8 GB or less (a row with nothing to do is hidden), or once a cap is already set.
+function GcCapRow(p) {
+  if (p.ver !== '1.21.11' || !((D.pcGb && D.pcGb <= 8) || p.gcCap > 0)) return '';
+  const memMb = (+p.mem || 4) * 1024, auto = Math.round(Math.min(memMb * 5 / 6, 1536) / 1024 * 10) / 10;
+  const opts = [];
+  for (let mb = 1024; mb <= memMb; mb += 512) opts.push(mb);
+  if (p.gcCap > 0 && !opts.includes(p.gcCap)) opts.push(p.gcCap);
+  opts.sort((a, b) => a - b);
+  return `<div class="kv"><span class="t"><b>Clean up memory at</b><span>Lower keeps more RAM free for other apps, but cleans more often</span></span><select class="sel-in" id="pgccap" data-in="dirty"><option value="0" ${p.gcCap > 0 ? '' : 'selected'}>Automatic (${auto} GB)</option>${opts.map((mb) => `<option value="${mb}" ${mb === p.gcCap ? 'selected' : ''}>${mb / 1024} GB</option>`).join('')}</select></div>`;
+}
 const jvHint = (v, own) => v === '1.21.11' ? 'Experimental. Can give slower processors a few more frames. Java 25 downloads the first time you play.'
   : own ? `This profile has ${own === 1 ? 'one of your own mods' : own + ' of your own mods'}, so it starts on Java 8. Turn this on to run ${own === 1 ? 'it' : 'them'} on Java 21 anyway. If the game fails to start, it moves back to Java 8 by itself.`
   : 'On by default. Fewer stutters and more frames. If the game fails to start, it moves back to Java 8 by itself.';
@@ -1938,17 +1949,6 @@ function motionPlay(b, removed) {
     }
   });
   // 2) exits
-// "Clean up memory at": 1.21.11's ZGC keeps the heap under this before it collects.
-// Only on PCs with 8 GB or less (a row with nothing to do is hidden), or once a cap is already set.
-function GcCapRow(p) {
-  if (p.ver !== '1.21.11' || !((D.pcGb && D.pcGb <= 8) || p.gcCap > 0)) return '';
-  const memMb = (+p.mem || 4) * 1024, auto = Math.round(memMb * 5 / 6 / 1024 * 10) / 10;
-  const opts = [];
-  for (let mb = 1536; mb <= memMb; mb += 512) opts.push(mb);
-  if (p.gcCap > 0 && !opts.includes(p.gcCap)) opts.push(p.gcCap);
-  opts.sort((a, b) => a - b);
-  return `<div class="kv"><span class="t"><b>Clean up memory at</b><span>Lower keeps more RAM free for other apps, but cleans more often</span></span><select class="sel-in" id="pgccap" data-in="dirty"><option value="0" ${p.gcCap > 0 ? '' : 'selected'}>Automatic (${auto} GB)</option>${opts.map((mb) => `<option value="${mb}" ${mb === p.gcCap ? 'selected' : ''}>${mb / 1024} GB</option>`).join('')}</select></div>`;
-}
   const ghostTo = (el) => el.matches('.toast') ? 'translateY(8px) scale(.97)' : el.matches('.lpop') ? 'translateX(18px)' : el.matches('.bottom') ? 'translateY(30px)' : 'translateY(-4px) scale(.97)';
   const famsNow = new Set([...win.querySelectorAll('[data-flip]')].map((e) => fam(e.dataset.flip)));
   removed.forEach((node) => {
@@ -2135,7 +2135,9 @@ const ACT = {
   // selected one if it fits, then a pinned one, then any), and their server goes to the launch.
   joinfriend: (v) => { const f = D.friends.find((x) => x.n === v); const want = (f && f.ver) || prof(S.sel).ver;
     const fits = (p) => p && p.ver === want; const cur = D.profiles.find((p) => p.id === S.sel);
-    const pick = fits(cur) ? cur : S.pins.map((id) => D.profiles.find((p) => p.id === id)).find(fits) || D.profiles.find(fits) || cur || D.profiles[0];
+    // a game already open on that version takes the join
+    const open = D.profiles.find((p) => fits(p) && S.runs[p.id] === 'run');
+    const pick = open || (fits(cur) ? cur : S.pins.map((id) => D.profiles.find((p) => p.id === id)).find(fits) || D.profiles.find(fits) || cur || D.profiles[0]);
     if (!pick) { toast('Make a ' + want + ' profile to join ' + v); return; }
     S.sel = pick.id; toast('Joining ' + v + (f && f.join ? ' on ' + f.join : '') + ' with ' + pick.name); startLaunch(pick.id, false, (f && f.join) || null); },
   quickjoin: (v) => { toast('Joining ' + v + ' on ' + prof(S.sel).name); startLaunch(S.sel, false, v); },

@@ -317,24 +317,109 @@ fn instance_label(base: &Path) -> String {
     base.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// A junction (no admin rights or developer mode needed), made with `cmd /c mklink /J`.
+/// A junction (no admin rights or developer mode needed). Made IN-PROCESS first (`junction_native`), then with
+/// `cmd /c mklink /J` if that fails. No child process is needed (an antivirus that holds a freshly installed exe's
+/// children, or a stripped PATH, cannot stop it), and if BOTH ways fail the log line carries both reasons.
 #[cfg(windows)]
 fn make_link(link: &Path, target: &Path) -> io::Result<()> {
-    use std::os::windows::process::CommandExt;
     let abs = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
-    let status = std::process::Command::new("cmd")
+    let (link_abs, target_abs) = (abs(link), abs(target));
+    let native = match junction_native(&link_abs, &target_abs) {
+        Ok(()) if is_dir(link) => return Ok(()),
+        Ok(()) => {
+            let _ = unlink_only(link);
+            "made, but it does not resolve".to_string()
+        }
+        Err(e) => e.to_string(),
+    };
+    mklink(&link_abs, &target_abs).map_err(|e| io::Error::other(format!("{e}; in-process junction: {native}")))
+}
+
+#[cfg(windows)]
+fn mklink(link: &Path, target: &Path) -> io::Result<()> {
+    use std::os::windows::process::CommandExt;
+    let out = std::process::Command::new("cmd")
         .args(["/c", "mklink", "/J"])
-        .arg(abs(link))
-        .arg(abs(target))
+        .arg(link)
+        .arg(target)
         .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
         .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
-        .status()?;
-    if !status.success() || !is_dir(link) {
-        return Err(io::Error::other(format!("mklink /J failed for {}", link.display())));
+        .output()?;
+    if !out.status.success() || !is_dir(link) {
+        let said = format!("{} {}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
+        return Err(io::Error::other(format!("mklink /J failed for {} (exit {:?}: {})", link.display(), out.status.code(), said)));
     }
     Ok(())
+}
+
+/// A directory junction made with FSCTL_SET_REPARSE_POINT on a new empty folder - what `mklink /J` does inside
+/// cmd. `link` must not exist; on any failure the folder it made is removed again (only that empty folder).
+#[cfg(windows)]
+fn junction_native(link: &Path, target: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{CloseHandle, GENERIC_WRITE};
+    use windows::Win32::Storage::FileSystem::{
+        CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_MODE, OPEN_EXISTING,
+    };
+    use windows::Win32::System::IO::DeviceIoControl;
+    const FSCTL_SET_REPARSE_POINT: u32 = 0x0009_00A4;
+    const IO_REPARSE_TAG_MOUNT_POINT: u32 = 0xA000_0003;
+
+    // The NT path ("\??\C:\x") is what the reparse point stores; the print name is the plain one. A \\?\ prefix
+    // from `absolute` is folded into the same form.
+    let plain = target.to_string_lossy().trim_start_matches(r"\\?\").to_string();
+    let wide = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
+    let subst = wide(&format!(r"\??\{plain}"));
+    let print = wide(&plain);
+    let (sb, pb) = (subst.len() * 2, print.len() * 2);
+    // PathBuffer = substitute name + NUL + print name + NUL; the header after ReparseDataLength is 8 bytes.
+    let path_bytes = sb + 2 + pb + 2;
+    let data_len = 8 + path_bytes;
+    if data_len > u16::MAX as usize {
+        return Err(io::Error::other("junction target path is too long"));
+    }
+    let mut buf: Vec<u8> = Vec::with_capacity(8 + data_len);
+    buf.extend_from_slice(&IO_REPARSE_TAG_MOUNT_POINT.to_le_bytes());
+    buf.extend_from_slice(&(data_len as u16).to_le_bytes());
+    buf.extend_from_slice(&0u16.to_le_bytes()); // Reserved
+    buf.extend_from_slice(&0u16.to_le_bytes()); // SubstituteNameOffset
+    buf.extend_from_slice(&(sb as u16).to_le_bytes());
+    buf.extend_from_slice(&((sb + 2) as u16).to_le_bytes()); // PrintNameOffset
+    buf.extend_from_slice(&(pb as u16).to_le_bytes());
+    for u in subst.iter().chain([0u16].iter()).chain(print.iter()).chain([0u16].iter()) {
+        buf.extend_from_slice(&u.to_le_bytes());
+    }
+
+    fs::create_dir(link)?;
+    let made = (|| -> io::Result<()> {
+        let name: Vec<u16> = link.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        let handle = unsafe {
+            CreateFileW(
+                PCWSTR(name.as_ptr()),
+                GENERIC_WRITE.0,
+                FILE_SHARE_MODE(0),
+                None,
+                OPEN_EXISTING,
+                FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS,
+                None,
+            )
+        }
+        .map_err(|e| io::Error::other(format!("open {}: {e}", link.display())))?;
+        let mut returned = 0u32;
+        let set = unsafe {
+            DeviceIoControl(handle, FSCTL_SET_REPARSE_POINT, Some(buf.as_ptr() as *const _), buf.len() as u32, None, 0, Some(&mut returned), None)
+        };
+        unsafe {
+            let _ = CloseHandle(handle);
+        }
+        set.map_err(|e| io::Error::other(format!("set junction {}: {e}", link.display())))
+    })();
+    if made.is_err() {
+        let _ = fs::remove_dir(link); // the empty folder made above, never anything with contents
+    }
+    made
 }
 
 #[cfg(not(windows))]
@@ -351,6 +436,41 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    /// A Windows account name with spaces puts spaces in every path. A junction there must work.
+    #[test]
+    fn links_work_under_a_folder_with_spaces() {
+        let base = tmp("with spaces").join("First Last").join("inst x");
+        let shared = base.parent().unwrap().join(".minecraft dir").join("resourcepacks");
+        fs::create_dir_all(&base).unwrap();
+        fs::create_dir_all(&shared).unwrap();
+        fs::write(shared.join("Pack A.zip"), b"p").unwrap();
+        make_link(&base.join("resourcepacks"), &shared).unwrap();
+        assert!(is_link(&base.join("resourcepacks")) && base.join("resourcepacks").join("Pack A.zip").is_file());
+        unlink_only(&base.join("resourcepacks")).unwrap();
+        probe(&base, "resourcepacks", &shared).unwrap();
+        assert!(shared.join("Pack A.zip").is_file(), "unlinking never touches the target");
+    }
+
+    /// The in-process junction alone: a real reparse point that lists the target, removed as a link only.
+    #[cfg(windows)]
+    #[test]
+    fn the_in_process_junction_is_a_real_junction() {
+        let base = tmp("native j");
+        let target = base.join("the target");
+        fs::create_dir_all(&target).unwrap();
+        fs::write(target.join("x.zip"), b"x").unwrap();
+        let link = std::path::absolute(base.join("my link")).unwrap();
+        junction_native(&link, &std::path::absolute(&target).unwrap()).unwrap();
+        assert!(is_link(&link) && readable_dir(&link) && link.join("x.zip").is_file());
+        assert!(same_location(&link, &target));
+        unlink_only(&link).unwrap();
+        assert!(target.join("x.zip").is_file());
+        // An existing entry is never turned into a link.
+        fs::create_dir_all(&link).unwrap();
+        assert!(junction_native(&link, &target).is_err());
+        assert!(link.is_dir() && !is_link(&link), "the existing folder is left as it was");
     }
 
     #[test]

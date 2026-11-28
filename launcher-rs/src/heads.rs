@@ -141,7 +141,7 @@ pub(crate) fn cache_dir(app: &AppHandle) -> Option<PathBuf> {
 /// One GET: Some(body) on a 200, None otherwise (`SkinHeadService.get` / `fetchPng`).
 pub(crate) fn fetch(url: &str) -> Option<Vec<u8>> {
     let client = crate::http::Client::new().ok()?;
-    let opts = crate::http::ReqOpts { follow: true, timeout_ms: Some(8_000) };
+    let opts = crate::http::ReqOpts { follow: true, timeout_ms: Some(8_000), range_from: None };
     match client.exchange_full("GET", url, None, None, opts) {
         Ok((200, _, body)) => Some(body),
         _ => None,

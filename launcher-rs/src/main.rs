@@ -17,6 +17,7 @@ mod maclights;
 mod armlwjgl;
 mod accounts;
 mod gamekey;
+mod checkin;
 mod shared;
 mod discord;
 mod actions;
@@ -284,6 +285,7 @@ fn main() {
             log::open(&install::home());
             app.manage(state::StateHub::open(&install::home()));
             boot(app.handle());
+            checkin::start(app.handle());
             standing::start_poller(app.handle());
             friends::start(app.handle());
             discord::start(app.handle());
@@ -406,7 +408,11 @@ fn install_window_events(window: &WebviewWindow) {
                 queue.push(handle.app_handle(), json!({ "type": "window", "maximized": now }));
             }
         }
-        tauri::WindowEvent::Focused(true) => shell::user_brought_back(handle.app_handle()),
+        tauri::WindowEvent::Focused(true) => {
+            // A focused window is on screen: never leave its page with rendering paused (shell::memory_low).
+            shell::memory_low(&handle, false);
+            shell::user_brought_back(handle.app_handle())
+        }
         // Alt+F4 / taskbar close go through the same rule as the page's X.
         tauri::WindowEvent::CloseRequested { api, .. } => {
             api.prevent_close();

@@ -85,6 +85,13 @@ pub trait Net {
     fn text(&self, url: &str) -> Result<String, Fetch>;
     /// GET `url` into `target` (replacing it), with the HTTP client's retries.
     fn download(&self, url: &str, target: &Path) -> Result<(), Fetch>;
+    /// GET `url` into `part`, CONTINUING whatever `part` already holds (HTTP Range), retrying a dropped line, and
+    /// keeping the bytes on failure. `expected` = the final size when known. The caller checks the hash.
+    /// The default (test fakes) has no ranges: it starts the file over.
+    fn download_resume(&self, url: &str, part: &Path, _expected: Option<u64>) -> Result<(), Fetch> {
+        let _ = fs::remove_file(part);
+        self.download(url, part)
+    }
 }
 
 impl Net for crate::http::Client {
@@ -93,6 +100,12 @@ impl Net for crate::http::Client {
     }
     fn download(&self, url: &str, target: &Path) -> Result<(), Fetch> {
         self.download_status_to(url, target).map_err(|(m, status)| match status {
+            Some(s) => Fetch::Status(s, m),
+            None => Fetch::Network(m),
+        })
+    }
+    fn download_resume(&self, url: &str, part: &Path, expected: Option<u64>) -> Result<(), Fetch> {
+        self.download_resume_to(url, part, expected).map_err(|(m, status)| match status {
             Some(s) => Fetch::Status(s, m),
             None => Fetch::Network(m),
         })
@@ -358,11 +371,20 @@ fn check_inner(ask: &Ask, net: &dyn Net, key: &str, draw: &mut dyn FnMut() -> i6
     if sha256_file(&target).is_ok_and(|h| h.eq_ignore_ascii_case(&info.sha256)) {
         log(format!("[update] {} already downloaded and verified - reusing it", target.display()));
     } else {
+        // The `.part` is KEPT across a failed check (a drop used to restart the installer from byte 0, which
+        // burns a capped data plan): the next check asks only for the rest. A network drop is still a FAILED check.
         let part = sibling(&target, ".part");
-        let _ = fs::remove_file(&part);
-        if let Err(e) = net.download(&info.url, &part) {
+        let resumed = fs::metadata(&part).map(|m| m.len() > 0).unwrap_or(false);
+        if resumed {
+            log(format!("[update] continuing {} from {} bytes", part.display(), fs::metadata(&part).map(|m| m.len()).unwrap_or(0)));
+        }
+        net.download_resume(&info.url, &part, None).map_err(Fetch::message)?;
+        // A resumed file is only as good as the bytes it continued. One wrong hash after a resume = those old
+        // bytes were not this installer (a republished file under the same name): start over once, from 0.
+        if resumed && !sha256_file(&part).is_ok_and(|h| h.eq_ignore_ascii_case(&info.sha256)) {
+            log("[update] the continued download did not verify - downloading it again from the start".into());
             let _ = fs::remove_file(&part);
-            return Err(e.message());
+            net.download_resume(&info.url, &part, None).map_err(Fetch::message)?;
         }
         fs::rename(&part, &target).map_err(|e| format!("{}: {e}", target.display()))?;
     }
@@ -777,26 +799,35 @@ fn download(index: &Index, file: &Entry, target: &Path, net: &dyn Net) -> Result
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent).map_err(|e| io(parent, e))?;
     }
+    // The `.dl` is KEPT on a network fault and continued next time (HTTP Range) - only finished files used to
+    // survive a drop, so a big file (an ~24 MB mod jar, the ~25 MB MSI) cut at 90% started again from 0.
     let part = sibling(target, ".dl");
-    let _ = fs::remove_file(&part);
-    match net.download(&format!("{}{}", index.blob_base, file.sha256), &part) {
-        Ok(()) => {}
+    let url = format!("{}{}", index.blob_base, file.sha256);
+    let fetch = |net: &dyn Net| match net.download_resume(&url, &part, Some(file.size)) {
+        Ok(()) => Ok(()),
         Err(Fetch::Status(status, msg)) => {
             let _ = fs::remove_file(&part);
             if (400..500).contains(&status) {
                 // The release never published this file. Asking again will not change that.
                 return Err(StageError::Unusable(format!("a file of this update is not on the server (HTTP {status})")));
             }
-            return Err(StageError::Failed(msg));
+            Err(StageError::Failed(msg))
         }
-        Err(Fetch::Network(msg)) => {
-            let _ = fs::remove_file(&part);
-            return Err(StageError::Failed(msg));
-        }
-    }
+        Err(Fetch::Network(msg)) => Err(StageError::Failed(msg)),
+    };
+    let resumed = fs::metadata(&part).map(|m| m.len() > 0).unwrap_or(false);
+    fetch(net)?;
     if !matches(&part, file).map_err(|e| io(&part, e))? {
         let _ = fs::remove_file(&part);
-        return Err(StageError::Unusable("a downloaded update file failed its checksum".into()));
+        if !resumed {
+            return Err(StageError::Unusable("a downloaded update file failed its checksum".into()));
+        }
+        // The kept bytes were not this file: one fresh try before giving up on the route.
+        fetch(net)?;
+        if !matches(&part, file).map_err(|e| io(&part, e))? {
+            let _ = fs::remove_file(&part);
+            return Err(StageError::Unusable("a downloaded update file failed its checksum".into()));
+        }
     }
     fs::rename(&part, target).map_err(|e| io(target, e))
 }
