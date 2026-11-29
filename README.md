@@ -24,14 +24,14 @@ Sign in, manage your profiles and mods, pick your cosmetics, and press Play.
   <img src=".github/media/home.jpg" alt="The Sour Client launcher home page" width="88%" />
 </p>
 
-## Why the code is public
+## About
 
-The launcher signs in to your Microsoft account, downloads files and starts Java on your computer.
-You should be able to see exactly how it does that, so the whole launcher is here to read.
+Our launcher handles your sign-ins, downloads the game files and starts Java on your PC. We've put the
+source here so you can see how every part of that works.
 
-Some good places to start if you want to check our work:
+If you want to check our work, these are good places to start:
 
-| What you might wonder | Where to read |
+| Question | Where to look |
 | --- | --- |
 | How does sign-in work, and where do my tokens go? | [`msauth.rs`](launcher-rs/src/msauth.rs), [`session.rs`](launcher-rs/src/session.rs), [`dpapi.rs`](launcher-rs/src/dpapi.rs) |
 | How do updates reach me, and are they checked? | [`update.rs`](launcher-rs/src/update.rs) and [`update/`](launcher-rs/src/update) |
@@ -39,11 +39,11 @@ Some good places to start if you want to check our work:
 | Which files does it write, and where? | [`install.rs`](launcher-rs/src/install.rs), [`gamefiles.rs`](launcher-rs/src/gamefiles.rs) |
 | What does my public player profile share? | [`privacy.rs`](launcher-rs/src/privacy.rs) |
 
-## What the launcher does on your computer
+## Functionality
 
-A short, complete list, with the file to read for each part.
+Everything the launcher does on your PC, with the file for each part.
 
-### Your sign-in
+### Sign In
 
 - **Your Microsoft and Minecraft tokens are encrypted on disk.** On Windows they are locked with Windows'
   own encryption (DPAPI), so only your Windows account on that PC can open them. On macOS and Linux they are
@@ -62,7 +62,7 @@ A short, complete list, with the file to read for each part.
   renamed or modified copies of Sour Client can be spotted. It never sends files, tokens or what you play.
   See [`checkin.rs`](launcher-rs/src/checkin.rs).
 
-### Every website it talks to
+### Website Connections
 
 | Who | Why |
 | --- | --- |
@@ -80,7 +80,7 @@ nothing anywhere. Every network call goes through the Rust code listed above. Th
 launcher. What Sour Client's server keeps about you is set out in the
 [privacy policy](https://sourclient.com/privacy).
 
-### Every program it starts
+### Programs
 
 | Program | When |
 | --- | --- |
@@ -94,7 +94,7 @@ launcher. What Sour Client's server keeps about you is set out in the
 When you press Stop, the launcher ends the game it started and anything that game started, and nothing
 else ([`play.rs`](launcher-rs/src/play.rs)).
 
-### Files it reads outside its own folders
+### Files From Other Clients
 
 Only when you use **Import from another client**: it reads the game folder location, your game settings,
 OptiFine settings, server list and HUD layout from that client, and copies them into a new profile. It
@@ -104,7 +104,7 @@ never opens another client's accounts or tokens ([`imports.rs`](launcher-rs/src/
   <img src=".github/media/settings.jpg" alt="Launcher settings, appearance page" width="88%" />
 </p>
 
-## What's in this repository
+## Content
 
 ```
 launcher-rs/            the app itself (Rust + Tauri)
@@ -118,7 +118,7 @@ src/main/resources/     everything the app shows and bundles
 
 The in-game mod and the Sour Client servers live in a separate private repository.
 
-## Looking inside the in-game mod
+## Inside the In-Game Mod
 
 The mod's source is private, but the mod itself is a plain Java file you already have, and you can open it
 and read every class.
@@ -138,7 +138,25 @@ The mod's code is left unscrambled on purpose, so Sour Client's own classes keep
 `func_71410_x`. That is how every Forge 1.8.9 mod is built: Forge renames those calls back to Minecraft's
 own names when the game loads.
 
-## Build it yourself
+### Things that might look odd
+
+- **PowerShell.** The Spotify widget starts a small hidden PowerShell helper to read what's playing (title,
+  cover, position) and to send play, pause and skip. The script is passed in with `-EncodedCommand`, so it
+  is never written to disk. The screenshot popup's Delete button also uses PowerShell, to send the file to
+  the Recycle Bin. That's all PowerShell is used for (`SourMediaSession`, `SourScreenshotToast`).
+- **Windows calls through JNA.** Dragging files onto the game window, raw mouse input, the file picker and
+  finding the Spotify window all go through Windows' own APIs.
+- **Your Minecraft token.** It is only sent to Mojang (`sessionserver.mojang.com/session/minecraft/join`),
+  the same check every server join does, so Sour Client can confirm the account is yours
+  (`SourReportService`).
+- **FFmpeg.** Clips download FFmpeg from its GitHub release the first time you use them, and check it
+  against a fixed SHA-256 before running it (`SourFfmpeg`).
+- **Cheat names like Reach, Velocity, Scaffold and KillAura.** These belong to the Cheat Detector, which
+  watches other players (`SourCheatChecks`).
+- **Test and screenshot code.** Classes such as `SourIngameShot` and the `sour.probe.*` switches are how we
+  test the client. They do nothing unless they are switched on at launch.
+
+## How To Build
 
 You can build the launcher from this code to check it matches what you read.
 
