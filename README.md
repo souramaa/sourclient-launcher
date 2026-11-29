@@ -14,7 +14,7 @@ Sign in, manage your profiles and mods, pick your cosmetics, and press Play.
 [![Licence](https://img.shields.io/badge/Licence-PolyForm%20Strict-2b2f2b?style=for-the-badge)](LICENSE)
 
 ![Rust](https://img.shields.io/badge/Rust-Tauri%202-B7410E?style=flat-square&logo=rust&logoColor=white)
-![Platforms](https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-2b2f2b?style=flat-square)
+![Platforms](https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20beta%20%C2%B7%20macOS%20coming%20soon-2b2f2b?style=flat-square)
 
 </div>
 
@@ -165,6 +165,15 @@ allow sharing them.
 
 Get Sour Client from **[sourclient.com](https://sourclient.com)**. The installers there are the
 only official builds.
+
+| Platform | Status |
+| --- | --- |
+| Windows 10 and 11 | Available |
+| Linux | Beta (AppImage) |
+| macOS | Coming soon |
+
+You'll find macOS code in this repository already, because the launcher is being built for it. There is no
+official Mac release yet, and we'll announce it on [Discord](https://discord.gg/HNhbhrHRtW) when there is.
 
 ## Feedback and security
 
