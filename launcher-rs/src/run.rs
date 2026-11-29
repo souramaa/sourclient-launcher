@@ -69,6 +69,9 @@ fn clear_dir_content(dir: &Path) -> Result<(), String> {
 /// Log how long a step took, then the next step's line.
 fn log_step(app: &AppHandle, done: &str, start: Instant, next: Option<&str>) -> Instant {
     log(app, &format!("{done} ({} ms)", start.elapsed().as_millis()));
+    // Also into launcher-shell.log: the prep before the game starts is part of boot time, and the progress view
+    // keeps none of it.
+    crate::slog!("[run] step: {done} in {} ms", start.elapsed().as_millis());
     if let Some(next) = next {
         log(app, next);
     }
@@ -169,9 +172,12 @@ pub fn install(app: &AppHandle, repair: bool) -> Installed {
     }
 
     // The mods pass (updates per policy, then auto-fix). Always ok.
+    crate::slog!("[run] step: links + version resolved, {} ms since Play", started.elapsed().as_millis());
+    let mods_start = Instant::now();
     for line in crate::modlocal::play_pass(app, &prepare("mods", json!({}))) {
         log(app, &line);
     }
+    crate::slog!("[run] step: mods pass (update check, auto-fix, list) in {} ms", mods_start.elapsed().as_millis());
 
     // Game files.
     let check_start = Instant::now();

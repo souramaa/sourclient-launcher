@@ -324,6 +324,7 @@ impl Run<'_> {
         let mut required_enabled = 0;
         let mut required_matched = 0;
         let mut user_fabric: Option<Vec<String>> = None;
+        let mut on_demand: Option<Vec<String>> = None;
         let mut supports: Vec<String> = vec![];
         let ask = self.ask;
         let extra_mod_ids = &ask["extraModIds"];
@@ -333,6 +334,13 @@ impl Run<'_> {
             let d = ordered[i].clone();
             if !d.enabled || (perf_off && d.id.starts_with(PERF_PREFIX)) || (threatengl_off && d.id == crate::glfallback::THREATENGL_ID) {
                 continue;
+            }
+            if ON_DEMAND_LIBS.iter().any(|(row, _)| *row == d.id) {
+                let needed = on_demand.get_or_insert_with(|| on_demand_needed(&runtime_mods, &registry));
+                if !needed.contains(&d.id) {
+                    self.ml.push(format!("{} left out: no mod in mods/ needs it.", d.prefix()));
+                    continue;
+                }
             }
             if d.required {
                 required_enabled += 1;
@@ -1341,6 +1349,44 @@ fn fabric_mod_ids(jar: &Path) -> Vec<String> {
     ids
 }
 
+/// Perf rows that are libraries only: deployed when a player's OWN mod in mods/ depends on them, never otherwise.
+/// Nothing Sour ships uses them, and together they cost ~1.2 s of every 1.21.11 boot. (row id, its Fabric mod id).
+const ON_DEMAND_LIBS: [(&str, &str); 2] =
+    [("perf12111-fzzy-config", "fzzy_config"), ("perf12111-fabric-language-kotlin", "fabric-language-kotlin")];
+
+/// Which on-demand library rows the player's own (unmanaged) jars need. Fzzy Config itself needs Kotlin.
+fn on_demand_needed(mods: &Path, registry: &[Desc]) -> Vec<String> {
+    let mut wanted: Vec<String> = vec![];
+    if mods.is_dir() {
+        for jar in glob_jars(mods).unwrap_or_default() {
+            let name = file_name(&jar);
+            if registry.iter().any(|r| !jjson::java_blank(&r.id) && name.starts_with(&format!("{}-", r.id))) {
+                continue;
+            }
+            for dep in fabric_depends(&jar) {
+                if !wanted.contains(&dep) {
+                    wanted.push(dep);
+                }
+            }
+        }
+    }
+    let mut rows: Vec<String> = ON_DEMAND_LIBS.iter().filter(|(_, m)| wanted.iter().any(|w| w == m)).map(|(r, _)| r.to_string()).collect();
+    if rows.iter().any(|r| r == ON_DEMAND_LIBS[0].0) && !rows.iter().any(|r| r == ON_DEMAND_LIBS[1].0) {
+        rows.push(ON_DEMAND_LIBS[1].0.to_string());
+    }
+    rows
+}
+
+/// The mod ids a jar's fabric.mod.json lists under `depends` (map keys).
+fn fabric_depends(jar: &Path) -> Vec<String> {
+    let Some(text) = zip_text(jar, "fabric.mod.json", u64::MAX) else { return vec![] };
+    let Ok(root) = jjson::parse(&text) else { return vec![] };
+    match root.get("depends") {
+        Some(J::Map(entries)) => entries.iter().map(|(k, _)| k.clone()).collect(),
+        _ => vec![],
+    }
+}
+
 fn user_fabric_mod_ids(mods: &Path, registry: &[Desc]) -> Vec<String> {
     let mut ids: Vec<String> = vec![];
     if !mods.is_dir() {
@@ -1578,6 +1624,36 @@ fn java_lines(text: &str) -> Vec<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn fabric_jar(path: &Path, json: &str) {
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+        zip.start_file("fabric.mod.json", zip::write::SimpleFileOptions::default()).unwrap();
+        std::io::Write::write_all(&mut zip, json.as_bytes()).unwrap();
+        zip.finish().unwrap();
+    }
+
+    #[test]
+    fn fzzy_and_kotlin_go_in_only_when_a_player_mod_needs_them() {
+        let dir = std::env::temp_dir().join(format!("sour-ondemand-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let registry = vec![Desc::from(&serde_json::json!({ "id": "perf12111-fzzy-config" }))];
+        // Our own managed copy depends on Kotlin, but it is ours: it must not count as a player's need.
+        fabric_jar(&dir.join("perf12111-fzzy-config-fzzy_config-0.7.7.jar"),
+            r#"{"id":"fzzy_config","depends":{"fabric-language-kotlin":">=1.12"}}"#);
+        fabric_jar(&dir.join("sodiumish.jar"), r#"{"id":"plain","depends":{"fabricloader":"*","minecraft":"1.21.11"}}"#);
+        assert!(on_demand_needed(&dir, &registry).is_empty(), "nothing of the player's needs them");
+
+        fabric_jar(&dir.join("players-mod.jar"), r#"{"id":"cool","depends":{"fzzy_config":">=0.7"}}"#);
+        let need = on_demand_needed(&dir, &registry);
+        assert!(need.contains(&"perf12111-fzzy-config".to_string()));
+        assert!(need.contains(&"perf12111-fabric-language-kotlin".to_string()), "fzzy brings Kotlin");
+
+        std::fs::remove_file(dir.join("players-mod.jar")).unwrap();
+        fabric_jar(&dir.join("kt-mod.jar"), r#"{"id":"kt","depends":{"fabric-language-kotlin":"*"}}"#);
+        assert_eq!(on_demand_needed(&dir, &registry), vec!["perf12111-fabric-language-kotlin".to_string()]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn replay_module_switch_is_read_from_the_active_profile() {
