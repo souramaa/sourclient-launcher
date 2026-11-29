@@ -118,6 +118,26 @@ src/main/resources/     everything the app shows and bundles
 
 The in-game mod and the Sour Client servers live in a separate private repository.
 
+## Looking inside the in-game mod
+
+The mod's source is private, but the mod itself is a plain Java file you already have, and you can open it
+and read every class.
+
+1. **Find it.** On Windows it is at `%USERPROFILE%\SourClientData\core-mods\SourClient-1.8.9.jar`
+   (if you moved your data folder in the launcher's settings, it is in `core-mods` there). Each profile
+   also keeps a copy in `instances\<profile>\mods\1.8.9\`.
+2. **Copy it somewhere else first**, so the launcher keeps its own copy untouched.
+3. **To list the files:** a `.jar` is a zip file. Rename your copy to `.zip` and open it.
+4. **To read the code:** open your copy in a free Java decompiler such as
+   [Recaf](https://github.com/Col-E/Recaf), [JD-GUI](https://github.com/java-decompiler/jd-gui) or
+   [Bytecode Viewer](https://github.com/Konloch/bytecode-viewer). Drag the jar in and each class opens as
+   readable Java.
+
+The mod's code is left unscrambled on purpose, so Sour Client's own classes keep their real names
+(`SourClientGameMod`, `sourclient/mixins/...`). Calls into Minecraft itself show up with names like
+`func_71410_x`. That is how every Forge 1.8.9 mod is built: Forge renames those calls back to Minecraft's
+own names when the game loads.
+
 ## Build it yourself
 
 You can build the launcher from this code to check it matches what you read.
