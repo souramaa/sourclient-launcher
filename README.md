@@ -50,17 +50,35 @@ Everything the launcher does on your PC, with the file for each part.
   sealed with AES-256 under a key kept in your system keyring, or in a private key file only you can read.
   See [`dpapi.rs`](launcher-rs/src/dpapi.rs) and [`tokenlock.rs`](launcher-rs/src/tokenlock.rs).
 - **Your Minecraft token only goes to Mojang.** To prove you own your account, the launcher does the same
-  "join" handshake as connecting to any Minecraft server. Sour Client's server receives your username, your
-  UUID and a one-time code. See [`handshake.rs`](launcher-rs/src/handshake.rs).
-- **The tokens the game needs are encrypted too.** The in-game account switcher reads a small file in your
-  game folder. Its tokens are sealed with a key that only the game the launcher starts is given, through
-  its environment, so a copied or shared game folder holds nothing usable.
-  See [`gamekey.rs`](launcher-rs/src/gamekey.rs).
+  "join" handshake as connecting to any Minecraft server. When you sign in, Sour Client's server receives
+  your username, your UUID and a one-time code. See [`handshake.rs`](launcher-rs/src/handshake.rs).
+- **The in-game account switcher gets your accounts, locked.** Switching account without restarting the game
+  means the game needs a Minecraft token for each account you are signed in with. They sit in one small file
+  in the game folder, and each token in it is encrypted with a key that only the running game is given,
+  through its environment. That key is never written to a file or put on the command line, so a copied or
+  shared game folder holds nothing usable. The file holds short-lived Minecraft access tokens only. Your
+  Microsoft refresh token, the one that keeps you signed in for months, stays in the launcher.
+  See [`gamekey.rs`](launcher-rs/src/gamekey.rs) and [`accounts.rs`](launcher-rs/src/accounts.rs).
+- **Mods run inside the game.** A mod you install can see what the game can see, including the account it
+  is playing on. That is true of every Minecraft launcher, so only install mods you trust.
 - **Tokens are kept out of every log file.**
 - **It says which build it is, once per start.** About 30 seconds after it opens, the launcher sends
-  `api.sourclient.com` one short note: its version, your OS, a fingerprint of its own exe, a build id and your Minecraft account id, so
-  renamed or modified copies of Sour Client can be spotted. It never sends files, tokens or what you play.
-  See [`checkin.rs`](launcher-rs/src/checkin.rs).
+  `api.sourclient.com` one short note: its version, your OS and processor type, the file name and a
+  fingerprint of its own exe, the product name, app id and logo fingerprint it was built with, a build id,
+  the server address it is set to use, and your Minecraft account id. That is how renamed or modified copies
+  of Sour Client are spotted, so it always goes to `api.sourclient.com` and has no off switch. Files, tokens
+  and game activity are left out of it. See [`checkin.rs`](launcher-rs/src/checkin.rs).
+
+### What Sour Client's Server Receives
+
+| When | What |
+| --- | --- |
+| You sign in | Your username, your UUID and a one-time code ([`handshake.rs`](launcher-rs/src/handshake.rs)) |
+| Every start | The build check above ([`checkin.rs`](launcher-rs/src/checkin.rs)) |
+| While you play, about once a minute | Your friends status, including the server you are on. Your **Show server** setting is applied by the server, which decides whether your friends see it ([`friends.rs`](launcher-rs/src/friends.rs)) |
+| While you play, every 5 minutes | Playtime: the minutes played, your total, when your first session was, and a random id for this PC so playtime on more than one PC adds up ([`ingame.rs`](launcher-rs/src/ingame.rs), [`playtime.rs`](launcher-rs/src/playtime.rs)) |
+| A CurseForge mod has no name yet | Its CurseForge fingerprint, so its name can be looked up ([`modlocal.rs`](launcher-rs/src/modlocal.rs)) |
+| You use the store, cosmetics, friends or chat | What that feature needs, such as your friend list or the cape you picked |
 
 ### Website Connections
 
@@ -73,19 +91,25 @@ Everything the launcher does on your PC, with the file for each part.
 | Adoptium and Azul (`api.adoptium.net`, `cdn.azul.com`) | The Java runtime the game needs |
 | Forge and Fabric (`maven.minecraftforge.net`, `maven.fabricmc.net`, `repo1.maven.org`) | The mod loaders |
 | OptiFine (`optifine.net`) | OptiFine, when you install it |
+| GitHub (`github.com`, `*.githubusercontent.com`) | The Java runtime file Adoptium links to, a pinned mod for Apple chip Macs, and modpack files hosted there |
 
 The launcher's own window is locked down by its content security policy (see
 [`tauri.conf.json`](launcher-rs/tauri.conf.json)): the interface can display images from the web and can send
-nothing anywhere. Every network call goes through the Rust code listed above. There is no analytics or tracking code in the
-launcher. What Sour Client's server keeps about you is set out in the
-[privacy policy](https://sourclient.com/privacy).
+nothing anywhere. Every network call goes through the Rust code listed above. The launcher has no analytics
+or advertising code. Everything it sends to Sour Client's server is in the table above, and what the server
+keeps about you is set out in the [privacy policy](https://sourclient.com/privacy).
+
+**Updates.** The launcher downloads a list of the newest version that is signed with Sour Client's own key
+(RSA-3072, checked against the key built into the launcher), then checks the installer against the SHA-256 in
+that signed list before running it. The installer itself does not carry a Windows code signature yet, which
+is why Windows may call the publisher unknown. See [`update.rs`](launcher-rs/src/update.rs).
 
 ### Programs
 
 | Program | When |
 | --- | --- |
 | Java | When you press Play. It runs Minecraft with your profile's settings ([`run.rs`](launcher-rs/src/run.rs)) |
-| The updater | When you accept an update. A small PowerShell window, built into the launcher, waits for the launcher to close and runs the signed installer behind the normal Windows admin prompt ([`update/apply.rs`](launcher-rs/src/update/apply.rs)). Its command line uses `-ExecutionPolicy Bypass -WindowStyle Hidden`, which only applies to that one built-in script |
+| The updater | When you accept an update. A small PowerShell window, built into the launcher, waits for the launcher to close and runs the checked installer behind the normal Windows admin prompt ([`update/apply.rs`](launcher-rs/src/update/apply.rs)). Its command line uses `-ExecutionPolicy Bypass -WindowStyle Hidden`, which only applies to that one built-in script |
 | `reg` | Only when you switch on "Start with Windows", and again to remove it when you switch it off ([`settings.rs`](launcher-rs/src/settings.rs)) |
 | `mklink /J` | To share a folder, such as your worlds, between two profiles ([`shared.rs`](launcher-rs/src/shared.rs)) |
 | Explorer or your file manager | To show a screenshot or a folder you asked to open |
