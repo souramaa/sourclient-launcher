@@ -862,6 +862,12 @@ pub fn safe(value: &str) -> String {
             in_run = true;
         }
     }
+    // A name of only dots ("." / "..") or nothing at all would make <instances>/<name> the instances folder or
+    // the data folder itself: a crafted modpack or shared profile could then write into core-mods/ (copied into
+    // every game) and deleting the profile would bin the whole data folder Prefix it.
+    if out.chars().all(|c| c == '.') {
+        out.insert(0, '_');
+    }
     out
 }
 
@@ -1023,6 +1029,12 @@ mod tests {
             assert_eq!(CP_SEP, ":");
         }
         assert_eq!(safe("My Profile!!"), "My_Profile_");
+        // never the instances folder or its parent
+        assert_eq!(safe(".."), "_..");
+        assert_eq!(safe("."), "_.");
+        assert_eq!(safe(""), "_");
+        assert_eq!(safe("..."), "_...");
+        assert_eq!(safe("../x"), ".._x");
         assert_eq!(tokenize("-Da=\"b c\"  -Xmx1G"), vec!["-Da=b c", "-Xmx1G"]);
         assert_eq!(parse_resolution("1280 x 720"), Some((1280, 720)));
         assert_eq!(parse_resolution("Auto"), None);

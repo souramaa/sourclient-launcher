@@ -14,18 +14,8 @@ fn text(v: &Value) -> String {
 
 /// Each RUN of characters outside [a-zA-Z0-9._-] becomes one `_`.
 pub fn safe_name(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    let mut in_run = false;
-    for c in value.chars() {
-        if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
-            out.push(c);
-            in_run = false;
-        } else if !in_run {
-            out.push('_');
-            in_run = true;
-        }
-    }
-    out
+    // One rule for instance folder names: launch::safe (which also refuses "." / ".." / "").
+    crate::launch::safe(value)
 }
 
 /// Every character outside [a-zA-Z0-9._-] becomes `_` (no run collapsing).

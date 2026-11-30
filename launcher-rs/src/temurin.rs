@@ -64,6 +64,22 @@ fn arch() -> String {
     .into()
 }
 
+/// Adoptium's assets query for the newest GA JRE of `major` (its answer names the package link and SHA-256).
+fn assets_url(major: i64, os: &str, arch: &str) -> String {
+    format!("https://api.adoptium.net/v3/assets/latest/{major}/hotspot?architecture={arch}&image_type=jre&os={os}&vendor=eclipse")
+}
+
+/// (link, sha256) of the first package in an Adoptium assets answer; None unless both are there and sane.
+fn adoptium_package(text: &str) -> Option<(String, String)> {
+    let v: Value = serde_json::from_str(text).ok()?;
+    v.as_array()?.iter().find_map(|a| {
+        let pkg = &a["binary"]["package"];
+        let link = pkg["link"].as_str()?.trim().to_string();
+        let sha = pkg["checksum"].as_str()?.trim().to_lowercase();
+        (link.starts_with("https://") && sha.len() == 64 && sha.chars().all(|c| c.is_ascii_hexdigit())).then_some((link, sha))
+    })
+}
+
 pub fn ensure_runtime(net: &dyn Net, major: i64, data_dir: &Path, arch: &str, log: &mut dyn FnMut(String)) -> Result<PathBuf, String> {
     let root = data_dir.join("runtimes");
     let home = root.join(runtime_dir(major));
@@ -84,10 +100,17 @@ pub fn ensure_runtime(net: &dyn Net, major: i64, data_dir: &Path, arch: &str, lo
         ("linux", "tar.gz")
     };
     let dir = runtime_dir(major);
-    let url = if zulu8(major) {
-        ZULU8_ARM_URL.to_string()
+    // Temurin: the package's link AND its SHA-256 come from Adoptium's assets API first, and the archive is checked
+    // against that before it is unpacked (it used to be the binary redirect with no check).
+    let (url, want_sha) = if zulu8(major) {
+        (ZULU8_ARM_URL.to_string(), ZULU8_ARM_SHA256.to_string())
     } else {
-        format!("https://api.adoptium.net/v3/binary/latest/{major}/ga/{os}/{arch}/jre/hotspot/normal/eclipse")
+        let meta = root.join(format!("{dir}.assets.json"));
+        let _ = fs::remove_file(&meta);
+        net.download(&assets_url(major, os, arch), &meta)?;
+        let text = fs::read_to_string(&meta).map_err(|e| format!("{}: {e}", meta.display()));
+        let _ = fs::remove_file(&meta);
+        adoptium_package(&text?).ok_or_else(|| format!("Adoptium did not list a Java {major} JRE for {os}/{arch} with a checksum; not downloading it."))?
     };
     let archive = root.join(format!("{dir}.{ext}"));
     if zulu8(major) {
@@ -96,14 +119,14 @@ pub fn ensure_runtime(net: &dyn Net, major: i64, data_dir: &Path, arch: &str, lo
         log(format!("No Java {major} found \u{2014} downloading Eclipse Temurin {major} ({os}/{arch})..."));
     }
     let _ = fs::remove_file(&archive);
-    // No SHA to check: a "Downloading x..." line, then .part -> rename.
+    // A "Downloading x..." line, then .part -> SHA-256 check -> rename.
     log(format!("Downloading {dir}.{ext}..."));
     let part = root.join(format!("{dir}.{ext}.part"));
     net.download(&url, &part)?;
-    if zulu8(major) {
+    {
         let bytes = fs::read(&part).map_err(|e| format!("{}: {e}", part.display()))?;
         let got = crate::cloakfiles::sha256_hex(&bytes);
-        if got != ZULU8_ARM_SHA256 {
+        if !got.eq_ignore_ascii_case(&want_sha) {
             let _ = fs::remove_file(&part);
             return Err(format!("The Java {major} download did not match its checksum (got {got}); not installing it."));
         }
@@ -206,11 +229,49 @@ mod tests {
         calls: Mutex<Vec<String>>,
     }
 
+    const PKG_LINK: &str = "https://github.com/adoptium/temurin-binaries/jre.archive";
+
     impl Net for FakeNet {
+        /// The assets query answers with a package whose checksum is the archive's own; anything else is the archive.
         fn download(&self, url: &str, target: &Path) -> Result<(), String> {
             self.calls.lock().unwrap().push(url.into());
+            if url.contains("/v3/assets/") {
+                let body = json!([{ "binary": { "package": { "link": PKG_LINK, "checksum": crate::cloakfiles::sha256_hex(&self.zip) } } }]);
+                return fs::write(target, body.to_string()).map_err(|e| e.to_string());
+            }
             fs::write(target, &self.zip).map_err(|e| e.to_string())
         }
+    }
+
+    #[test]
+    fn the_adoptium_answer_must_carry_a_link_and_a_sha256() {
+        let good = json!([{ "binary": { "package": { "link": "https://x/y.zip", "checksum": "AB".repeat(32) } } }]).to_string();
+        assert_eq!(adoptium_package(&good), Some(("https://x/y.zip".into(), "ab".repeat(32))));
+        assert_eq!(adoptium_package(&json!([{ "binary": { "package": { "link": "https://x/y.zip", "checksum": "" } } }]).to_string()), None);
+        assert_eq!(adoptium_package(&json!([{ "binary": { "package": { "link": "http://x/y.zip", "checksum": "ab".repeat(32) } } }]).to_string()), None);
+        assert_eq!(adoptium_package("[]"), None);
+        assert_eq!(adoptium_package("not json"), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_download_that_does_not_match_adoptiums_checksum_is_not_installed() {
+        struct Lying;
+        impl Net for Lying {
+            fn download(&self, url: &str, target: &Path) -> Result<(), String> {
+                let body = if url.contains("/v3/assets/") {
+                    json!([{ "binary": { "package": { "link": PKG_LINK, "checksum": "00".repeat(32) } } }]).to_string().into_bytes()
+                } else {
+                    b"tampered".to_vec()
+                };
+                fs::write(target, body).map_err(|e| e.to_string())
+            }
+        }
+        let d = temp("lying");
+        let err = ensure_runtime(&Lying, 17, &d, "x64", &mut |_| {}).unwrap_err();
+        assert!(err.contains("checksum"), "{err}");
+        assert!(find_java(&d.join("runtimes/temurin-17")).is_none());
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[cfg(windows)]
@@ -242,19 +303,20 @@ mod tests {
         let mut lines = vec![];
         let java = ensure_runtime(&net, 8, &d, "x64", &mut |l| lines.push(l)).unwrap();
         assert_eq!(java, d.join("runtimes/temurin-8/jdk8u492-b09-jre/bin/java.exe"));
-        assert_eq!(net.calls.lock().unwrap()[0], "https://api.adoptium.net/v3/binary/latest/8/ga/windows/x64/jre/hotspot/normal/eclipse");
+        assert_eq!(net.calls.lock().unwrap()[0], "https://api.adoptium.net/v3/assets/latest/8/hotspot?architecture=x64&image_type=jre&os=windows&vendor=eclipse");
+        assert_eq!(net.calls.lock().unwrap()[1], PKG_LINK);
         assert_eq!(lines[0], "No Java 8 found \u{2014} downloading Eclipse Temurin 8 (windows/x64)...");
         assert_eq!(lines.last().unwrap(), &format!("Java 8 runtime ready: {}", java.display()));
         assert_eq!(fs::read_to_string(d.join("runtimes/temurin-8/.ready")).unwrap(), "temurin-8\n");
         assert!(!d.join("runtimes/temurin-8.zip").exists(), "the archive is removed");
         // Ready: reused with no network.
         assert_eq!(ensure_runtime(&net, 8, &d, "x64", &mut |_| {}).unwrap(), java);
-        assert_eq!(net.calls.lock().unwrap().len(), 1);
+        assert_eq!(net.calls.lock().unwrap().len(), 2);
         // A half-finished one (no marker) is wiped and fetched again.
         fs::remove_file(d.join("runtimes/temurin-8/.ready")).unwrap();
         fs::write(d.join("runtimes/temurin-8/leftover.txt"), b"x").unwrap();
         ensure_runtime(&net, 8, &d, "x64", &mut |_| {}).unwrap();
-        assert_eq!(net.calls.lock().unwrap().len(), 2);
+        assert_eq!(net.calls.lock().unwrap().len(), 4);
         assert!(!d.join("runtimes/temurin-8/leftover.txt").exists());
         let _ = fs::remove_dir_all(&d);
     }
@@ -297,7 +359,8 @@ mod tests {
         let m = if crate::armlwjgl::APPLE_CHIP { 11 } else { 8 };
         let java = ensure_runtime(&net, m, &d, "x64", &mut |l| lines.push(l)).unwrap();
         assert_eq!(java, d.join(format!("runtimes/temurin-{m}/{inner}/bin/java")));
-        assert_eq!(net.calls.lock().unwrap()[0], format!("https://api.adoptium.net/v3/binary/latest/{m}/ga/{os}/x64/jre/hotspot/normal/eclipse"));
+        assert_eq!(net.calls.lock().unwrap()[0], format!("https://api.adoptium.net/v3/assets/latest/{m}/hotspot?architecture=x64&image_type=jre&os={os}&vendor=eclipse"));
+        assert_eq!(net.calls.lock().unwrap()[1], PKG_LINK);
         assert_eq!(lines[0], format!("No Java {m} found \u{2014} downloading Eclipse Temurin {m} ({os}/x64)..."));
         assert!(fs::metadata(&java).unwrap().permissions().mode() & 0o111 != 0, "java must stay executable");
         assert!(!d.join(format!("runtimes/temurin-{m}.tar.gz")).exists(), "the archive is removed");
@@ -309,7 +372,7 @@ mod tests {
             assert_eq!(zulu.calls.lock().unwrap()[0], ZULU8_ARM_URL);
             assert!(find_java(&d.join("runtimes/zulu-8-arm64")).is_none());
         }
-        assert_eq!(net.calls.lock().unwrap().len(), 1);
+        assert_eq!(net.calls.lock().unwrap().len(), 2);
         // Not a gzip at all: an error, and nothing half-made is left.
         let junk = FakeNet { zip: b"not an archive".to_vec(), calls: Mutex::new(vec![]) };
         assert!(ensure_runtime(&junk, 17, &d, "x64", &mut |_| {}).is_err());

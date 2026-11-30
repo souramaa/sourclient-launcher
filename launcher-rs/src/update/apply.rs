@@ -70,6 +70,21 @@ pub fn handle_ask(ask: &serde_json::Value) -> Result<serde_json::Value, String> 
     if installer.as_os_str().is_empty() {
         return Err("update.apply needs installer".into());
     }
+    // The hash it had when the check verified it. Checked again HERE, immediately before anything starts: the
+    // download sat in a user-writable folder since, and what runs next gets an admin prompt.
+    let expected = ask["sha256"].as_str().unwrap_or("").trim().to_string();
+    if expected.is_empty() {
+        return Err("update.apply needs the installer's sha256".into());
+    }
+    match super::sha256_file(&installer) {
+        Ok(h) if h.eq_ignore_ascii_case(&expected) => {}
+        Ok(h) => {
+            slog!("[update] REFUSING {}: sha256 {h} is not the verified {expected} - the file changed after it was checked", installer.display());
+            let _ = fs::remove_file(&installer);
+            return Ok(serde_json::json!({ "started": false }));
+        }
+        Err(e) => return Err(format!("{}: {e}", installer.display())),
+    }
     #[cfg(not(windows))]
     {
         let _ = current;
@@ -167,7 +182,11 @@ fn start_updater(installer: &Path, dir: &Path, pid: u32, app_exe: &Path, current
     let mark = dir.join("sour-mark.png");
     fs::write(&script, UPDATER_SCRIPT).map_err(|e| format!("{}: {e}", script.display()))?;
     fs::write(&mark, MARK_PNG).map_err(|e| format!("{}: {e}", mark.display()))?;
-    os.spawn("powershell", &updater_command(&script, &msi, installer, app_exe, pid, current, &version_of(&stem), Some(&mark)))?;
+    // The updater window hashes the MSI again just before msiexec, against this.
+    let msi_sha = super::sha256_file(&msi).map_err(|e| format!("{}: {e}", msi.display()))?;
+    let mut cmd = updater_command(&script, &msi, installer, app_exe, pid, current, &version_of(&stem), Some(&mark));
+    cmd.extend(["-MsiSha256".into(), msi_sha]);
+    os.spawn("powershell", &cmd)?;
     Ok(true)
 }
 
@@ -320,16 +339,14 @@ pub fn locate(exe: &Path) -> std::io::Result<Option<(u64, u64)>> {
     Ok(Some((data_offset, data_size)))
 }
 
-/// The MSI out of the installer into `out` (reused when it is already there at the right
-/// size), or None when there is none.
+/// The MSI out of the installer into `out`, or None when there is none. Always written fresh from the
+/// (just re-verified) installer: an MSI already there is never reused on its size alone, because a same-size
+/// file swapped in would otherwise go to msiexec unchecked.
 pub fn extract(exe: &Path, out: &Path) -> std::io::Result<Option<PathBuf>> {
     use std::io::{Read, Seek, SeekFrom};
     let Some((offset, size)) = locate(exe)? else {
         return Ok(None);
     };
-    if fs::metadata(out).map(|m| m.is_file() && m.len() == size).unwrap_or(false) {
-        return Ok(Some(out.to_path_buf()));
-    }
     let mut name = out.file_name().map(|n| n.to_os_string()).unwrap_or_default();
     name.push(".part");
     let tmp = out.with_file_name(name);
@@ -479,7 +496,9 @@ mod tests {
         let (program, args) = &calls[0];
         assert_eq!(program, "powershell");
         let d = msi.parent().unwrap();
-        assert_eq!(args, &updater_command(&d.join("sour-updater.ps1"), &msi, &msi, &app, 4242, "1.1.13", "1.2.0", Some(&d.join("sour-mark.png"))));
+        let mut want = updater_command(&d.join("sour-updater.ps1"), &msi, &msi, &app, 4242, "1.1.13", "1.2.0", Some(&d.join("sour-mark.png")));
+        want.extend(["-MsiSha256".into(), super::super::sha256_file(&msi).unwrap()]);
+        assert_eq!(args, &want);
         assert_eq!(&args[..7], ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Sta", "-WindowStyle", "Hidden", "-File"]);
         assert!(args.windows(2).any(|w| w[0] == "-LauncherPid" && w[1] == "4242"));
         assert_eq!(fs::read(d.join("sour-updater.ps1")).unwrap(), UPDATER_SCRIPT);

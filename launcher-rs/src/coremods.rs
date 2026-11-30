@@ -530,6 +530,9 @@ impl Run<'_> {
         if !is_url_with_ext(source, ".jar") {
             return Err(format!("Expected a direct .jar artifact URL, got: {source}"));
         }
+        if jjson::java_blank(checksum) {
+            return Err(format!("Core mod {} has no checksum, so it will not be downloaded (an unverifiable jar would run in the game).", d.id));
+        }
         let name = file_name_from_url(source).unwrap_or_else(|| format!("{}.jar", d.id));
         let resolved = if jjson::java_blank(version) { "unversioned".to_string() } else { version.to_string() };
         let cache = self.data_dir.join("core-mod-cache").join(&d.id).join(safe(&resolved)).join(name);
@@ -633,8 +636,11 @@ impl Run<'_> {
         if size > 0 && meta.len() as i64 != size {
             return false;
         }
+        // No checksum = nothing to verify against = NOT verified (a blank one used to count as
+        // a pass, so a manifest or registry row without a hash downloaded and ran any jar). Every built-in
+        // artifact_url row is pinned; bundled_local jars never come through here.
         if jjson::java_blank(checksum) {
-            return true;
+            return false;
         }
         if self.verified.as_ref().is_some_and(|v| v.known(file, checksum)) {
             return true;

@@ -279,7 +279,9 @@ fn resolve_library_artifact(lib: &Value, native: bool) -> Result<Option<Artifact
         return Ok(None);
     }
     let path = maven(if name.starts_with("net.minecraftforge:forge:") { "universal" } else { "" })?;
-    Ok(Some(Artifact { url: format!("{}{path}", library_base(lib)), path, sha1: String::new() }))
+    // A Fabric-style entry carries its hash at the top level ("sha1" beside "name"/"url"); it used to be dropped,
+    // so those jars were never checked Blank where the entry has none, as before.
+    Ok(Some(Artifact { url: format!("{}{path}", library_base(lib)), path, sha1: jstr(&lib["sha1"]) }))
 }
 
 fn native_classifier(lib: &Value) -> String {

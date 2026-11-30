@@ -149,7 +149,10 @@ impl Answer {
 }
 
 /// The installer the last page check staged.
-static READY_INSTALLER: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+/// The verified installer and its SHA-256 at the moment it was verified. apply() hashes it again right before
+/// it starts anything, so a file swapped in between (by another program running as this user) is refused rather
+/// than handed to an admin prompt.
+static READY_INSTALLER: std::sync::Mutex<Option<(PathBuf, String)>> = std::sync::Mutex::new(None);
 /// A page check is running. A second one (the 90 s poll, a focus, a manual "Check for updates") while the first is
 /// still downloading would delete the first one's `.part` and start the same download again. The running check
 /// pushes its own answer, so a skipped one loses nothing.
@@ -228,10 +231,10 @@ pub async fn page(app: &tauri::AppHandle, action: &str, request: &Value) -> Opti
             json!({ "ok": true }).to_string()
         }
         _ => {
-            let Some(installer) = READY_INSTALLER.lock().unwrap().clone() else {
+            let Some((installer, sha)) = READY_INSTALLER.lock().unwrap().clone() else {
                 return Some(Ok(json!({ "ok": false, "error": "There is no downloaded update to apply." }).to_string()));
             };
-            let ask = json!({ "installer": installer.display().to_string(), "current": facts["current"] });
+            let ask = json!({ "installer": installer.display().to_string(), "sha256": sha, "current": facts["current"] });
             let started = apply::handle_ask(&ask).map(|a| a["started"].as_bool() == Some(true)).unwrap_or(false);
             if !started {
                 return Some(Ok(json!({ "ok": false, "error": "The installer could not be started." }).to_string()));
@@ -279,7 +282,12 @@ fn page_check(app: &tauri::AppHandle, facts: &Value) {
     }
     let installer = answer["installer"].as_str().filter(|i| !i.is_empty()).map(PathBuf::from);
     let ready = answer["state"].as_str() == Some("READY") && installer.is_some();
-    *READY_INSTALLER.lock().unwrap() = if ready { installer } else { None };
+    // Hashed here, straight after the check verified it: the hash apply() must see again.
+    *READY_INSTALLER.lock().unwrap() = if ready {
+        installer.and_then(|i| sha256_file(&i).ok().map(|h| (i, h)))
+    } else {
+        None
+    };
     let mut body = serde_json::Map::new();
     body.insert("type".into(), json!("shell.update"));
     body.insert("ready".into(), json!(ready));
@@ -944,7 +952,7 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     hex(&Sha256::digest(bytes))
 }
 
-fn sha256_file(path: &Path) -> std::io::Result<String> {
+pub(crate) fn sha256_file(path: &Path) -> std::io::Result<String> {
     let mut input = fs::File::open(path)?;
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 1 << 16];

@@ -35,6 +35,16 @@ pub fn protect(plaintext: &str) -> String {
     crate::tokenlock::seal(plaintext).unwrap_or_else(|| plaintext.to_string())
 }
 
+/// Did `protect` really lock it? (DPAPI on Windows, tokenlock elsewhere.) `protect` hands back the input when it
+/// cannot, so a caller that writes to disk checks this instead of storing a plaintext token.
+pub fn is_sealed(stored: &str) -> bool {
+    #[cfg(not(windows))]
+    if stored.starts_with(crate::tokenlock::PREFIX) {
+        return true;
+    }
+    stored.starts_with(MARKER)
+}
+
 pub fn reveal(stored: &str) -> String {
     #[cfg(not(windows))]
     if stored.starts_with(crate::tokenlock::PREFIX) {

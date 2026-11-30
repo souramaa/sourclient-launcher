@@ -155,7 +155,15 @@ pub fn normalize(state: &mut Value, home: &Path, new_id: &dyn Fn() -> String, co
         for field in ["accessToken", "refreshToken"] {
             if let Some(t) = a[field].as_str() {
                 if !t.is_empty() && !t.starts_with(crate::dpapi::MARKER) {
-                    a[field] = Value::from(crate::dpapi::protect(t));
+                    let sealed = crate::dpapi::protect(t);
+                    // Never written to disk in the clear: if the lock failed, the token is
+                    // dropped and the account signs in again, rather than sitting in state.json as plain text.
+                    if crate::dpapi::is_sealed(&sealed) {
+                        a[field] = Value::from(sealed);
+                    } else {
+                        crate::slog!("[accounts] could not encrypt a stored {field}; dropped it (sign in again)");
+                        a[field] = Value::from("");
+                    }
                 }
             }
         }

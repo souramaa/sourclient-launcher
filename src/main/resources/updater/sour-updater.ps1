@@ -19,6 +19,9 @@ param(
     [string]$FromVersion = '',
     [string]$ToVersion = '',
     [string]$Mark = '',
+    # SHA-256 of $Msi as the launcher verified it. Checked again right before msiexec; blank = not given
+    # (an older launcher), which skips the check.
+    [string]$MsiSha256 = '',
     # Shows the whole window and flow with nothing installed and nothing opened - for looking at it.
     [switch]$Preview
 )
@@ -275,6 +278,16 @@ function Start-Install {
         Set-Step ('Installing ' + $ToVersion + '...')
         Log "preview: would run msiexec $msiArgs"
         return
+    }
+    if ($MsiSha256) {
+        $got = ''
+        try { $got = (Get-FileHash -LiteralPath $Msi -Algorithm SHA256).Hash } catch { }
+        if ($got -ne $MsiSha256) {
+            Log "REFUSING: $Msi is $got, not the verified $MsiSha256 - it changed after the launcher checked it"
+            $S.failKind = 'changed'
+            Fail 'Update stopped' 'The update file changed after it was checked, so it was not installed. Nothing changed.'
+            return
+        }
     }
     try {
         # Elevated: a per-machine install needs admin, and /qn has no UI to ask for it itself.

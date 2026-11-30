@@ -205,7 +205,7 @@ function widgetBody(k) {
     // Fewer online than the card holds: the rest of the rows show who was on most recently, dimmed, so one
     // friend does not sit above a big empty gap.
     const fill = D.friends.filter((f) => !f.on && ago(f.st) < 1e12).sort((x, y) => ago(x.st) - ago(y.st)).slice(0, Math.max(0, n - on.length));
-    return `<div style="display:flex;flex-direction:column;gap:9px;flex:1;min-height:0;overflow:hidden">${on.slice(0, n).map((f) => `<div class="frow${cr}"><span class="on-dot ${f.on === 2 ? 'idle' : ''}">${head(f.n)}</span><span class="t">${frName(f.n)}<span>${esc(f.st)}</span></span>${f.join ? `<button class="btn sm" style="margin-left:auto" data-a="joinfriend" data-v="${f.n}">Join</button>` : ''}</div>`).join('')}${fill.map((f) => `<div class="frow${cr}" style="opacity:.55"><span class="on-dot off">${head(f.n)}</span><span class="t">${frName(f.n)}<span>${esc(f.st)}</span></span></div>`).join('')}</div>
+    return `<div style="display:flex;flex-direction:column;gap:9px;flex:1;min-height:0;overflow:hidden">${on.slice(0, n).map((f) => `<div class="frow${cr}"><span class="on-dot ${f.on === 2 ? 'idle' : ''}">${head(f.n)}</span><span class="t">${frName(f.n)}<span>${esc(f.st)}</span></span>${f.join ? `<button class="btn sm" style="margin-left:auto" data-a="joinfriend" data-v="${esc(f.n)}">Join</button>` : ''}</div>`).join('')}${fill.map((f) => `<div class="frow${cr}" style="opacity:.55"><span class="on-dot off">${head(f.n)}</span><span class="t">${frName(f.n)}<span>${esc(f.st)}</span></span></div>`).join('')}</div>
       <div style="margin-top:auto;font-size:12.5px;color:var(--mute)"><b style="color:var(--fg)">${on.length}</b> online · <b style="color:var(--fg)">${D.friendsTotal != null ? D.friendsTotal : 14}</b> ${D.friendsTotal === 1 ? 'friend' : 'friends'}</div>`;
   }
   if (k === 'quick') {
@@ -1198,7 +1198,7 @@ setInterval(() => {
 function FrList(cls, gearBtn, closeBtn) {
   const fr = D.friends, inGame = fr.filter((f) => f.on && f.join), online = fr.filter((f) => f.on && !f.join), off = fr.filter((f) => !f.on);
   const sec = (t, n) => `<div class="fr-sec">${t} · ${n}</div>`;
-  const onRow = (f) => `<button class="fr" data-a="chat" data-v="${f.n}"><span class="on-dot ${f.on === 2 ? 'idle' : ''}">${head(f.n)}</span><span class="t">${frName(f.n)}<span>${f.st}</span></span>${f.unread ? `<span class="ubadge">${f.unread}</span>` : ''}${f.join ? `<span class="btn sm pri" data-a="joinfriend" data-v="${f.n}">Join</span>` : f.unread ? '' : ic('chat', 16)}</button>`;
+  const onRow = (f) => `<button class="fr" data-a="chat" data-v="${esc(f.n)}"><span class="on-dot ${f.on === 2 ? 'idle' : ''}">${head(f.n)}</span><span class="t">${frName(f.n)}<span>${esc(f.st)}</span></span>${f.unread ? `<span class="ubadge">${f.unread}</span>` : ''}${f.join ? `<span class="btn sm pri" data-a="joinfriend" data-v="${esc(f.n)}">Join</span>` : f.unread ? '' : ic('chat', 16)}</button>`;
   const gRow = (g) => `<button class="fr" data-a="grpopen" data-v="${g.id}"><span class="grp-ico">${ic('users', 17)}</span><span class="t"><b>${esc(g.n)}</b><span>${esc(g.m.filter((n) => n !== ME().n).join(', '))} and you</span></span>${g.unread ? `<span class="ubadge">${g.unread}</span>` : ic('chat', 16)}</button>`;
   return `<div class="drawer ${cls}"><div class="dr-h" style="position:relative"><h3>Friends</h3><span style="display:flex;gap:2px"><button class="ibtn ${S.chatMenu ? 'on' : ''}" data-a="chatmenu" title="Add a friend or make a group">${ic('plus', 19, 2.2)}</button>${gearBtn}${closeBtn}</span>
       ${S.chatMenu ? `<div class="menu in chatmenu" style="top:calc(100% - 6px);right:58px" data-chatmenu><button class="mi" data-a="fraddfocus">${ic('userplus', 16)}Add a friend</button><button class="mi" data-a="grpnew">${ic('users', 16)}Create group chat</button></div>` : ''}</div>
@@ -1209,7 +1209,7 @@ function FrList(cls, gearBtn, closeBtn) {
       ${S.grps.length ? sec('Groups', S.grps.length) + S.grps.map(gRow).join('') : ''}
       ${inGame.length ? sec('In game', inGame.length) + inGame.map(onRow).join('') : ''}
       ${online.length ? sec('Online', online.length) + online.map(onRow).join('') : ''}
-      ${sec('Offline', off.length)}${off.slice().sort((a, b) => (b.unread ? 1 : 0) - (a.unread ? 1 : 0)).map((f) => `<button class="fr" style="${f.unread ? '' : 'opacity:.65'}" data-a="chat" data-v="${f.n}">${head(f.n)}<span class="t">${frName(f.n)}<span>${f.st}</span></span>${f.unread ? `<span class="ubadge">${f.unread}</span>` : ''}</button>`).join('')}</div></div>`;
+      ${sec('Offline', off.length)}${off.slice().sort((a, b) => (b.unread ? 1 : 0) - (a.unread ? 1 : 0)).map((f) => `<button class="fr" style="${f.unread ? '' : 'opacity:.65'}" data-a="chat" data-v="${esc(f.n)}">${head(f.n)}<span class="t">${frName(f.n)}<span>${esc(f.st)}</span></span>${f.unread ? `<span class="ubadge">${f.unread}</span>` : ''}</button>`).join('')}</div></div>`;
 }
 function GrpChat(cls, gearBtn, closeBtn) {
   const g = grp(S.chatGroup); if (!g) { S.chatGroup = null; return ''; }
@@ -1237,7 +1237,7 @@ function GrpNew(cls, closeBtn) {
     <div style="padding:0 18px 10px;display:flex;flex-direction:column;gap:3px"><h3 style="font-size:18px;font-weight:800">${g ? 'Add to ' + esc(g.n) : 'New group'}</h3><span style="font-size:12.5px;color:var(--faint)">${S.grpPick.length} of 10 picked</span></div>
     ${g ? '' : `<div style="padding:0 18px 8px"><input class="field" style="height:38px" maxlength="32" placeholder="Group name (optional)" data-in="grpName" value="${esc(S.grpName)}"></div>`}
     <p class="grp-help">${g ? 'Only your own friends can be added.' : 'Everyone in it sees every message. Only friends can be in your groups.'}</p>
-    <div class="scroll" style="flex:1">${pool.length ? pool.map((f) => { const on = S.grpPick.includes(f.n); return `<button class="fr" data-a="grppick" data-v="${f.n}"><span class="cbox ${on ? 'on' : ''}">${on ? ic('check', 14, 3) : ''}</span>${head(f.n)}<span class="t"><b>${f.n}</b><span>${f.st}</span></span></button>`; }).join('')
+    <div class="scroll" style="flex:1">${pool.length ? pool.map((f) => { const on = S.grpPick.includes(f.n); return `<button class="fr" data-a="grppick" data-v="${esc(f.n)}"><span class="cbox ${on ? 'on' : ''}">${on ? ic('check', 14, 3) : ''}</span>${head(f.n)}<span class="t"><b>${esc(f.n)}</b><span>${esc(f.st)}</span></span></button>`; }).join('')
       : `<div class="fr-empty">${g ? 'All your friends are already in it.' : 'Add some friends first.'}</div>`}</div>
     <div class="grp-f">${B('ghost', 'Cancel', 'grpcancel')}<button class="btn pri" data-a="grpmake" ${S.grpPick.length ? '' : 'disabled'}>${g ? 'Add' : 'Create group'}</button></div></div></div>`;
 }
@@ -1652,7 +1652,7 @@ function ChatCompose(f) {
     ${sug ? `<div class="emo-sug">${sug.list.map(([e, c], i) => `<button class="${i === 0 ? 'on' : ''}" data-a="emosug" data-v="${c}"><span>${e}</span>:${c}:</button>`).join('')}<span class="k">Tab</span></div>` : ''}
     ${S.emojiOpen ? `<div class="emo-pop ${once('emopop', 'in')}" data-emo><div class="emo-grid scroll">${EMO.map(([e, c]) => `<button data-a="emo" data-v="${e}" title=":${c}:">${e}</button>`).join('')}</div></div>` : ''}
     <button class="ibtn ${S.emojiOpen ? 'on' : ''}" data-a="emotog" title="Emoji">${ic('smile', 19)}</button>
-    <input class="field" id="chatin" data-in="chat" maxlength="500" placeholder="Message ${f.n}" value="${esc(S.chatDraft)}" autocomplete="off">
+    <input class="field" id="chatin" data-in="chat" maxlength="500" placeholder="Message ${esc(f.n)}" value="${esc(S.chatDraft)}" autocomplete="off">
     <button class="btn pri icon" data-a="chatsend" title="Send" ${S.chatDraft.trim() ? '' : 'disabled'}>${ic('send', 17)}</button></div>`;
 }
 function FrSettings() {
@@ -1682,8 +1682,8 @@ function Drawer() {
     const log = chatLog(f.n); let last = '';
     const lastMine = log.length && log[log.length - 1][0] === 'me';
     return `<div class="drawer ${cls}"><div class="dr-h"><button class="back" data-a="chatback">${ic('left', 16, 2.2)}Friends</button><span style="display:flex;gap:2px">${gearBtn}${closeBtn}</span></div>
-      <div class="fr" style="cursor:default;position:relative"><span class="on-dot ${f.on === 2 ? 'idle' : ''}">${head(f.n)}</span><span class="t">${frName(f.n)}<span>${f.st}</span></span>${f.join ? `<button class="btn sm pri" data-a="joinfriend" data-v="${f.n}">Join</button>` : ''}<button class="ibtn ${S.chatMenu ? 'on' : ''}" data-a="chatmenu" title="More">${ic('dots', 18)}</button>
-        ${S.chatMenu ? `<div class="menu in chatmenu" data-chatmenu><button class="mi" data-a="grpwith">${ic('users', 16)}Make a group with ${f.n}</button><button class="mi" data-a="${window.LIVE_FR ? 'openurl' : 'toast'}" data-v="${window.LIVE_FR ? 'https://sourclient.com/player.html?u=' + encodeURIComponent(f.n) : 'Opens ' + f.n + ' on sourclient.com'}">${ic('ext', 16)}View profile</button><div class="msep"></div>
+      <div class="fr" style="cursor:default;position:relative"><span class="on-dot ${f.on === 2 ? 'idle' : ''}">${head(f.n)}</span><span class="t">${frName(f.n)}<span>${esc(f.st)}</span></span>${f.join ? `<button class="btn sm pri" data-a="joinfriend" data-v="${esc(f.n)}">Join</button>` : ''}<button class="ibtn ${S.chatMenu ? 'on' : ''}" data-a="chatmenu" title="More">${ic('dots', 18)}</button>
+        ${S.chatMenu ? `<div class="menu in chatmenu" data-chatmenu><button class="mi" data-a="grpwith">${ic('users', 16)}Make a group with ${esc(f.n)}</button><button class="mi" data-a="${window.LIVE_FR ? 'openurl' : 'toast'}" data-v="${window.LIVE_FR ? 'https://sourclient.com/player.html?u=' + encodeURIComponent(f.n) : 'Opens ' + f.n + ' on sourclient.com'}">${ic('ext', 16)}View profile</button><div class="msep"></div>
           <button class="mi" data-a="frmute">${ic(isMuted('n:' + f.n) ? 'bell' : 'belloff', 16)}${isMuted('n:' + f.n) ? 'Unmute' : 'Mute'}</button><button class="mi" data-a="frconfirm" data-v="remove">${ic('x', 16)}Remove friend</button><button class="mi red" data-a="frconfirm" data-v="block">${ic('lock', 16)}Block</button><button class="mi red" data-a="reportchat">${ic('flag', 16)}Report chat…</button></div>` : ''}</div>
       <div class="chat scroll ${once('dv-chat-' + f.n, 'ob-anim')}">${window.LIVE_FR ? '' : '<div class="day"><span>Today</span></div>'}${log.map(([who, t, at, st, id, rq]) => { if (who === 'day') { last = ''; return `<div class="day"><span>${esc(t)}</span></div>`; } if (who === 'sys') { last = ''; return `<div class="sysl">${esc(t)}</div>`; } const g = who === last; last = who; return bubH(who, t, at, st, id, rq, g); }).join('')}
         ${lastMine ? `<span class="seen">${window.LIVE_FR ? esc(window.LIVE_FR.dmSeen(f.n)) : 'Sent ' + log[log.length - 1][2]}</span>` : ''}</div>
