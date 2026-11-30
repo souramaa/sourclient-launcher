@@ -1,0 +1,129 @@
+# Builds the Windows launcher (SourClient.exe, the MSI and SourClient-Setup) on GitHub's own machine, straight from
+# this repository, and attaches a GitHub-signed build receipt (SLSA provenance via Sigstore) to every file it makes.
+# Nobody's PC touches the files between this source and the download.
+#
+# Check a download:
+#   gh attestation verify SourClient-Setup-<version>.exe --repo souramaa/sourclient-launcher
+#
+# This workflow publishes nothing. It leaves the files as a workflow artifact; a release is published separately,
+# after the artifact's receipt has been checked, and the update manifest is signed with a key that is not here.
+name: Build Windows launcher
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      mods:
+        description: 'Download the bundled mods (off = a test build that cannot launch a game)'
+        type: boolean
+        default: false
+      mark:
+        description: 'Compile in the official build mark (repository secret SOUR_LAUNCHER_MARK)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-windows-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write      # Sigstore signing for the build receipt
+      attestations: write # store the receipt on this repository
+    env:
+      RUSTUP_TOOLCHAIN: 1.99.1
+      WIX_VERSION: 7.0.0
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Version must match the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $conf = Get-Content -Raw launcher-rs/tauri.conf.json | ConvertFrom-Json
+          $tag = '${{ github.ref_name }}'.TrimStart('v')
+          if ($conf.version -ne $tag) { throw "tag $tag but tauri.conf.json says $($conf.version)" }
+          "Building $tag"
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25.0.2'
+
+      - name: Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+          rustc --version
+
+      - name: WiX
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version $env:WIX_VERSION
+          wix eula accept wix7
+          # package-msi.ps1 copies <repo>\.wix into the image; jpackage's WiX run finds its extensions there.
+          wix extension add WixToolset.Util.wixext/$env:WIX_VERSION
+          wix extension add WixToolset.UI.wixext/$env:WIX_VERSION
+          wix --version
+
+      - name: Bundled mods
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.mods
+        shell: pwsh
+        run: ./launcher-rs/fetch-bundled-mods.ps1
+
+      - name: Build SourClient.exe
+        shell: pwsh
+        env:
+          # Empty unless asked for: build.rs then compiles in no mark, which is what a build from source is.
+          SOUR_LAUNCHER_MARK: ${{ (startsWith(github.ref, 'refs/tags/v') || inputs.mark) && secrets.SOUR_LAUNCHER_MARK || '' }}
+        run: |
+          $official = '${{ startsWith(github.ref, 'refs/tags/v') }}' -eq 'true'
+          if ($official -and -not $env:SOUR_LAUNCHER_MARK) { throw 'A release tag needs the SOUR_LAUNCHER_MARK secret' }
+          if ($official -and -not (Test-Path bundled-mods/sour-forge-1.8.9/core/SourClient-1.8.9.jar)) { throw 'A release tag needs the bundled mods' }
+          ./launcher-rs/package-portable.ps1 -Out "$env:RUNNER_TEMP\portable"
+
+      - name: Build the MSI and SourClient-Setup
+        shell: pwsh
+        run: ./launcher-rs/package-msi.ps1 -Portable "$env:RUNNER_TEMP\portable" -Out "$env:RUNNER_TEMP\msi" -Exe
+
+      - name: Collect
+        id: collect
+        shell: pwsh
+        run: |
+          $version = (Get-Content -Raw launcher-rs/tauri.conf.json | ConvertFrom-Json).version
+          $out = Join-Path $env:RUNNER_TEMP 'out'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Copy-Item "$env:RUNNER_TEMP\portable\SourClient.exe" (Join-Path $out "SourClient-$version.exe")
+          Copy-Item (Get-ChildItem "$env:RUNNER_TEMP\msi" -Filter *.msi | Select-Object -First 1).FullName (Join-Path $out "SourClient-$version.msi")
+          Copy-Item (Get-ChildItem "$env:RUNNER_TEMP\msi" -Filter *.exe | Select-Object -First 1).FullName (Join-Path $out "SourClient-Setup-$version.exe")
+          if (Test-Path bundled-mods.lock.json) { Copy-Item bundled-mods.lock.json $out }
+          $sums = Get-ChildItem $out -File | ForEach-Object { '{0}  {1}' -f (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower(), $_.Name }
+          $sums | Set-Content -Encoding ascii (Join-Path $out 'SHA256SUMS.txt')
+          $sums
+          "dir=$out" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Build receipt
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            ${{ steps.collect.outputs.dir }}/SourClient-*.exe
+            ${{ steps.collect.outputs.dir }}/SourClient-*.msi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: SourClient-windows-${{ steps.collect.outputs.version }}
+          path: ${{ steps.collect.outputs.dir }}
+          if-no-files-found: error
+          retention-days: 30

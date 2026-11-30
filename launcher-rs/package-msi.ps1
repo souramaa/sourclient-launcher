@@ -36,9 +36,17 @@ $version = ((Get-Content $marker | Where-Object { $_ -like 'version=*' }) -repla
 if (-not $version) { throw "No version= line in $marker (rebuild it with today's package-portable.ps1)" }
 if (Test-Path (Join-Path $Portable 'runtime')) { throw "$Portable still has a Java runtime\ - it is an old Phase 1 folder" }
 
-$jpackage = Get-ChildItem 'C:\Program Files\Java' -Directory -Filter 'jdk-25*' | Sort-Object Name -Descending |
-    ForEach-Object { Join-Path $_.FullName 'bin\jpackage.exe' } | Where-Object { Test-Path $_ } | Select-Object -First 1
-if (-not $jpackage) { throw 'No JDK 25 jpackage.exe' }
+# JDK 25's jpackage: JAVA_HOME first (the GitHub build sets it), else an installed JDK 25.
+$jpackage = $null
+if ($env:JAVA_HOME -and (Test-Path (Join-Path $env:JAVA_HOME 'bin\jpackage.exe'))) {
+    $candidate = Join-Path $env:JAVA_HOME 'bin\jpackage.exe'
+    if ((& $candidate --version 2>$null) -match '^25\.') { $jpackage = $candidate }
+}
+if (-not $jpackage) {
+    $jpackage = Get-ChildItem 'C:\Program Files\Java' -Directory -Filter 'jdk-25*' -ErrorAction SilentlyContinue | Sort-Object Name -Descending |
+        ForEach-Object { Join-Path $_.FullName 'bin\jpackage.exe' } | Where-Object { Test-Path $_ } | Select-Object -First 1
+}
+if (-not $jpackage) { throw 'No JDK 25 jpackage.exe (set JAVA_HOME to a JDK 25)' }
 if (-not (Get-Command wix.exe -ErrorAction SilentlyContinue)) { throw 'wix.exe not on PATH (dotnet tool install --global wix)' }
 
 if (Test-Path $Out) {
