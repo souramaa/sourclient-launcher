@@ -217,6 +217,26 @@ only official builds.
 You'll find macOS code in this repository already, because the launcher is being built for it. There is no
 official Mac release yet, and we'll announce it on [Discord](https://discord.gg/HNhbhrHRtW) when there is.
 
+### Check your download
+
+From version 1.2.8 the Windows installer is built by GitHub, straight from this repository, and GitHub
+attaches a signed build receipt to it. Nobody's own PC handles the file between this code and your download.
+
+To check a file, install the [GitHub CLI](https://cli.github.com), sign in with `gh auth login`, and run:
+
+```
+gh attestation verify SourClient-Setup-1.2.8.exe --repo souramaa/sourclient-launcher
+```
+
+It passes only for a file GitHub built from this repository, and it prints the exact commit the build came
+from. Change a single byte of the file and the check fails.
+
+The installer also carries the in-game mods. Their SHA-256 hashes are listed in
+[`bundled-mods.lock.json`](bundled-mods.lock.json), and the build stops if any jar does not match its hash.
+The jars are plain Java, so you can read them as described in [Inside the In-Game Mod](#inside-the-in-game-mod).
+
+The Linux AppImage gets its receipt in a later update.
+
 ## Feedback and security
 
 Found a bug or have an idea? Tell us on [Discord](https://discord.gg/HNhbhrHRtW) or email
