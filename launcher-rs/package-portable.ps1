@@ -39,8 +39,13 @@ if (-not $SkipCargo) {
     try {
         # cargo writes progress to stderr; through cmd so PowerShell 5.1 does not wrap each line in
         # a NativeCommandError.
-        & cmd /c "cargo build --release --target-dir `"$TargetDir`" 2>&1" | Select-Object -Last 2 | Write-Host
-        if ($LASTEXITCODE -ne 0) { throw "cargo build --release failed ($LASTEXITCODE)" }
+        $cargoOut = @(& cmd /c "cargo build --release --target-dir `"$TargetDir`" 2>&1")
+        if ($LASTEXITCODE -ne 0) {
+            # The whole error, not just cargo's closing note: a build script's panic message comes before it.
+            $cargoOut | Where-Object { $_ -notmatch '^\s+(Compiling|Downloaded|Downloading) ' } | Select-Object -Last 60 | Write-Host
+            throw "cargo build --release failed ($LASTEXITCODE)"
+        }
+        $cargoOut | Select-Object -Last 2 | Write-Host
     } finally { Pop-Location }
 }
 $exe = Join-Path $TargetDir 'release\sourclient-launcher.exe'
