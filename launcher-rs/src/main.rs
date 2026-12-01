@@ -26,6 +26,7 @@ mod assetscope;
 mod cloak;
 mod cloakfiles;
 mod cloakimg;
+mod betajar;
 mod coremods;
 mod devbuild;
 mod curseforge;

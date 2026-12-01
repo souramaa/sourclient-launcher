@@ -196,8 +196,13 @@ pub fn install(app: &AppHandle, repair: bool) -> Installed {
     }
     log_step(app, "Game files checked", check_start, None);
 
-    // Core mods: run here, the answer applied by lfacts.rs (which may fail the launch).
+    // A beta version's Sour jar (26.3) is not in the installer: fetched for an account on its beta list (betajar.rs).
     let core_ask = &facts["coreModsAsk"];
+    for line in crate::betajar::ensure(app, Path::new(&data_abs), core_ask["profile"]["gameVersion"].as_str().unwrap_or("")) {
+        log(app, &line);
+    }
+
+    // Core mods: run here, the answer applied by lfacts.rs (which may fail the launch).
     match crate::coremods::handle_ask(core_ask) {
         Ok(outcome) => {
             if let Err(error) = crate::lfacts::apply_core_answer(app, &outcome.to_json(), &|line| log(app, line)) {

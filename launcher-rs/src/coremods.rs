@@ -487,7 +487,14 @@ impl Run<'_> {
 
     fn resolve_bundled(&mut self, d: &Desc) -> Result<Artifact, String> {
         let configured = self.resolve_bundled_path(&d.bundled_path);
-        let source = self.prefer_newest(&configured);
+        let mut source = self.prefer_newest(&configured);
+        // A beta version's jar is not in the installer; betajar.rs fetched it for an account on its beta list.
+        if !source.is_file() {
+            if let Some(beta) = crate::betajar::local_copy(&self.data_dir, &file_name(&configured)) {
+                self.ml.push(format!("Using the beta jar fetched for this account: {}", beta.display()));
+                source = beta;
+            }
+        }
         if !source.is_file() {
             return Err(format!("Bundled core mod was not found at {}", source.display()));
         }

@@ -21,6 +21,23 @@ pub(crate) const CLIENT_VERSION: &str = "1.8.9";
 const LOADERS: [&str; 3] = ["Forge", "Fabric", "Vanilla"];
 /// The versions Forge can be installed for, newest first.
 pub(crate) const FORGE_VERSIONS: [&str; 3] = ["1.20.1", "1.12.2", "1.8.9"];
+/// Dev-only Forge ports: not yet ready for players, and the installer does not carry their Sour jars. Offered (and
+/// named in the version notes) only to a developer account or where `~/.sourclient/dev-features.txt` names the
+/// version - the same gate as `DEV_FABRIC_VERSIONS`. `version.rs` can still install them.
+pub(crate) const DEV_FORGE_VERSIONS: [&str; 2] = ["1.20.1", "1.12.2"];
+
+/// `FORGE_VERSIONS` without each dev-only one the active account or this machine may not use.
+pub(crate) fn forge_versions(state: &Value) -> Vec<&'static str> {
+    if cfg!(test) {
+        return forge_versions_with(|_| false);
+    }
+    let uuid = crate::accounts::active_account(&state["accounts"], &text(&state["activeAccountId"])).map(|a| text(&a["uuid"])).unwrap_or_default();
+    forge_versions_with(|v| crate::meinfo::beta_allows(&uuid, v) || crate::registry::dev_feature(&crate::install::user_home(), v))
+}
+
+fn forge_versions_with(dev: impl Fn(&str) -> bool) -> Vec<&'static str> {
+    FORGE_VERSIONS.iter().copied().filter(|v| !DEV_FORGE_VERSIONS.contains(v) || dev(v)).collect()
+}
 /// The versions Fabric can be installed for.
 pub(crate) const FABRIC_VERSIONS: [&str; 1] = ["1.21.11"];
 /// Beta Fabric versions: offered only to an account the backend let in (`meinfo::beta_allows`), or where `~/.sourclient/dev-features.txt` has a line
@@ -550,7 +567,7 @@ pub(crate) fn data(state: &Value) -> Map<String, Value> {
     }
     out.insert("versionsByLoader".into(), Value::Object(map));
     out.insert("versionLocked".into(), Value::from(offered.len() < 2));
-    out.insert("versionNote".into(), Value::from(version_note()));
+    out.insert("versionNote".into(), Value::from(version_note(&forge_versions(state))));
     let loaders: Vec<&str> = by_loader
         .iter()
         .filter(|(l, m)| !m.is_empty() || active.map(|a| profile_loader(a).eq_ignore_ascii_case(l)).unwrap_or(false))
@@ -568,11 +585,11 @@ pub(crate) fn data(state: &Value) -> Map<String, Value> {
 }
 
 /// The note under the version picker: which versions Forge and Fabric run on.
-fn version_note() -> String {
-    let one = FORGE_VERSIONS.len() == 1;
+fn version_note(forge_versions: &[&str]) -> String {
+    let one = forge_versions.len() == 1;
     let forge = format!(
         "Forge runs on {}{} \u{2014} {} SourClient's mod is built for. Switch the loader to Vanilla to pick another version.",
-        FORGE_VERSIONS.join(", "),
+        forge_versions.join(", "),
         if one { " only" } else { "" },
         if one { "that is the version" } else { "those are the versions" }
     );
@@ -608,12 +625,12 @@ fn picker_versions(state: &Value, loader: &str) -> Vec<String> {
 }
 
 /// Every version a loader may use. The beta Fabric versions (`DEV_FABRIC_VERSIONS`) are gated in
-/// `fabric_versions`; nothing else is.
+/// `fabric_versions`, the dev-only Forge ports (`DEV_FORGE_VERSIONS`) in `forge_versions`.
 fn versions_for(state: &Value, loader: &str) -> Vec<String> {
     match normalize_loader(loader) {
         "fabric" => return fabric_versions(state).iter().map(|v| v.to_string()).collect(),
         "vanilla" => {}
-        _ => return FORGE_VERSIONS.iter().map(|v| v.to_string()).collect(),
+        _ => return forge_versions(state).iter().map(|v| v.to_string()).collect(),
     }
     let mut offered: Vec<String> = vec![];
     for e in state["cachedVersions"].as_array().into_iter().flatten() {
@@ -1067,7 +1084,7 @@ mod tests {
         assert_eq!(d["versionsByLoader"]["Forge"], json!(["1.8.9"]));
         assert_eq!(d["loaders"], json!(["Forge", "Fabric"]));
         assert_eq!(d["versionLocked"], json!(true));
-        assert!(d["versionNote"].as_str().unwrap().starts_with("Forge runs on 1.20.1, 1.12.2, 1.8.9 \u{2014} those are the versions"));
+        assert!(d["versionNote"].as_str().unwrap().starts_with("Forge runs on 1.8.9 only \u{2014} that is the version"));
         assert_eq!(versions_for(&state(&dir), "Vanilla"), vec!["1.21.11", "1.8.9", "1.20.1", "1.12.2"]);
         let _ = fs::remove_dir_all(&dir);
     }
@@ -1077,6 +1094,14 @@ mod tests {
         assert_eq!(fabric_versions_with(|_| false), vec!["1.21.11"]);
         assert_eq!(fabric_versions_with(|v| v == "26.3"), vec!["1.21.11", "26.3"]);
         assert_eq!(fabric_versions(&json!({})), vec!["1.21.11"]);
+    }
+
+    #[test]
+    fn forge_1201_and_1122_are_offered_only_where_dev_features_names_them() {
+        assert_eq!(forge_versions_with(|_| false), vec!["1.8.9"]);
+        assert_eq!(forge_versions_with(|v| v == "1.12.2"), vec!["1.12.2", "1.8.9"]);
+        assert_eq!(forge_versions(&json!({})), vec!["1.8.9"]);
+        assert!(version_note(&["1.20.1", "1.12.2", "1.8.9"]).starts_with("Forge runs on 1.20.1, 1.12.2, 1.8.9 \u{2014} those are the versions"));
     }
 
     #[test]

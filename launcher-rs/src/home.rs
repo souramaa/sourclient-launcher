@@ -224,7 +224,7 @@ fn versions(state: &Value) -> Value {
         "selected": selected,
         "note": format!(
             "This profile's version. Change it on the Profiles page \u{2014} Forge runs on {}, Fabric on {}, Vanilla runs on any release.",
-            crate::profiles::FORGE_VERSIONS.join(", "),
+            crate::profiles::forge_versions(state).join(", "),
             crate::profiles::FABRIC_VERSIONS.join(", ")
         ),
     })
@@ -375,7 +375,7 @@ mod tests {
         assert_eq!(v["profiles"][0], json!({ "id": "p1", "name": "New Profile", "version": "1.8.9", "loader": "Vanilla", "active": false }));
         assert_eq!(v["profiles"][1]["active"], true);
         assert_eq!(v["versions"]["selected"], "1.20.1");
-        assert_eq!(v["versions"]["note"], "This profile's version. Change it on the Profiles page \u{2014} Forge runs on 1.20.1, 1.12.2, 1.8.9, Fabric on 1.21.11, Vanilla runs on any release.");
+        assert_eq!(v["versions"]["note"], "This profile's version. Change it on the Profiles page \u{2014} Forge runs on 1.8.9, Fabric on 1.21.11, Vanilla runs on any release.");
         assert_eq!(v["promo"][0]["art"], "brand/promo/discord.png");
         assert!(v["promo"][1]["art"].is_null());
         assert_eq!(v["hero"], DEFAULT_HERO);
