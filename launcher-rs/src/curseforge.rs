@@ -258,7 +258,8 @@ mod tests {
         for (input, want) in reference {
             assert_eq!(fingerprint(input), want, "{:?}", String::from_utf8_lossy(input));
         }
-        if let Ok(jar) = std::fs::read("C:/sc-rs/data/instances/Modern/mods/InventoryProfilesNext-fabric-1.21.11-2.2.6.jar") {
+        // Optional real-jar check: point SOUR_TEST_IPN_JAR at InventoryProfilesNext-fabric-1.21.11-2.2.6.jar.
+        if let Some(jar) = std::env::var_os("SOUR_TEST_IPN_JAR").and_then(|p| std::fs::read(p).ok()) {
             assert_eq!(fingerprint(&jar), 4186140920);
         }
     }

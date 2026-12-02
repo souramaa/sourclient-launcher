@@ -125,7 +125,7 @@ mod tests {
     }
 
     /// Blobs from an existing install decrypt here. Runs only when pointed at a COPY of a real state.json:
-    ///   $env:SOUR_TEST_STATE_COPY = 'C:\sc-rs\home\.sourclient\state.json'; cargo test dpapi -- --nocapture
+    ///   $env:SOUR_TEST_STATE_COPY = 'C:\scratch\home\.sourclient\state.json'; cargo test dpapi -- --nocapture
     /// Prints only lengths and the first 8 hex of a SHA-256 - never a token.
     #[test]
     fn java_blobs_from_a_state_copy_decrypt() {

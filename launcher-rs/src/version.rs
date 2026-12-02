@@ -476,11 +476,13 @@ mod tests {
 
     /// Byte-identical output: the scratch data dir holds the Forge installer jar and a version json written by
     /// an earlier 1.8.9 launch (its id comes from the installer's versionInfo).
-    /// Skipped only where the installer is not present.
+    /// Skipped unless SOUR_TEST_JAVA_DATA names that data dir and the installer is in it.
     #[test]
     fn forge_189_json_is_byte_identical_to_javas() {
         const ID: &str = "1.8.9-forge1.8.9-11.15.1.2318-1.8.9";
-        let java_dir = Path::new("C:/sc-rs/data");
+        // The Java launcher's data folder, from SOUR_TEST_JAVA_DATA; skipped when unset.
+        let Some(java_dir) = std::env::var_os("SOUR_TEST_JAVA_DATA") else { return };
+        let java_dir = Path::new(&java_dir);
         let b = &FORGE[0];
         let Ok(bytes) = fs::read(java_dir.join("cache/forge").join(b.file("installer"))) else { return };
         let want = fs::read_to_string(java_dir.join("minecraft/versions").join(ID).join(format!("{ID}.json"))).expect("Java's 1.8.9 Forge json next to its installer");

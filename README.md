@@ -77,7 +77,7 @@ Everything the launcher does on your PC, with the file for each part.
 | Every start | The build check above ([`checkin.rs`](launcher-rs/src/checkin.rs)) |
 | While you play, about once a minute | Your friends status, including the server you are on. Your **Show server** setting is applied by the server, which decides whether your friends see it ([`friends.rs`](launcher-rs/src/friends.rs)) |
 | While you play, every 5 minutes | Playtime: the minutes played, your total, when your first session was, and a random id for this PC so playtime on more than one PC adds up ([`ingame.rs`](launcher-rs/src/ingame.rs), [`playtime.rs`](launcher-rs/src/playtime.rs)) |
-| A CurseForge mod has no name yet | Its CurseForge fingerprint, so its name can be looked up ([`modlocal.rs`](launcher-rs/src/modlocal.rs)) |
+| A mod in your profile that Modrinth does not know | Its CurseForge fingerprint (a hash of the jar, never the file), which the server passes to CurseForge so the mod's name can be shown ([`modlocal.rs`](launcher-rs/src/modlocal.rs)) |
 | You use the store, cosmetics, friends or chat | What that feature needs, such as your friend list or the cape you picked |
 
 ### Website Connections
@@ -87,7 +87,7 @@ Everything the launcher does on your PC, with the file for each part.
 | Microsoft and Xbox (`login.live.com`, `login.microsoftonline.com`, `*.auth.xboxlive.com`) | Signing you in |
 | Mojang (`api.minecraftservices.com`, `sessionserver.mojang.com`, `piston-meta.mojang.com`, `libraries.minecraft.net`, `resources.download.minecraft.net`, `textures.minecraft.net`) | Your profile and skin, and the game files |
 | Sour Client (`api.sourclient.com`, `updates.sourclient.com`, `downloads.sourclient.com`) | Your plan and cosmetics, friends, playtime, and launcher updates |
-| Modrinth and CurseForge (`api.modrinth.com`, `cdn.modrinth.com`, `*.forgecdn.net`) | Mods you choose to install |
+| Modrinth and CurseForge (`api.modrinth.com`, `cdn.modrinth.com`, `*.forgecdn.net`) | Mods you choose to install, and naming the mods already in a profile: Modrinth is sent the SHA-1 hash of each mod jar there |
 | Adoptium and Azul (`api.adoptium.net`, `cdn.azul.com`) | The Java runtime the game needs |
 | Forge and Fabric (`maven.minecraftforge.net`, `maven.fabricmc.net`, `repo1.maven.org`) | The mod loaders |
 | OptiFine (`optifine.net`) | OptiFine, when you install it |

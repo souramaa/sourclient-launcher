@@ -374,8 +374,9 @@ fn jvm_args(inp: &Inputs, profile: &Value, game_version: &str, merged: &Merged, 
     let mut args = heap_args(game_version, max, min, inp.total_ram_mb, inp.threads);
     args.extend(tokenize(&extra_java_args(profile, game_version)));
     args.extend(experiment_flags(inp.home));
-    // Java4Shell (CVE-2026-114938): the AVX-512 Base64 decode intrinsic can write out of bounds on Ice Lake+
-    // / Zen 4+ CPUs. Turning the intrinsic off is the vendors' own mitigation and costs nothing a game notices.
+    // Java4Shell (CVE-2026-114938, OpenJDK advisory 17-11-2026, https://www.cve.org/CVERecord?id=CVE-2026-114938):
+    // the AVX-512 Base64 decode intrinsic can write out of bounds on Ice Lake+ / Zen 4+ CPUs.
+    // Turning the intrinsic off is the vendors' own mitigation and costs nothing a game notices.
     // Java 8 has neither the bug nor the flag (and would refuse to start on an unknown -XX), so only where the
     // version asks for 11+ or 1.8.9 runs on the bundled Java 21.
     if inp.modern_189.is_some() || merged.java_major >= 11 {
@@ -1065,7 +1066,7 @@ mod tests {
     }
 
     /// Prints the command as one JSON line for the state SOUR_PARITY points at; skipped when unset.
-    ///   $env:SOUR_PARITY = '{"home":"C:\\sc-rs\\home","profile":"g","version":"...","java":"...","data":"..."}'
+    ///   $env:SOUR_PARITY = '{"home":"C:\\scratch\\home","profile":"g","version":"...","java":"...","data":"..."}'
     ///   cargo test launch::tests::parity_dump -- --nocapture
     #[test]
     fn parity_dump() {
