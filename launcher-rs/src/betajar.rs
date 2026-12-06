@@ -14,9 +14,64 @@ use serde_json::Value;
 use tauri::AppHandle;
 
 /// (game version, jar file name) for each beta version whose Sour jar comes from the backend.
-pub const BETA_CORE_JARS: &[(&str, &str)] = &[("26.3", "SourClient-26.3.jar")];
+/// `1.8.9-vulkan` is not a game version: its "jar" holds only the Vulkan library (`natives/sourvk.dll`), which the
+/// public 1.8.9 mod jar leaves out. See [`export_vulkan_beta`].
+pub const BETA_CORE_JARS: &[(&str, &str)] = &[("26.3", "SourClient-26.3.jar"), (crate::profiles::VULKAN_189_BETA, "SourVulkan-1.8.9.jar")];
 
 const ALGORITHM: &str = "SHA-384";
+
+/// Before a 1.8.9 launch: the Vulkan Renderer beta. The public 1.8.9 jar has no Vulkan library, so the
+/// renderer cannot start from it whatever flags are set. For an account on the `1.8.9-vulkan` beta list (or
+/// owner/developer/admin) the library comes from the backend (`/beta-core/1.8.9-vulkan`, the same route and checks as
+/// 26.3's jar, via [`ensure`]) and is copied to `<instance>/sourclient/vulkan-beta.jar`; the mod shows the setting and
+/// loads the library only when that file is there (`VulkanOptIn.betaAllowed` / `extractDll`). Taken off the list:
+/// both copies are deleted. With no `/entitlements` answer yet this session (offline, backend down) nothing changes,
+/// so a tester keeps it offline and a removal lands on the next answered launch. Lines for the launch log.
+pub fn export_vulkan_beta(app: &AppHandle, state: &Value, data_dir: &Path, instance: &Path, game_version: &str) -> Vec<String> {
+    if game_version != "1.8.9" {
+        return vec![];
+    }
+    let key = crate::profiles::VULKAN_189_BETA;
+    let uuid = crate::accounts::active_account(&state["accounts"], state["activeAccountId"].as_str().unwrap_or(""))
+        .and_then(|a| a["uuid"].as_str().map(str::to_string))
+        .unwrap_or_default();
+    let in_game = instance.join("sourclient").join("vulkan-beta.jar");
+    // an older build wrote a text flag here; the jar replaced it
+    let _ = fs::remove_file(instance.join("sourclient").join("vulkan-beta.txt"));
+    if !crate::meinfo::beta_known(&uuid) {
+        return vec!["[beta] Vulkan: no account answer yet, left as it was".into()];
+    }
+    let file = BETA_CORE_JARS.iter().find(|(v, _)| *v == key).map(|(_, f)| *f).unwrap_or("SourVulkan-1.8.9.jar");
+    if !crate::meinfo::beta_allows(&uuid, key) {
+        let had = in_game.is_file();
+        let _ = fs::remove_file(&in_game);
+        let _ = fs::remove_file(dir(data_dir).join(file));
+        return if had { vec!["[beta] Vulkan: not on the beta list - removed".into()] } else { vec![] };
+    }
+    let mut lines = ensure(app, data_dir, key);
+    lines.push(match local_copy(data_dir, file) {
+        None => format!("[beta] Vulkan: no library to hand the game{}", if in_game.is_file() { " - keeping the one already there" } else { "" }),
+        Some(src) => match place(&src, &in_game) {
+            Ok(true) => "[beta] Vulkan: library handed to the game".into(),
+            Ok(false) => "[beta] Vulkan: library already in the game folder".into(),
+            Err(e) => format!("[beta] Vulkan: could not copy the library: {e}"),
+        },
+    });
+    lines
+}
+
+/// Copies `src` over `dst` through a temp file and a rename when they differ. Ok(true) = copied.
+fn place(src: &Path, dst: &Path) -> Result<bool, String> {
+    let bytes = fs::read(src).map_err(|e| format!("{}: {e}", src.display()))?;
+    if fs::read(dst).map(|old| old == bytes).unwrap_or(false) {
+        return Ok(false);
+    }
+    fs::create_dir_all(dst.parent().ok_or("no parent")?).map_err(|e| e.to_string())?;
+    let part = dst.with_extension("jar.part");
+    fs::write(&part, &bytes).map_err(|e| format!("{}: {e}", part.display()))?;
+    fs::rename(&part, dst).map_err(|e| format!("{}: {e}", dst.display()))?;
+    Ok(true)
+}
 
 fn dir(data_dir: &Path) -> PathBuf {
     data_dir.join("beta-core")

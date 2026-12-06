@@ -101,7 +101,7 @@ function markSrc() {
 }
 function Top() {
   const me = ME();
-  const nav = NAV;
+  const nav = NAV.concat(window.LIVE_CREATOR && window.LIVE_CREATOR.on() ? [['creator', 'Creator']] : []);
   return `<header class="top frost">
     <div class="brand" data-a="go" data-v="home" title="Home"><img src="${markSrc()}" alt=""><span><b>SOUR</b> CLIENT</span></div>
     <nav class="nav">${nav.map(([k, n]) => `<button class="${S.page === k ? 'on' : ''}" data-a="go" data-v="${k}" data-tour="nav-${k}">${n}</button>`).join('')}</nav>
@@ -1988,6 +1988,7 @@ function Page() {
     case 'playtime': return Playtime();
     case 'screenshots': return Screenshots();
     case 'settings': return Settings();
+    case 'creator': return window.LIVE_CREATOR ? window.LIVE_CREATOR.page(once) : '';
   }
   return '';
 }

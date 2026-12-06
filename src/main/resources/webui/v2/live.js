@@ -807,6 +807,7 @@
     // and re-ask the backend once the trial has run out so 'ended' arrives while the launcher just sits open.
     setTimeout(() => { if (!ccAsked) ccLoad(); }, 4000);
     setInterval(() => {
+      if (CC && D.me && D.me.n && CC.name !== D.me.n && Date.now() - ccAsked > 55000) { ccLoad(); return; } // another account is playing now
       const me = CC && CC.me, ends = me && me.trial === 'active' ? trialEnd(me) : 0;
       if (ends && Date.now() > ends + 60000 && ccAsked < ends + 60000) { ccLoad(); return; }
       trialNudge();
@@ -845,6 +846,48 @@
           ${cap ? `<div class="track"><i style="width:${pct.toFixed(1)}%;background:#6C63FF"></i></div>` : ''}
           <span class="ccfoot">Redeemed = players who entered your code. Gold started = those who then launched the game.</span></div></div>`; }).join('');
       return `<div class="${own ? 'cc2' : ''}"><div class="sbox frost"><div class="sbox-h"><h3>Creator code</h3></div><div class="ccbox">${b}</div></div>${own}</div>`;
+    };
+
+    /* ---- The Creator page, for members of the Creator Program. Only people in the
+       Creator Program get the tab; `program` is what the backend shows a member of themselves (/creators/program/me). */
+    const pm = () => (CC && !CC.hidden && D.me && CC.name === D.me.n && CC.program && CC.program.status === 'active' ? CC.program : null);
+    const monthOf = (k) => { const p = String(k || '').split('-'); return new Date(+p[0], +p[1] - 1, 1).toLocaleDateString('en-GB', { month: 'long' }); };
+    const cash = (c, cur) => (String(cur).toUpperCase() === 'NZD' ? 'NZ$' : '$') + ((c || 0) / 100).toFixed(2);
+    const CP = '#6C63FF';
+    const bar = (n, of) => `<div class="track" style="width:100%;height:8px;border-radius:4px"><i style="width:${Math.min(100, (n / Math.max(1, of)) * 100).toFixed(1)}%;background:${CP};border-radius:4px"></i></div>`;
+    const card = (h, b, side) => `<section class="pt-card frost" style="gap:12px"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px"><h3 style="margin:0">${h}</h3>${side ? `<span style="font-size:12.5px;color:var(--faint)">${side}</span>` : ''}</div>${b}</section>`;
+    const para = (t) => `<p class="anote" style="margin:0">${t}</p>`;
+    const site = (t, url) => `<button class="btn" data-a="openurl" data-v="${url}">${t} ${ic('ext', 14)}</button>`;
+    window.LIVE_CREATOR = {
+      on: () => !!pm(),
+      page: (once) => {
+        if (!ccAsked || Date.now() - ccAsked > 60000) ccLoad();
+        const m = pm();
+        if (!m) return `<div data-key="pg-creator" class="page"><div class="phead"><h1>Creator</h1></div><p class="anote" style="padding:0 28px">This account is not in the Creator Program.</p></div>`;
+        const isC = m.tier === 'creator', tm = m.thisMonth || {}, lm = m.lastMonth || {}, cs = m.code_stats || {}, need = tm.need || 10, n = tm.qualifying || 0;
+        const left = Math.max(0, need - n), guide = m.creatorGuide || 25, l90 = m.last90 || 0, link = 'https://sourclient.com/c/' + encodeURIComponent(m.code);
+        const gold = m.goldUntil === 'lifetime' ? 'Lifetime' : m.goldUntil ? 'Until ' + day(m.goldUntil) : 'Not right now';
+        const stats = [[`${n} of ${need}`, 'New players in ' + monthOf(tm.month)], [cs.redeemed || 0, 'Code used'], [cs.started || 0, 'Trials started']];
+        const tot = m.totals || {}, curs = Object.keys(tot);
+        return `<div data-key="pg-creator" class="page ${once('pg-creator', 'enter')}"><div class="scroll" data-sk="creator" style="height:100%">
+          <div class="phead"><h1>Creator</h1><span class="pill c">${isC ? 'Sour Creator' : 'Sour Partner'}</span><div class="sp"></div>${site('Open on the website', 'https://sourclient.com/creators')}</div>
+          <div class="pt">
+            <div style="display:flex;flex-direction:column;gap:16px;min-width:0">
+              ${m.agreement && m.agreement.needsAccept ? card('Read and accept the Creator Agreement', para('Your Sour Gold and your place in the program need it.') + `<div>${site('Read and accept', 'https://sourclient.com/creators')}</div>`) : ''}
+              <div class="stat3" style="grid-template-columns:repeat(3,1fr)">${stats.map(([v, l]) => `<div class="frost"><span>${l}</span><b class="num">${v}</b></div>`).join('')}</div>
+              ${card(monthOf(tm.month), bar(n, need) + para(left ? `${left} more new ${left === 1 ? 'player' : 'players'} to reach this month's goal. A player counts when they launch Sour Client for the first time with your code.` : `You hit this month's goal of ${need}. Nice work.`)
+                + (tm.goodStanding === false ? para('We marked this month as not counting. Get in touch if that is a mistake.') : ''), `${monthOf(lm.month)}: ${lm.qualifying || 0} of ${need}`)}
+              ${isC ? card('Your cloak', curs.length ? curs.map((c) => `<div class="ycs">${[[cash(tot[c].held, c), 'In the 30 day hold'], [cash(tot[c].payable, c), 'Paid next'], [cash(tot[c].paid, c), 'Paid so far']].map(([v, l]) => `<div><b class="num">${v}</b><span>${l}</span></div>`).join('')}</div>`).join('') + para('Payouts go out around the 5th of each month.') : para('No sales yet. They show here as they happen.'), 'Your share of sales')
+                : card('Becoming a Sour Creator', bar(l90, guide) + para(`Sour Creators get their own cloak in the store and a share of every one sold. We invite Partners who bring about ${guide} new players in 90 days.`), `${l90} of ${guide} in 90 days`)}
+            </div>
+            <div style="display:flex;flex-direction:column;gap:16px">
+              ${card('Your code', `<div class="ccrow2"><span class="ccchip">${esc(m.code)}</span><div class="sp" style="flex:1"></div><button class="btn sm" data-a="cccopy" data-v="${esc(m.code)}">${ic('copy', 14)}Copy code</button></div>
+                <div class="ccrow2"><span style="font-size:13px;color:var(--mute)">sourclient.com/c/${esc(m.code)}</span><div class="sp" style="flex:1"></div><button class="btn sm" data-a="cccopy" data-v="${esc(link)}">${ic('copy', 14)}Copy link</button></div>` + para('Gives a new player 3 days of Sour Gold.'))}
+              ${card('Your Sour Gold', `<b style="font-size:20px;color:var(--gold-hi);font-family:var(--display)">${gold}</b>` + para(m.goldOn === false ? 'Switched off for now. Get in touch if that is a mistake.' : m.goldUntil === 'lifetime' ? 'Yours for good.' : 'Added again on the 1st of every month while you are in the program.'))}
+              ${card('What brings players in', para('Put your code in your stream title and video descriptions.') + para('Say it once in every video, early on.') + para('Pin your link in your chat or Discord.'))}
+            </div>
+          </div></div></div>`;
+      },
     };
 
     /* the mods folder, from the mod menu (profiles.openModsFolder acts on the active profile) */

@@ -372,7 +372,7 @@ fn jvm_args(inp: &Inputs, profile: &Value, game_version: &str, merged: &Merged, 
     let max = int_or(&profile["maxRamMb"], 4096);
     let min = int_or(&profile["minRamMb"], 1024);
     let mut args = heap_args(game_version, max, min, inp.total_ram_mb, inp.threads);
-    args.extend(tokenize(&extra_java_args(profile, game_version)));
+    args.extend(tokenize(&extra_java_args_for(profile, game_version, inp.modern_189.is_some())));
     args.extend(experiment_flags(inp.home));
     // Java4Shell (CVE-2026-114938, OpenJDK advisory 17-11-2026, https://www.cve.org/CVERecord?id=CVE-2026-114938):
     // the AVX-512 Base64 decode intrinsic can write out of bounds on Ice Lake+ / Zen 4+ CPUs.
@@ -444,12 +444,21 @@ pub fn runs_on_modern_java(version: &str) -> bool {
 
 const MODERN_PAUSE_FLAGS: &str = "-XX:-ClassUnloadingWithConcurrentMark -XX:MetaspaceSize=512M";
 const ZGC_VERSION: &str = "1.21.11";
-const LEGACY_G1: &str = "-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=8M -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:SurvivorRatio=32 -XX:MaxTenuringThreshold=1 -XX:-UseBiasedLocking -XX:+ParallelRefProcEnabled";
+/// Pause target 10 ms (was 50).
+const LEGACY_G1: &str = "-XX:+UseG1GC -XX:MaxGCPauseMillis=10 -XX:G1HeapRegionSize=8M -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:SurvivorRatio=32 -XX:MaxTenuringThreshold=1 -XX:-UseBiasedLocking -XX:+ParallelRefProcEnabled";
 const MODERN_G1: &str = "-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=37 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC";
 const MODERN_ZGC: &str = "-XX:+UseZGC -XX:+ZGenerational -XX:+DisableExplicitGC";
+/// 1.8.9 on Java 21 (the profile's opt-in; Java 8 has no ZGC and keeps LEGACY_G1). Flyworld, Vulkan, 100 s,
+/// frames over 4 ms: full machine G1 40 (25 young pauses of ~13 ms) vs ZGC 29 (none); 4 cores + 2 GB heap G1 1,800
+/// (42 pauses of ~26 ms, ~1,300 fps) vs ZGC 244 / 423 (none, ~2,200 fps); Hypixel lobby about even, ZGC fps a little
+/// higher. ZCollectionIntervalMajor=30: off-heap chunk buffers are only freed by a collection that reaches them, and
+/// young ZGC cycles never do - without it a few world joins ran out of direct memory. Same heap shape as 1.21.11.
+const LEGACY_ZGC: &str = "-XX:+UseZGC -XX:+ZGenerational -XX:+DisableExplicitGC -XX:ZCollectionIntervalMajor=30";
 const OLD_LEGACY_G1_V1: &str = "-XX:+UseG1GC -XX:+UnlockExperimentalVMOptions -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M";
 const OLD_MODERN_G1_V1: &str = "-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=37 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:+AlwaysPreTouch";
 const OLD_LEGACY_G1_V2: &str = "-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=8M -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:+AlwaysPreTouch -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:SurvivorRatio=32 -XX:MaxTenuringThreshold=1 -XX:-UseBiasedLocking -XX:+ParallelRefProcEnabled";
+/// The previous set (pause target 50): new profiles were stored with it verbatim.
+const OLD_LEGACY_G1_V3: &str = "-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=8M -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:SurvivorRatio=32 -XX:MaxTenuringThreshold=1 -XX:-UseBiasedLocking -XX:+ParallelRefProcEnabled";
 
 /// The default GC flags for a version.
 fn default_args(version: &str) -> &'static str {
@@ -473,15 +482,29 @@ pub fn zgc_heap_args(version: &str, slider_mb: i64, cap_mb: i64) -> String {
     if version != ZGC_VERSION {
         return String::new();
     }
+    zgc_heap(slider_mb, cap_mb)
+}
+
+fn zgc_heap(slider_mb: i64, cap_mb: i64) -> String {
     let max = slider_mb.max(512);
     let soft = if cap_mb > 0 { cap_mb.clamp(512, max) } else { (max * 5 / 6).min(1536) };
     format!("-Xms{}M -XX:SoftMaxHeapSize={}M -XX:ZUncommitDelay=30", max.min(512), soft)
 }
 
-/// The profile's extra JVM arguments, or the defaults when its box is empty.
+#[cfg(test)]
 fn extra_java_args(profile: &Value, version: &str) -> String {
+    extra_java_args_for(profile, version, false)
+}
+
+/// The profile's extra JVM arguments, or the defaults when its box is empty. `modern_189`: 1.8.9 running on
+/// Java 21, which defaults to LEGACY_ZGC.
+fn extra_java_args_for(profile: &Value, version: &str, modern_189: bool) -> String {
     let boxed = jstr(&profile["extraJavaArgs"]);
     let defaults = || {
+        if modern_189 {
+            let heap = zgc_heap(int_or(&profile["maxRamMb"], 4096), int_or(&profile["gcCapMb"], 0));
+            return format!("{LEGACY_ZGC} {heap}");
+        }
         let heap = zgc_heap_args(version, int_or(&profile["maxRamMb"], 4096), int_or(&profile["gcCapMb"], 0));
         if heap.is_empty() { default_args(version).to_string() } else { format!("{} {heap}", default_args(version)) }
     };
@@ -493,7 +516,10 @@ fn extra_java_args(profile: &Value, version: &str) -> String {
         let upgrade = trimmed == OLD_LEGACY_G1_V1
             || trimmed == OLD_MODERN_G1_V1
             || trimmed == OLD_LEGACY_G1_V2
-            || ((trimmed == MODERN_G1 || trimmed == MODERN_ZGC) && version == ZGC_VERSION);
+            || trimmed == OLD_LEGACY_G1_V3
+            || ((trimmed == MODERN_G1 || trimmed == MODERN_ZGC) && version == ZGC_VERSION)
+            // StateStore writes the G1 default into a new 1.8.9 profile's box; on Java 21 that is not a choice either.
+            || (modern_189 && trimmed == LEGACY_G1);
         if upgrade {
             defaults()
         } else if !chooses_collector(&boxed) {
@@ -1063,6 +1089,16 @@ mod tests {
         assert!(extra_java_args(&p("-Xmx3G"), "1.21.11").ends_with(&format!("{zgc} -Xmx3G")));
         assert!(extra_java_args(&p("-XX:+UseZGC -Xms4G"), "1.21.11").ends_with("-XX:+UseZGC -Xms4G"));
         assert!(!extra_java_args(&p(""), "1.20.1").contains("SoftMax"));
+        assert_eq!(extra_java_args(&p(OLD_LEGACY_G1_V3), "1.8.9"), LEGACY_G1);
+        // 1.8.9 on Java 21: ZGC for an empty box, a stored G1 default and an old default; Java 8 keeps G1.
+        let z189 = format!("{LEGACY_ZGC} -Xms512M -XX:SoftMaxHeapSize=1536M -XX:ZUncommitDelay=30");
+        assert_eq!(extra_java_args_for(&p(""), "1.8.9", true), z189);
+        assert_eq!(extra_java_args_for(&p(LEGACY_G1), "1.8.9", true), z189);
+        assert_eq!(extra_java_args_for(&p(OLD_LEGACY_G1_V3), "1.8.9", true), z189);
+        assert_eq!(extra_java_args_for(&p(LEGACY_G1), "1.8.9", false), LEGACY_G1);
+        assert_eq!(extra_java_args_for(&p(""), "1.8.9", false), LEGACY_G1);
+        assert_eq!(extra_java_args_for(&p("-XX:+UseG1GC -Xmn1G"), "1.8.9", true), "-XX:+UseG1GC -Xmn1G");
+        assert_eq!(extra_java_args_for(&p("-Dx=1"), "1.8.9", true), format!("{z189} -Dx=1"));
     }
 
     /// Prints the command as one JSON line for the state SOUR_PARITY points at; skipped when unset.

@@ -44,6 +44,12 @@ pub(crate) const FABRIC_VERSIONS: [&str; 1] = ["1.21.11"];
 /// naming the version. `version.rs` can install them; only the picker hides them.
 pub(crate) const DEV_FABRIC_VERSIONS: [&str; 1] = ["26.3"];
 
+/// Not a game version but a beta FEATURE: the 1.8.9 Vulkan Renderer setting, shown in game only to
+/// an account on this beta list (or owner/developer/admin). Kept on the same backend list as the versions, so the
+/// admin page's Beta Versions card gives it out the same way. Its backend "jar" is the Vulkan library itself, handed to
+/// the game as `<instance>/sourclient/vulkan-beta.jar` (`betajar::export_vulkan_beta`).
+pub(crate) const VULKAN_189_BETA: &str = "1.8.9-vulkan";
+
 /// `FABRIC_VERSIONS`, plus each beta one the active account or this machine may use.
 fn fabric_versions(state: &Value) -> Vec<&'static str> {
     // Tests never read the real home or the session's beta answers: either would change their answers.

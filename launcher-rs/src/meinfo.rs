@@ -128,6 +128,11 @@ fn remember_beta(uuid_key: &str, all: bool, versions: Vec<String>) -> bool {
     old.unwrap_or((false, Vec::new())) != entry
 }
 
+/// Whether this session has had an `/entitlements` answer for `uuid` yet (so a "no" from [`beta_allows`] is real).
+pub fn beta_known(uuid: &str) -> bool {
+    crate::bsession::normalize_uuid(uuid).is_some_and(|k| BETA.get().is_some_and(|m| m.lock().unwrap().contains_key(&k)))
+}
+
 /// Whether the backend let `uuid` into beta `version`. False until this session's first `/entitlements` answer.
 pub fn beta_allows(uuid: &str, version: &str) -> bool {
     let Some(key) = crate::bsession::normalize_uuid(uuid) else { return false };

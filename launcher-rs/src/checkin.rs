@@ -197,6 +197,8 @@ mod tests {
 
     #[test]
     fn exe_names() {
+        // Only Windows splits a path on '\'; on a Mac this whole string is one file name.
+        #[cfg(windows)]
         assert_eq!(exe_name(Path::new(r"C:\Program Files\SourClient\SourClient.exe"), None), "SourClient.exe");
         assert_eq!(exe_name(Path::new("/Applications/Sour Client.app/Contents/MacOS/SourClient"), None), "Sour Client.app");
         assert_eq!(exe_name(Path::new("/tmp/.mount_x/usr/bin/SourClient"), Some("/home/a/SourClient-1.0.99-x86_64.AppImage")), "SourClient-1.0.99-x86_64.AppImage");

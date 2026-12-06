@@ -257,6 +257,9 @@ pub fn install(app: &AppHandle, repair: bool) -> Installed {
     }
     scrub_old_game_tokens(&data_dir);
     crate::accounts::export_roster(app, Path::new(&instance));
+    for line in crate::betajar::export_vulkan_beta(app, &snapshot, Path::new(&data_abs), Path::new(&instance), core_ask["profile"]["gameVersion"].as_str().unwrap_or("")) {
+        log(app, &line);
+    }
     log_step(app, "Game files written", step_start, None);
     match run_prepare("readme", json!({ "profileName": name, "versionId": version_id })) {
         Ok(lines) => lines.iter().for_each(|l| log(app, l)),

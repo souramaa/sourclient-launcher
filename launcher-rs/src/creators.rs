@@ -102,14 +102,24 @@ async fn call(app: &AppHandle, path: &'static str, body: Option<String>) -> Opti
     Some((status, parsed))
 }
 
-/// readCreators: /creators/me, then /creators/mine only if me answered 200, as one push.
+/// The member out of a /creators/program/me answer: None for anyone not in the Creator Program.
+pub fn member(answer: Option<(u32, Value)>) -> Option<Value> {
+    answer.filter(|(s, _)| *s == 200).map(|(_, mut b)| b["member"].take()).filter(Value::is_object)
+}
+
+/// readCreators: /creators/me, then /creators/mine only if me answered 200, as one push. Somebody who owns a code may
+/// be in the Creator Program, and `program` is their own page (the Creator tab).
 async fn read(app: &AppHandle, account: &Value, kind: &str, extra: Option<Map<String, Value>>) -> Value {
     let me = call(app, "/creators/me", None).await.filter(|(s, _)| *s == 200).map(|(_, b)| b);
     let mine = match &me {
         Some(_) => call(app, "/creators/mine", None).await.filter(|(s, _)| *s == 200).and_then(|(_, b)| b["codes"].as_array().cloned()).unwrap_or_default(),
         None => Vec::new(),
     };
+    let program = if mine.is_empty() { None } else { member(call(app, "/creators/program/me", None).await) };
     let mut out = payload(kind, Some(account), me.as_ref(), mine);
+    if let Some(program) = program {
+        out["program"] = program;
+    }
     if let Some(me) = &me {
         let list = seen_list(app);
         out["seen"] = seen(account, me, &list);
@@ -258,6 +268,14 @@ mod tests {
         let next = marked(&full, "new").unwrap();
         assert_eq!((next.len(), next[0].as_str(), next[39].as_str()), (40, "1", "new"));
         assert_eq!(marked(&next, "new"), None);
+    }
+
+    #[test]
+    fn only_a_member_gets_the_creator_page() {
+        assert_eq!(member(Some((200, json!({ "member": { "code": "FINN" } })))), Some(json!({ "code": "FINN" })));
+        assert_eq!(member(Some((200, json!({ "member": null, "applications": [] })))), None);
+        assert_eq!(member(Some((401, json!({ "error": "unauthorized" })))), None);
+        assert_eq!(member(None), None);
     }
 
     #[test]
