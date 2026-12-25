@@ -1,0 +1,22 @@
+{
+  "date": "2026-11",
+  "summary": "1.8.9: the Browser gets tabs, a proper top bar and works over your inventory and chat, Urchin and Hypixel stats only look up the players you are actually playing, a Minimal choice for menu animations, and the 1.7 sneak switches each do their own thing.",
+  "items": [
+    {
+      "type": "feature",
+      "text": "1.8.9: Browser - tabs in every window (pin, mute, duplicate, and pages that open a new window open as a tab), a new bar along the top with the tabs, back, forward, reload and a rounded search box, and you drag the window by that bar. Resize from any edge or corner, a loading line and spinner while a page loads, Frame Rate up to 240, and you can use it while an inventory or chat is open."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: Client Settings > Menu Animations > Animation Style (new) - Minimal lets you pick which menu animations play: page transitions, popups and dropdowns, tab and toggle sliders, hover and press, smooth scrolling, idle motion. Normal stays the default and nobody's settings change."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: Urchin and Hypixel stats now only look players up automatically inside a game (the pre-game room counts) or, on Minemen, for the opponents of your match. Lobbies no longer spend your Urchin key on everyone in tab. Searching a player, party invites and mentions still work anywhere."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: 1.7 Sneak off is the plain vanilla crouch again, camera included, and Smooth Sneak Camera off snaps only the camera while the body keeps the 1.7 crouch."
+    }
+  ]
+}

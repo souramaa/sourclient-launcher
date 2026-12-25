@@ -1,0 +1,14 @@
+{
+  "date": "2026-09",
+  "summary": "Fixes the launcher drawing into only part of its window on PCs with Windows display scaling (125%, 150%).",
+  "items": [
+    {
+      "type": "fix",
+      "text": "On scaled displays the launcher's page could fill only the top-left part of the window, or none of it, leaving a grey window. The launcher now tells its display engine the real screen scale and resizes the page to fill the window if it comes out too small."
+    },
+    {
+      "type": "fix",
+      "text": "The launcher log now records the real size and scaling of its window each launch, so any remaining blank window can be diagnosed from one log."
+    }
+  ]
+}

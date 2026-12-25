@@ -1,0 +1,34 @@
+{
+  "date": "2026-10",
+  "summary": "1.21.11: smoother lobbies and no more map stutter, plus a newer browser engine for the launcher.",
+  "items": [
+    {
+      "type": "perf",
+      "text": "1.21.11: every particle, held item and model cube drawn no longer looks up a per-thread scratch buffer each time. In a busy lobby that lookup took about 4.6% of the frame; now about 0.4%."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: model parts that sit exactly on their parent skip a matrix copy. Players and mobs cost less to draw and look the same."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: the world map reads its saved map files off the game thread, so walking into a new map region no longer stutters."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: capes reuse their memory when they rebuild, and name tag rank checks are remembered per player. Less garbage for Java to clean up means fewer small hitches."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11: Trim Glow Outlines and Skip RenderScale Copy are now switches in Performance Tweaks (both on, as before), so you can compare them."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: Draw Buffer Pool is one Off / Auto / On setting instead of two that looked like duplicates. Your old choice carries over."
+    },
+    {
+      "type": "feat",
+      "text": "Launcher: newer browser engine (Chromium 146 to 152). This update downloads it once, so it is bigger than usual."
+    }
+  ]
+}

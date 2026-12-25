@@ -747,8 +747,15 @@
       counts[name] = vertices.length / 6;
     }
 
+    // Read the stage's size only when it can have changed: clientWidth on every frame forced a
+    // layout of the whole page whenever it had changed since, at the display's refresh rate.
+    // The ResizeObserver below marks it stale (it also fires once when observing starts); a pixel-ratio change (a
+    // move to another monitor) is checked here. Without ResizeObserver it reads every frame as before.
+    var sizeStale = true, sizeRatio = 0;
     function resize() {
       var ratio = window.devicePixelRatio || 1;
+      if (sizer && !sizeStale && ratio === sizeRatio) return;
+      sizeStale = false; sizeRatio = ratio;
       var w = Math.max(1, Math.round(container.clientWidth * ratio));
       var h = Math.max(1, Math.round(container.clientHeight * ratio));
       if (canvas.width !== w || canvas.height !== h) {
@@ -840,6 +847,33 @@
      * this figure: both anchors pivot at the neck (y 24 here), y is up here and down there, and the figure faces
      * +z where the model's face is at -z - so (x, 24 - y, -z), a rotation, not a mirror.
      */
+    // Reused vertex buffers: the accessories are re-emitted every frame, and building them as plain arrays
+    // (48 pushes a quad) and copying each into a new Float32Array cost ~1/3 of the Cosmetics page's main thread.
+    // Writing straight into a kept Float32Array gives the GPU the same floats.
+    function vbuf() { return { a: new Float32Array(16384), n: 0 }; }
+    function vput(b, x, y, z, r, g, bl, u, v) {
+      if (b.n + 8 > b.a.length) { var na = new Float32Array(b.a.length * 2); na.set(b.a.subarray(0, b.n)); b.a = na; }
+      var a = b.a, i = b.n;
+      a[i] = x; a[i + 1] = y; a[i + 2] = z; a[i + 3] = r; a[i + 4] = g; a[i + 5] = bl; a[i + 6] = u; a[i + 7] = v;
+      b.n = i + 8;
+    }
+    var vbPlain = vbuf(), vbTex = vbuf(), QUAD_ORDER = [0, 1, 2, 0, 2, 3];
+    /* Built geometry is kept per worn item and rebuilt only when something that shapes it changed:
+       the model, its fit, the skin's layers and arm width, whether its atlas pixels (the extruded walls) have arrived,
+       the wing pose for a winged model, and the clock ONLY for a model that animates over time (a spinning, bobbing,
+       swaying or rolling group, a flipbook page, a chroma colour). A still hat, glasses or necklace is built once; a
+       breathing wing still rebuilds each frame, because its pose really moves. Each item keeps its own GL buffers so
+       an unchanged one is not even re-uploaded. window.__accVerify = true rebuilds anyway and counts any float that
+       differs from the kept copy in window.__accVerifyStats (the proof the cache draws the same thing). */
+    function timeDependent(m) {
+      if (m.__timeDep === undefined) {
+        m.__timeDep = m.chroma.some(Boolean) || m.groups.some(function (g) { var a = Math.floor(g[6]); return (a >= 1 && a <= 5) || a === 7; });
+      }
+      return m.__timeDep;
+    }
+    function dropGeo(it) {
+      if (it && it.geo) { gl.deleteBuffer(it.geo.bufPlain); gl.deleteBuffer(it.geo.bufTex); it.geo = null; }
+    }
     function drawAccessories() {
       if (!acc.list.length || !window.SourCosmeticModel) {
         return;
@@ -883,10 +917,14 @@
           it.particles.emit(m.emitterPoints(wing.phase, wing.air, wing.fold, it.fit), pdt);
           sparks.push({ ps: it.particles, ax: ax, ay: ay });
         }
-        var plain = [], tex = [];
-        m.emit(acc.time, wing.phase, wing.air, wing.fold, it.fit, function (q, c, uv, em) {
+        var key = [m.joints.length ? wing.phase + '|' + wing.air + '|' + wing.fold : '', timeDependent(m) ? acc.time : '',
+          it.fit ? it.fit.join(',') : '', tk.join(','), tc, ax, ay, sx, turn, m.pixels ? 1 : 0].join(';');
+        var hit = !!(it.geo && it.geo.key === key), verify = hit && window.__accVerify;
+        var plain = vbPlain, tex = vbTex;
+        plain.n = 0; tex.n = 0;
+        if (!hit || verify) m.emit(acc.time, wing.phase, wing.air, wing.fold, it.fit, function (q, c, uv, em) {
           var k = em ? 1.12 : 1;
-          var order = [0, 1, 2, 0, 2, 3];
+          var order = QUAD_ORDER;
           var into = uv ? tex : plain;
           for (var i = 0; i < 6; i++) {
             var v = order[i], col = c[v];
@@ -900,11 +938,32 @@
               if (Math.abs(q[v * 3]) > 4 && Math.abs(qx) < 4.04) qx = (qx < 0 ? -1 : 1) * 4.04;
               if (Math.abs(q[v * 3 + 2]) > 4 && Math.abs(qz) < 4.04) qz = (qz < 0 ? -1 : 1) * 4.04;
             }
-            into.push(ax + turn * qx * sx, ay - qy, -turn * qz,
+            vput(into, ax + turn * qx * sx, ay - qy, -turn * qz,
               Math.min(1, ((col >> 16) & 255) / 255 * k), Math.min(1, ((col >> 8) & 255) / 255 * k),
               Math.min(1, (col & 255) / 255 * k), uv ? uv[v * 2] : 0, uv ? uv[v * 2 + 1] : 0);
           }
         });
+        if (verify) {
+          var vs = window.__accVerifyStats = window.__accVerifyStats || { checked: 0, floats: 0, differ: 0 };
+          if (it.geo.plain) [[plain, it.geo.plain], [tex, it.geo.tex]].forEach(function (pr) {
+            var a = pr[0].a, b = pr[1];
+            vs.checked++;
+            if (pr[0].n !== b.length) { vs.differ += Math.abs(pr[0].n - b.length) || 1; return; }
+            for (var i = 0; i < b.length; i++) { vs.floats++; if (a[i] !== b[i]) vs.differ++; }
+          });
+        }
+        if (!hit) {
+          if (!it.geo) it.geo = { bufPlain: gl.createBuffer(), bufTex: gl.createBuffer() };
+          it.geo.key = key;
+          it.geo.nPlain = plain.n; it.geo.nTex = tex.n;
+          // a copy of the floats only while verifying (nothing else reads them back)
+          it.geo.plain = window.__accVerify ? plain.a.slice(0, plain.n) : null;
+          it.geo.tex = window.__accVerify ? tex.a.slice(0, tex.n) : null;
+          gl.bindBuffer(gl.ARRAY_BUFFER, it.geo.bufPlain);
+          gl.bufferData(gl.ARRAY_BUFFER, plain.a.subarray(0, plain.n), gl.DYNAMIC_DRAW);
+          gl.bindBuffer(gl.ARRAY_BUFFER, it.geo.bufTex);
+          gl.bufferData(gl.ARRAY_BUFFER, tex.a.subarray(0, tex.n), gl.DYNAMIC_DRAW);
+        }
         if (m.textureUrl && !m.pixels && accPixels[m.textureUrl]) {
           var ap = accPixels[m.textureUrl];
           m.setPixels(ap.w, ap.h, ap.data);
@@ -913,9 +972,9 @@
         // the walls of an extruded plane still need the pixels, read by the nearest texture's loader
         var t = accTexture(m.textureUrl, m);
         if (smooth) t = accTexture(m.textureUrl, m, true);
-        [[plain, null], [tex, t]].forEach(function (pair) {
-          var arr = pair[0];
-          if (!arr.length || (arr === tex && !pair[1])) return;
+        [[it.geo.nPlain, null, it.geo.bufPlain, false], [it.geo.nTex, t, it.geo.bufTex, true]].forEach(function (pair) {
+          var count = pair[0];
+          if (!count || (pair[3] && !pair[1])) return;
           gl.uniform1f(accUseTex, pair[1] ? 1 : 0);
           // a smooth wing (Q=1) is cut at half alpha, unblended (SourAccessoryLayer: unsorted soft edges haloed)
           var wingCut = smooth && !!m.wings;
@@ -930,15 +989,14 @@
             gl.activeTexture(gl.TEXTURE0);
             gl.bindTexture(gl.TEXTURE_2D, pair[1]);
           }
-          gl.bindBuffer(gl.ARRAY_BUFFER, accBuffer);
-          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.DYNAMIC_DRAW);
+          gl.bindBuffer(gl.ARRAY_BUFFER, pair[2]);
           gl.enableVertexAttribArray(accPos);
           gl.vertexAttribPointer(accPos, 3, gl.FLOAT, false, 32, 0);
           gl.enableVertexAttribArray(accCol);
           gl.vertexAttribPointer(accCol, 3, gl.FLOAT, false, 32, 12);
           gl.enableVertexAttribArray(accUv);
           gl.vertexAttribPointer(accUv, 2, gl.FLOAT, false, 32, 24);
-          gl.drawArrays(gl.TRIANGLES, 0, arr.length / 8);
+          gl.drawArrays(gl.TRIANGLES, 0, count / 8);
         });
       });
       if (sparks.length) drawSparks(sparks);
@@ -1126,7 +1184,7 @@
 
     var sizer = null;
     if (window.ResizeObserver) {
-      sizer = new window.ResizeObserver(function () { nudge(); });
+      sizer = new window.ResizeObserver(function () { sizeStale = true; nudge(); });
       sizer.observe(container);
     } else {
       window.addEventListener('resize', nudge);
@@ -1282,12 +1340,16 @@
      * call, so a fit slider drag only re-sends the fit.
      */
     function setAccessories(list) {
-      var cache = {};
-      acc.list.forEach(function (it) { cache[it.text] = it.model; });
+      var cache = {}, geos = {};
+      acc.list.forEach(function (it) { cache[it.text] = it.model; if (it.geo) geos[it.type + '|' + it.text] = it; });
       acc.list = (list || []).filter(function (it) { return it && it.model; }).map(function (it) {
         var model = cache[it.model] || (window.SourCosmeticModel ? window.SourCosmeticModel.parse(it.model) : null);
-        return { text: it.model, model: model, type: it.type, fit: it.fit || null };
+        // the page calls this on every render: an item still worn keeps its built geometry (its key decides reuse)
+        var was = geos[it.type + '|' + it.model], geo = null;
+        if (was) { geo = was.geo; delete geos[it.type + '|' + it.model]; }
+        return { text: it.model, model: model, type: it.type, fit: it.fit || null, geo: geo };
       }).filter(function (it) { return !!it.model; });
+      Object.keys(geos).forEach(function (k) { dropGeo(geos[k]); });
       acc.last = 0;
       nudge();
       if (acc.list.length && acc.playing) {

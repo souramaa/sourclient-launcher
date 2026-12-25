@@ -1,0 +1,98 @@
+{
+  "date": "2026-12",
+  "summary": "Vulkan for 1.8.9 (turn it on in SC Settings), emotes, new HUD styles, old 1.8 resource packs on 1.21.11, and new Game log and Screenshots pages in the launcher.",
+  "items": [
+    {
+      "type": "feat",
+      "text": "**1.8.9: Vulkan Renderer.** Runs the game on Vulkan for higher FPS, most of all in busy lobbies. Turn it on in SC Settings > Performance and restart the game. If your graphics card can't run it, the game switches back to OpenGL by itself. Shader packs still need OpenGL."
+    },
+    {
+      "type": "feat",
+      "text": "**1.8.9: Emotes.** Dances, gestures and emotes with props, like a hula hoop, mic and guitar, from the store. The Emote Wheel opens with the middle mouse button or a side button."
+    },
+    {
+      "type": "feat",
+      "text": "**1.8.9: Sour HUD look.** Select a Font (Minecraft or Sour) and a Style (Classic, Strip or Card) for every HUD widget, the tab list, the scoreboard, titles and chat."
+    },
+    {
+      "type": "feat",
+      "text": "**1.8.9: New welcome tour** with a setup card for your look and performance."
+    },
+    {
+      "type": "feat",
+      "text": "**1.8.9: Media player** has new Strip and Card layouts."
+    },
+    {
+      "type": "improvement",
+      "text": "**1.8.9: Cheat Detector.** Flags show as markers in replays, Urchin tags can be used, there's a new No Break Delay check, Eagle and FastBreak are more accurate, and several false flags are fixed."
+    },
+    {
+      "type": "feat",
+      "text": "**1.8.9: Denicker** remembers nicks from earlier games with /denick past."
+    },
+    {
+      "type": "feat",
+      "text": "**1.8.9: Glint Colour** now works on 1.8.9."
+    },
+    {
+      "type": "feat",
+      "text": "**1.8.9: Settings.** Any setting you've changed gets a reset arrow, and there are Reset buttons at the top."
+    },
+    {
+      "type": "feat",
+      "text": "**1.8.9: OBS Game Capture.** A one-time tip shows when it's lowering your FPS."
+    },
+    {
+      "type": "fix",
+      "text": "**1.8.9 fixes.** Capes stay outside your body while crouching, the crosshair draws once in F5, Vulkan fullscreen shows the whole screen instead of a zoomed-in corner, and the popups for unsupported Vulkan and for shader packs that need a restart are clearer."
+    },
+    {
+      "type": "feat",
+      "text": "**1.21.11: Old 1.8 resource packs work.** Blocks, items, HUD, armour and glint are converted, and you can turn off parts of a pack. Packs with broken metadata show up again."
+    },
+    {
+      "type": "feat",
+      "text": "**1.21.11: Minimap cave view** when you're underground."
+    },
+    {
+      "type": "fix",
+      "text": "**1.21.11: Clips.** Recordings play without cuts, sound stays in sync, and restarting no longer freezes."
+    },
+    {
+      "type": "perf",
+      "text": "**1.21.11: Faster** pack loading and world map, with fewer frame stutters."
+    },
+    {
+      "type": "fix",
+      "text": "**1.21.11 fixes.** A render scale crash with shaders, and the packs page in small windows."
+    },
+    {
+      "type": "feat",
+      "text": "**Launcher: Game log page.** Open it from the Log button next to Play to search, download or open its folder. Each game launch starts a fresh log."
+    },
+    {
+      "type": "feat",
+      "text": "**Launcher: Screenshots page redone** with year and month views, zoom, multi-select, copy and save."
+    },
+    {
+      "type": "feat",
+      "text": "**Launcher: Discover** asks which profiles to add a mod to, and **Quick Join** shows player count, ping and the server icon."
+    },
+    {
+      "type": "feat",
+      "text": "**Launcher: Friends and chats** have a right-click menu, and deleted groups stay deleted."
+    },
+    {
+      "type": "feat",
+      "text": "**Launcher: Home widgets** snap to a grid, swap places when you drag them and stay put when you resize the window."
+    },
+    {
+      "type": "change",
+      "text": "**Launcher:** a new Play button, a number badge on the taskbar icon and clearer wording throughout."
+    },
+    {
+      "type": "fix",
+      "text": "**Launcher fixes.** Imports keep your profile intact, Save keeps the Java 21 and fullscreen options, and Quick Join worlds load."
+    }
+  ]
+}

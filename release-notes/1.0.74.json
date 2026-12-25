@@ -1,0 +1,18 @@
+{
+  "date": "2026-10",
+  "summary": "1.8.9: Pack Display, a sliding song change for Spotify, and clearer Minemen timers.",
+  "items": [
+    {
+      "type": "feat",
+      "text": "1.8.9: Pack Display HUD. Shows the resource pack you are using, with its icon and name. It can also show the pack's description, list every pack you have on, and keep or drop the colours in the pack's name."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: Spotify: when the song changes, the old name slides out to the left and the new one slides in from the right. On by default, and it can be turned off."
+    },
+    {
+      "type": "change",
+      "text": "1.8.9: The Minemen timers now read \"Steve is respawning in 2.4 seconds\" and \"Steve has 1.6 seconds of spawn prot\", with the name and the seconds in pink (the colour can be changed). You can pick no, one, two or three decimal places, and \"spawn prot\" or \"spawn protection\"."
+    }
+  ]
+}

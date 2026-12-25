@@ -1,0 +1,22 @@
+{
+  "date": "2026-10",
+  "summary": "Wrist chains, watches and necklaces now sit right on your skin or its second layer, wings flap in the cosmetics preview, and the Owned Cosmetics filter stays where you left it.",
+  "items": [
+    {
+      "type": "fix",
+      "text": "Cosmetics: wrist chains, watches and necklaces rest right on your arm or body - on the base skin where your skin has no second layer there, and on top of the second layer where it does, including with 3D Skin Layers on. They no longer float off your arm in first person or disappear under a jacket."
+    },
+    {
+      "type": "fix",
+      "text": "Cosmetics: wings flap in the 3D preview."
+    },
+    {
+      "type": "fix",
+      "text": "Cosmetics: the category you pick on Owned Cosmetics is kept when you leave the page and come back."
+    },
+    {
+      "type": "fix",
+      "text": "Cosmetics: wings sit a little closer to your back by default."
+    }
+  ]
+}

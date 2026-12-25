@@ -1,0 +1,74 @@
+{
+  "date": "2026-10",
+  "summary": "Cosmetics locker, a first-launch setup, faster launches on slow drives, smoother big-server tab lists on 1.21.11, and a lot of menu polish.",
+  "items": [
+    {
+      "type": "feat",
+      "text": "Cosmetics locker, in the launcher and in game: everything you own on one side, your skin wearing your loadout on the other with a slot for each body part. Try things on, then save the loadout."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: the welcome tour starts with three quick setup questions - performance mode, menu size and menu font - and each one previews on the menu behind it."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: Session Tracker has a Reset Session button in its settings, as well as the key."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: Kill Messages has a Games section - pick Bed Wars, SkyWars, Duels and other games separately. Your private numbers are Bed Wars only, so kills in other games no longer count toward them."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: Silencer's Silent Lobby is now off unless you turn it on. Turning the Silencer on for fireworks or villagers was also muting every sound in Hypixel lobbies."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: F3+T and changing resource packs restart the sound engine again, so they can bring sound back if it stops."
+    },
+    {
+      "type": "perf",
+      "text": "Launcher: launches no longer re-check and re-copy game files and mod jars that have not changed. On a hard drive this was most of the wait at Downloading assets. Verify Files On Launch now actually works when you want a full check."
+    },
+    {
+      "type": "perf",
+      "text": "Launcher: uses far less graphics memory while a game is running in the background."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11 and other new versions: fewer garbage collection hitches in game (class unloading pauses removed)."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: holding the tab list on a big server (PvP HQ, Minemen) is much lighter - the player list is read 10 times a second instead of every frame."
+    },
+    {
+      "type": "perf",
+      "text": "1.8.9: resource pack screen opens faster and no longer leaks memory each time you open it."
+    },
+    {
+      "type": "perf",
+      "text": "Launcher: the Profiles page opens and switches profiles faster."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11: Skip Skin Sorting switch in Performance Tweaks (off by default) - can help on older CPUs."
+    },
+    {
+      "type": "feat",
+      "text": "Chat with friends: crisper bubbles, replies show a quote of the message, a slimmer right-click menu, a '+' menu to add a friend or start a group chat, and Seen times that are right straight away."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9 menus: buttons hover with a soft tint, header buttons line up with the tab strip, rounder colour picker, thinner scrollbars, and popups no longer shift in fullscreen."
+    },
+    {
+      "type": "fix",
+      "text": "Spotify widget fades out when paused instead of blinking off."
+    },
+    {
+      "type": "fix",
+      "text": "Launcher: the launch screen names each step and how long it took instead of sitting on one line; Resolution works; three switches that did nothing are gone."
+    }
+  ]
+}

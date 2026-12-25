@@ -1,0 +1,54 @@
+{
+  "date": "2026-09",
+  "summary": "A Screenshots tab in the launcher, a screenshot popup in game, Spotify song progress and seeking, smarter party and nick announcements, and chat heads on every line.",
+  "items": [
+    {
+      "type": "feat",
+      "text": "Launcher: a new Screenshots tab shows every screenshot from all your profiles, newest first, with filters, search and a big preview you can open, copy, show in its folder or delete (to the Recycle Bin)."
+    },
+    {
+      "type": "feat",
+      "text": "Screenshot Popup: pressing F2 flashes the screen and shows a preview in a corner, with Copy and Delete buttons (Delete sends it to the Recycle Bin). Auto Copy puts every screenshot on your clipboard. Screenshots still save to your normal folder."
+    },
+    {
+      "type": "feat",
+      "text": "Spotify: a line shows how far through the song you are. With chat open you can click previous, play/pause and next, and click the line to jump to that point."
+    },
+    {
+      "type": "feat",
+      "text": "Lobby Announcer: choose which party sizes get announced (2, 3 or 4), and optionally announce parties leaving a pre-game lobby."
+    },
+    {
+      "type": "feat",
+      "text": "Nick Detector: leaves out nicks on your own team, and can say which team a nick is on."
+    },
+    {
+      "type": "feat",
+      "text": "Chat heads show on every line that names a player - lobby joins, party, guild and friend messages, kills and more."
+    },
+    {
+      "type": "feat",
+      "text": "Chat: Delete One Line removes just the line under your mouse from a message that wraps onto several lines."
+    },
+    {
+      "type": "feat",
+      "text": "NEW pills now also mark the exact setting or section that changed inside a mod."
+    },
+    {
+      "type": "fix",
+      "text": "Urchin tag icons in chat sit level with the name, the tag tooltip shows the icon, and copy/delete buttons no longer show through the tooltip."
+    },
+    {
+      "type": "fix",
+      "text": "Spam merge no longer leaves blank gaps where merged messages were."
+    },
+    {
+      "type": "fix",
+      "text": "Auto Boop replies straight away."
+    },
+    {
+      "type": "fix",
+      "text": "HUD Snap is turned on for everyone once; the HUD editor always shows the real build limit so you can place it in a lobby."
+    }
+  ]
+}

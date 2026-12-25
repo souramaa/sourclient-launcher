@@ -16,6 +16,11 @@ pub struct Elem {
     pub fy: Option<f64>,
     pub px: Option<i32>,
     pub py: Option<i32>,
+    /// Scaled-pixel nudges added after a fraction is resolved. Used where the
+    /// source stores a widget's CENTRE and the Sour widget's own size is only known in GUI pixels (the
+    /// scoreboard). An older game jar ignores them and lands a few pixels off.
+    pub dx: Option<i32>,
+    pub dy: Option<i32>,
 }
 
 impl Elem {
@@ -522,6 +527,9 @@ pub fn read_layout(client: &str, root: &Path, profile: &str, home: &Path) -> Lay
         read_lunar(root, &mut result, wanted, home)
     } else if name.contains("badlion") {
         read_badlion(root, &mut result, wanted)
+    } else if name.contains("dawn") || name.contains("feather") {
+        // `profile` here is Dawn's LAUNCHER profile id; the mod settings profile is the one current.profile names
+        read_dawn(root, &mut result, None)
     } else {
         result.skipped.push(format!("{client} does not store a HUD layout we can read"));
         Ok(())
@@ -530,6 +538,60 @@ pub fn read_layout(client: &str, root: &Path, profile: &str, home: &Path) -> Lay
         result.skipped.push(format!("HUD layout — could not read {client} settings ({t})"));
     }
     result
+}
+
+// ---------------------------------------------------------------------------------------------
+// Dawn (Feather's successor; Feather writes the same files)
+//
+// `<game folder>/feather/configuration/current.profile` names the profile, `profiles/<name>.json` holds it:
+// one object per mod, keyed by Dawn's mod id, that stores ONLY what the player changed, every value a string:
+//   "toggleSprint": { "**ArbitraryData**": {}, "enabled": "false" }
+//   "fps":          { "**ArbitraryData**": {}, "hudAnchor": "top_center", "hudRelativeY": "176.0" }
+// So an untouched mod says nothing, and its Dawn default is not known here: only explicit on/off states come
+// across. Positions are NOT carried yet - one real sample (a top_center anchor, Y only) is not enough to know
+// the unit or how a centre anchor maps to Sour's four corners.
+
+fn read_dawn(root: &Path, result: &mut Layout, wanted: Option<&str>) -> Result<(), String> {
+    let conf = root.join("feather").join("configuration");
+    let profiles = conf.join("profiles");
+    if !profiles.is_dir() {
+        result.skipped.push("HUD layout — no Dawn mod settings found for this profile".into());
+        return Ok(());
+    }
+    let current = || read_text(&conf.join("current.profile")).ok().map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
+    let name = wanted.map(str::to_string).or_else(current).unwrap_or_else(|| "default".into());
+    let file = profiles.join(format!("{name}.json"));
+    if !file.is_file() {
+        result.skipped.push(format!("HUD layout — Dawn profile \"{name}\" not found"));
+        return Ok(());
+    }
+    result.source_profile = name;
+    let top = jjson::parse(&read_text(&file)?)?;
+    let mut by = ByModule::default();
+    let mut moved = Vec::new();
+    for (dawn_id, m) in top.entries().into_iter().flatten() {
+        if dawn_id.starts_with("**") {
+            continue;
+        }
+        let Some(sour) = mod_id(dawn_id) else { continue };
+        let enabled = match m.get("enabled") {
+            Some(J::Bool(b)) => Some(*b),
+            Some(J::Str(s)) if s.eq_ignore_ascii_case("true") => Some(true),
+            Some(J::Str(s)) if s.eq_ignore_ascii_case("false") => Some(false),
+            _ => None,
+        };
+        if m.get("hudAnchor").is_some() || m.get("hudRelativeX").is_some() || m.get("hudRelativeY").is_some() {
+            moved.push(dawn_id.clone());
+        }
+        if enabled.is_some() {
+            by.fold(Elem::state(sour, enabled));
+        }
+    }
+    result.elements.extend(by.0);
+    if !moved.is_empty() {
+        result.skipped.push(format!("HUD positions from Dawn are not carried yet ({})", moved.join(", ")));
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -611,6 +673,48 @@ fn lunar_placement_holder(m: &J) -> Option<&J> {
     m.entries()?.iter().map(|(_, v)| v).find(|v| v.is_map() && v.get("position").and_then(J::str).is_some())
 }
 
+/// Lunar's armour status can be split: each piece (`ARMORSTATUS_HELMET_CHILD`, `..._BOOTS_CHILD`, the
+/// protection line) carries its OWN screen position and the mod itself has none. Sour draws the set as one
+/// widget, so it goes where the pieces are: the corner most of them use, and the smallest offset from that
+/// corner on each axis - the piece nearest the corner is the widget's edge. Taking the first child (as every
+/// other mod does) put it wherever the protection line happened to be. Keystrokes is NOT this shape: its
+/// children are key cells laid out inside the group, so it keeps the first-child rule.
+fn lunar_split_pieces(m: &J) -> Option<(String, f64, f64)> {
+    let mut pieces: Vec<(String, f64, f64)> = Vec::new();
+    for (key, v) in m.entries()? {
+        if !key.ends_with("_CHILD") || !v.is_map() {
+            continue;
+        }
+        let Some(pos) = v.get("position").and_then(J::str) else { continue };
+        let pos = lower(pos);
+        if pos.contains("center") || pos.starts_with("middle") {
+            continue;
+        }
+        pieces.push((pos, to_double(v.get("x")).abs(), to_double(v.get("y")).abs()));
+    }
+    let corner = max_by(pieces.iter().map(|p| p.0.clone()), |c| pieces.iter().filter(|p| &p.0 == c).count())?;
+    let same: Vec<&(String, f64, f64)> = pieces.iter().filter(|p| p.0 == corner).collect();
+    let x = same.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
+    let y = same.iter().map(|p| p.2).fold(f64::INFINITY, f64::min);
+    Some((corner, x, y))
+}
+
+/// About how tall Sour's scoreboard is in GUI pixels with a typical server sidebar (title + 12 rows at
+/// `SCOREBOARD_ROW_PITCH` 10, default padding). Only used to turn a CENTRE height into the top-edge offset
+/// Sour stores; the real board grows from there.
+const SCOREBOARD_TYPICAL_HEIGHT: i32 = 140;
+
+/// Vanilla's sidebar spot - flush right, centred on the screen's height - which is where Lunar and Badlion
+/// leave an unmoved scoreboard.
+fn place_vanilla_scoreboard(e: &mut Elem) {
+    e.anchor = Some("TOP_RIGHT".into());
+    e.fx = Some(0.0);
+    e.fy = Some(0.5);
+    e.px = None;
+    e.py = None;
+    e.dy = Some(-SCOREBOARD_TYPICAL_HEIGHT / 2);
+}
+
 fn read_lunar(root: &Path, result: &mut Layout, wanted: Option<&str>, home: &Path) -> Result<(), String> {
     let mut mods: Option<PathBuf> = None;
     if let Some(w) = wanted {
@@ -655,6 +759,14 @@ fn read_lunar(root: &Path, result: &mut Layout, wanted: Option<&str>, home: &Pat
             }
         }
         read_lunar_settings(&norm, sour, m, enabled, &mut by, &mut result.settings);
+        if sour == "armor_status" && m.get("position").and_then(J::str).is_none() {
+            if let Some((pos, x, y)) = lunar_split_pieces(m) {
+                let anchor = lunar_anchor(&pos);
+                let (px, py) = (Some(java_round(x) as i32), Some(java_round(y) as i32));
+                by.fold(Elem { id: sour.into(), enabled, anchor, px, py, ..Default::default() });
+                continue;
+            }
+        }
         let placed = if hud(sour) { lunar_placement_holder(m) } else { None };
         let Some(placed) = placed else {
             by.fold(Elem::state(sour, enabled));
@@ -675,7 +787,13 @@ fn read_lunar(root: &Path, result: &mut Layout, wanted: Option<&str>, home: &Pat
         if fy.is_some() {
             py = None;
         }
-        by.fold(Elem { id: sour.into(), enabled, anchor: Some(anchor), fx, fy, px, py });
+        by.fold(Elem { id: sour.into(), enabled, anchor: Some(anchor), fx, fy, px, py, ..Default::default() });
+    }
+    // Lunar never writes a position for a widget the player did not move, and its unmoved scoreboard is
+    // vanilla's: right edge, middle height. Sour's own default is the top-right corner, so without this an
+    // untouched scoreboard "moved" on import.
+    if let Some(sb) = by.0.iter_mut().find(|e| e.id == "scoreboard" && !e.has_placement()) {
+        place_vanilla_scoreboard(sb);
     }
     result.elements.extend(by.0);
     if result.elements.is_empty() {
@@ -988,6 +1106,35 @@ fn badlion_zip_named(profiles: &Path, wanted: &str) -> Option<PathBuf> {
         .find(|p| java_eq_ignore_case(wanted, &badlion_profile_name(p).unwrap_or_else(|| "null".into())))
 }
 
+/// Where on a box Badlion's `xPosition`/`yPosition` point, from its `quadrant`:
+/// the LEFT/TOP edge for a LEFT/TOP quadrant, the RIGHT/BOTTOM edge for RIGHT/BOTTOM, and the CENTRE for
+/// CENTER/MIDDLE - a fresh 1.21 profile has the scoreboard at `MIDDLE_RIGHT 1.0, 0.5` and the boss bar at
+/// `TOP_CENTER 0.5, 0.0`. Returns (fraction of the box's width, of its height) to step back to its top-left.
+/// None without a quadrant: the old reading (the edge nearest the point's side of the screen).
+fn badlion_quadrant(q: Option<&str>) -> Option<(f64, f64)> {
+    let q = q?.trim().to_uppercase();
+    let (v, h) = q.split_once('_')?;
+    let hy = match v {
+        "TOP" => 0.0,
+        "MIDDLE" | "CENTER" => 0.5,
+        "BOTTOM" => 1.0,
+        _ => return None,
+    };
+    let hx = match h {
+        "LEFT" => 0.0,
+        "CENTER" | "MIDDLE" => 0.5,
+        "RIGHT" => 1.0,
+        _ => return None,
+    };
+    Some((hx, hy))
+}
+
+/// The box's size as a fraction of the screen it was recorded on, 0 when Badlion did not say.
+fn badlion_size(b: &J, size: &str, screen: &str) -> f64 {
+    let (Some(s), Some(n)) = (b.get(size).and_then(J::num), b.get(screen).and_then(J::num)) else { return 0.0 };
+    if s.is_nan() || n.is_nan() || s <= 0.0 || n <= 0.0 { 0.0 } else { jmin(1.0, s / n) }
+}
+
 fn read_badlion_boxes(top: &J) -> ByModule {
     let mut out = ByModule::default();
     let Some(J::List(boxes)) = top.get("boxes") else { return out };
@@ -998,11 +1145,20 @@ fn read_badlion_boxes(top: &J) -> ByModule {
         if x.is_nan() || y.is_nan() || b.get("xPosition").and_then(J::num).is_none() || b.get("yPosition").and_then(J::num).is_none() {
             continue;
         }
-        let (right, bottom) = (x > 0.5, y > 0.5);
+        let scoreboard = sour == "scoreboard";
+        let w = badlion_size(b, "width", "screenWidth");
+        // The scoreboard's box is a fixed 200x200 stand-in in every profile (it is sized to the live board),
+        // so its height says nothing: its centre is used with Sour's own typical height instead (`dy`).
+        let h = if scoreboard { 0.0 } else { badlion_size(b, "height", "screenHeight") };
+        let quadrant = badlion_quadrant(b.get("quadrant").and_then(J::str));
+        let (hx, hy) = quadrant.unwrap_or((if x > 0.5 { 1.0 } else { 0.0 }, if y > 0.5 { 1.0 } else { 0.0 }));
+        let (left, topy) = (x - w * hx, y - h * hy);
+        let (right, bottom) = (left + w / 2.0 > 0.5, topy + h / 2.0 > 0.5);
         let anchor = format!("{}{}", if bottom { "BOTTOM_" } else { "TOP_" }, if right { "RIGHT" } else { "LEFT" });
-        let fx = clamp_fraction(if right { 1.0 - x } else { x });
-        let fy = clamp_fraction(if bottom { 1.0 - y } else { y });
-        out.put(Elem { id: sour.into(), enabled: None, anchor: Some(anchor), fx: Some(fx), fy: Some(fy), px: None, py: None });
+        let fx = clamp_fraction(if right { 1.0 - (left + w) } else { left });
+        let fy = clamp_fraction(if bottom { 1.0 - (topy + h) } else { topy });
+        let dy = (scoreboard && hy == 0.5).then_some(-SCOREBOARD_TYPICAL_HEIGHT / 2);
+        out.put(Elem { id: sour.into(), enabled: None, anchor: Some(anchor), fx: Some(fx), fy: Some(fy), dy, ..Default::default() });
     }
     out
 }
@@ -1050,6 +1206,10 @@ fn read_badlion(root: &Path, result: &mut Layout, wanted: Option<&str>) -> Resul
             }
             Some(sour) => by.fold(Elem::state(sour, Some(enabled))),
         }
+    }
+    // A profile that never recorded a scoreboard box still shows it in Badlion's default spot (vanilla's).
+    if let Some(sb) = by.0.iter_mut().find(|e| e.id == "scoreboard" && !e.has_placement()) {
+        place_vanilla_scoreboard(sb);
     }
     result.elements.extend(by.0);
     read_badlion_settings(&parsed, &mut result.settings);
@@ -1282,5 +1442,85 @@ mod tests {
         assert_eq!(lunar_crosshair_pixels(&code).as_deref(), Some("16|7:6,6:7,7:7,8:7,7:8"));
         assert_eq!(hud_scale(Some(1.25)).as_deref(), Some("1.2"));
         assert_eq!(hud_scale(Some(f64::NAN)).as_deref(), Some("NaN"));
+    }
+
+    fn near(a: Option<f64>, b: f64) -> bool {
+        a.is_some_and(|a| (a - b).abs() < 1e-6)
+    }
+
+    fn badlion_box(id: &str) -> Elem {
+        // Real boxes, copied out of real Badlion profiles: a fresh 1.21 PVP profile and Bedwars.
+        let data = r#"{"boxes":[
+          {"identifier":"scoreboard","quadrant":"MIDDLE_RIGHT","xPosition":1.0,"yPosition":0.5,"width":200.0,"height":200.0,"screenWidth":1920,"screenHeight":1080,"type":"box"},
+          {"identifier":"armor status","quadrant":"BOTTOM_RIGHT","xPosition":0.9875,"yPosition":0.98333335,"width":59.0,"height":172.0,"screenWidth":1920,"screenHeight":1080,"type":"grouped"},
+          {"identifier":"direction","quadrant":"TOP_CENTER","xPosition":0.5,"yPosition":0.0,"width":415.0,"height":56.0,"screenWidth":1920,"screenHeight":1080,"type":"box"},
+          {"identifier":"cps","quadrant":"TOP_RIGHT","xPosition":0.9875,"yPosition":0.016666668,"width":130.0,"height":30.0,"screenWidth":1920,"screenHeight":1080,"type":"box"},
+          {"identifier":"potion status","quadrant":"MIDDLE_LEFT","xPosition":0.0,"yPosition":0.36944443,"width":184.0,"height":256.0,"screenWidth":1920,"screenHeight":1080,"type":"box"},
+          {"identifier":"fps","xPosition":0.009375,"yPosition":0.016666668}
+        ]}"#;
+        let top = jjson::parse(data).unwrap();
+        read_badlion_boxes(&top).0.into_iter().find(|e| e.id == id).unwrap_or_else(|| panic!("no {id}"))
+    }
+
+    #[test]
+    fn badlion_middle_and_centre_quadrants_are_centres() {
+        // Badlion's default scoreboard: flush right, CENTRED on the height. It used to come across as a top edge
+        // at half height. Now: top-right corner, top edge at the middle less half a typical board.
+        let sb = badlion_box("scoreboard");
+        assert_eq!(sb.anchor.as_deref(), Some("TOP_RIGHT"));
+        assert!(near(sb.fx, 0.0) && near(sb.fy, 0.5), "{sb:?}");
+        assert_eq!(sb.dy, Some(-SCOREBOARD_TYPICAL_HEIGHT / 2));
+        // armour status: bottom-right, measured from its bottom-right corner (unchanged reading, now checked)
+        let ar = badlion_box("armor_status");
+        assert_eq!(ar.anchor.as_deref(), Some("BOTTOM_RIGHT"));
+        assert!(near(ar.fx, 1.0 - 0.9875) && near(ar.fy, 1.0 - 0.98333335), "{ar:?}");
+        assert_eq!(ar.dy, None);
+        // a centred box: its LEFT edge is half its width left of the point
+        let d = badlion_box("direction");
+        assert_eq!(d.anchor.as_deref(), Some("TOP_LEFT"));
+        assert!(near(d.fx, 0.5 - 415.0 / 1920.0 / 2.0) && near(d.fy, 0.0), "{d:?}");
+        // MIDDLE_LEFT: the point is the box's vertical centre
+        let p = badlion_box("potion_status");
+        assert_eq!(p.anchor.as_deref(), Some("TOP_LEFT"));
+        assert!(near(p.fy, 0.36944443 - 256.0 / 1080.0 / 2.0), "{p:?}");
+        let c = badlion_box("cps");
+        assert_eq!(c.anchor.as_deref(), Some("TOP_RIGHT"));
+        assert!(near(c.fx, 1.0 - 0.9875) && near(c.fy, 0.016666668));
+        // no quadrant: the old reading
+        let f = badlion_box("fps");
+        assert_eq!(f.anchor.as_deref(), Some("TOP_LEFT"));
+        assert!(near(f.fx, 0.009375));
+    }
+
+    #[test]
+    fn lunar_split_armour_and_unmoved_scoreboard() {
+        let dir = std::env::temp_dir().join(format!("sour-layout-test-{}", std::process::id()));
+        let game = dir.join("settings").join("game").join("Default");
+        std::fs::create_dir_all(&game).unwrap();
+        // Lunar's split armour status, as in a real profile; an untouched scoreboard.
+        std::fs::write(game.join("mods.json"), r#"{
+          "ARMORSTATUS": {"enabled": true, "panelIndex": 9,
+            "ARMORSTATUS_PROTECTION_CHILD": {"y": -90.0, "position": "bottomRight"},
+            "ARMORSTATUS_HELD_ITEM_CHILD": {"options": {"durabilityPosition": "left"}},
+            "ARMORSTATUS_HELMET_CHILD": {"y": -60.0, "position": "bottomRight"},
+            "ARMORSTATUS_CHESTPLATE_CHILD": {"y": -45.0, "position": "bottomRight"},
+            "ARMORSTATUS_LEGGINGS_CHILD": {"x": -3.0, "y": -30.0, "position": "bottomRight"},
+            "ARMORSTATUS_BOOTS_CHILD": {"x": -2.0, "y": -15.0, "position": "bottomRight"}},
+          "SCOREBOARD": {"enabled": true, "panelIndex": 19},
+          "FPS": {"enabled": true, "x": 7.0, "y": 7.0, "position": "topLeft"}
+        }"#).unwrap();
+        let layout = read_layout("Lunar", &dir, "Default", &dir);
+        let get = |id: &str| layout.elements.iter().find(|e| e.id == id).cloned().unwrap();
+        let ar = get("armor_status");
+        // the pieces' corner, and the piece nearest it on each axis (boots at 15 up; x 0 from the pieces with none)
+        assert_eq!(ar.anchor.as_deref(), Some("BOTTOM_RIGHT"));
+        assert_eq!((ar.px, ar.py), (Some(0), Some(15)));
+        let sb = get("scoreboard");
+        assert_eq!(sb.anchor.as_deref(), Some("TOP_RIGHT"));
+        assert!(near(sb.fx, 0.0) && near(sb.fy, 0.5));
+        assert_eq!(sb.dy, Some(-SCOREBOARD_TYPICAL_HEIGHT / 2));
+        let fps = get("fps");
+        assert_eq!((fps.anchor.as_deref(), fps.px, fps.py), (Some("TOP_LEFT"), Some(7), Some(7)));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

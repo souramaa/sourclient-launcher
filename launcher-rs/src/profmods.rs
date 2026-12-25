@@ -171,10 +171,14 @@ pub fn rows(state: &Value, profile: &Value, replay: bool) -> std::io::Result<Vec
             })
         })
         .collect();
+    let left_out = crate::coremods::left_out_for_metal(state, &crate::profiles::profile_version(profile), &loader);
     for d in included(state, profile, replay) {
         let id = text(&d["id"]);
+        if left_out.contains(&id) {
+            continue; // Ciderlight keeps it out of the game, so it is not listed as installed
+        }
         let (name, version) = (text(&d["displayName"]), text(&d["resolvedVersion"]));
-        let perf = id.starts_with("perf12111-");
+        let perf = crate::registry::is_perf_id(&id);
         let shown = if !perf || version.chars().next().is_some_and(|c| c.is_ascii_digit()) { format!("v{version}") } else { version.clone() };
         out.push(json!({
             "path": format!("{}{id}", if perf { PERF } else { EXTRA }),
@@ -198,6 +202,7 @@ fn included<'a>(state: &'a Value, profile: &Value, replay: bool) -> Vec<&'a Valu
     let game = crate::profiles::profile_version(profile);
     let loader = crate::profiles::normalize_loader(&crate::profiles::profile_loader(profile));
     let (perf, extra) = (game == "1.21.11" && loader == "fabric", game == "1.8.9" && loader == "forge" && replay);
+    let perf_263 = game == "26.3" && loader == "fabric";
     state["coreMods"]
         .as_array()
         .into_iter()
@@ -205,7 +210,7 @@ fn included<'a>(state: &'a Value, profile: &Value, replay: bool) -> Vec<&'a Valu
         .filter(|d| {
             let id = d["id"].as_str().unwrap_or("");
             let library = d["priority"].as_i64() == Some(60) || d["displayName"].as_str().unwrap_or("").ends_with("(library)");
-            (perf && id.starts_with("perf12111-") && !library) || (extra && id.starts_with("extra189-"))
+            (perf && id.starts_with("perf12111-") && !library) || (perf_263 && id.starts_with("perf263-") && !library) || (extra && id.starts_with("extra189-"))
         })
         .collect()
 }
@@ -678,10 +683,10 @@ pub fn mutate(state: &Value, r: &Value, toggle: bool) -> (Value, Option<Value>) 
     for prefix in [PERF, EXTRA] {
         let Some(id) = path.strip_prefix(prefix) else { continue };
         // The row is looked up among every player row, whatever the profile.
-        let any = json!({ "gameVersion": if prefix == PERF { "1.21.11" } else { "1.8.9" }, "modLoader": if prefix == PERF { "Fabric" } else { "Forge" } });
+        let any = json!({ "gameVersion": if prefix != PERF { "1.8.9" } else if id.starts_with("perf263-") { "26.3" } else { "1.21.11" }, "modLoader": if prefix == PERF { "Fabric" } else { "Forge" } });
         let offered = included(state, &any, replay_offered()).iter().any(|d| d["id"].as_str() == Some(id));
         if !toggle || !offered {
-            let error = if toggle { "That included mod is no longer offered" } else { "Included mods can be switched off, not removed" };
+            let error = if toggle { "That included mod is no longer offered" } else { "Included mods can only be turned off" };
             return (json!({ "error": error }), None);
         }
         let mut core = state["coreMods"].clone();
@@ -885,10 +890,33 @@ mod tests {
         let (reply, core) = mutate(&state, &json!({ "path": "perf:perf12111-lithium" }), true);
         assert_eq!(reply, json!({ "ok": true }));
         assert_eq!(core.unwrap()[3]["enabled"], true);
-        assert_eq!(mutate(&state, &json!({ "path": "perf:perf12111-sodium" }), false).0, json!({ "error": "Included mods can be switched off, not removed" }));
+        assert_eq!(mutate(&state, &json!({ "path": "perf:perf12111-sodium" }), false).0, json!({ "error": "Included mods can only be turned off" }));
         assert_eq!(mutate(&state, &json!({ "path": "perf:perf12111-fabric-api" }), true).0, json!({ "error": "That included mod is no longer offered" }));
         assert_eq!(mutate(&state, &json!({ "path": "" }), true).0, json!({ "error": "No mod selected" }));
         assert_eq!(mutate(&state, &json!({ "path": "x.jar", "profileId": "nope" }), true).0, json!({ "error": "No mod selected" }));
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn a_26_3_profile_lists_what_goes_in_and_can_switch_it() {
+        let data = temp("perf263");
+        let mut state = state_for(&data, "Fabric", "26.3");
+        std::fs::create_dir_all(data.join("instances").join("Main")).unwrap();
+        let row = |id: &str, name: &str, deps: &[&str]| {
+            json!({ "id": id, "displayName": name, "enabled": true, "priority": 50, "supportedMcVersions": ["26.3"], "loaderType": "fabric",
+                "dependencies": deps, "resolvedVersion": "1.0", "notes": "Third-party, MIT, downloaded" })
+        };
+        state["coreMods"] = json!([row("perf263-sodium", "Sodium", &[]), row("perf263-iris", "Iris", &["perf263-sodium"]), row("perf263-lithium", "Lithium", &[])]);
+        let paths = |state: &Value| -> Vec<String> {
+            rows(state, &state["profiles"][0], true).unwrap().iter().map(|r| r["path"].as_str().unwrap().to_string()).collect()
+        };
+        assert_eq!(paths(&state), ["perf:perf263-sodium", "perf:perf263-iris", "perf:perf263-lithium"]);
+        let (reply, core) = mutate(&state, &json!({ "path": "perf:perf263-lithium" }), true);
+        assert_eq!(reply, json!({ "ok": true }));
+        assert_eq!(core.unwrap()[2]["enabled"], false);
+        // An Apple-chip Mac: Ciderlight goes in, Sodium and its family do not, so they are not listed.
+        state["coreMods"].as_array_mut().unwrap().push(row("mac263-ciderlight", "Ciderlight", &[]));
+        assert_eq!(paths(&state), ["perf:perf263-lithium"]);
         let _ = std::fs::remove_dir_all(&data);
     }
 

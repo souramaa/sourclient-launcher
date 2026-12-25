@@ -1,0 +1,50 @@
+{
+  "date": "2026-10",
+  "summary": "Wear and fit your accessories from inside the game, every item keeps its own fit, flag hats, bandannas and masks for every country, the Sour items wear the real SourClient logo, the Skin Changer keeps the skin you had, and games with resource packs start a lot faster.",
+  "items": [
+    {
+      "type": "feat",
+      "text": "New Accessories tab in the in-game Cosmetics page: put on what you own and set its size and position (and which wrist a watch or chain goes on) without leaving the game. The preview wears your whole outfit."
+    },
+    {
+      "type": "feat",
+      "text": "Every accessory keeps its own fit. Tune a beanie, try a cap, put the beanie back on - it is exactly where you left it."
+    },
+    {
+      "type": "feat",
+      "text": "Store: a cap, a bandanna and a face mask for every country we have a flag cloak for - 48 new items."
+    },
+    {
+      "type": "feat",
+      "text": "The Sour items (snapback, beanie, headphones, bandanna, head wrap, mask, necklace, watch) now carry the real SourClient logo."
+    },
+    {
+      "type": "fix",
+      "text": "The Dollar Chain's $ reads the right way round on your player, and it has been redrawn so it is actually symmetrical."
+    },
+    {
+      "type": "feat",
+      "text": "Skin Changer: the skin you are wearing is saved to your skins list before every change, so you can always swap back. The page is split into a Find a skin section and a bigger Your skins list."
+    },
+    {
+      "type": "fix",
+      "text": "Skin Changer: the underside of the head is no longer back to front in the 3D preview (in game, in the launcher and on the website)."
+    },
+    {
+      "type": "perf",
+      "text": "Resource packs: the game no longer loads your packs twice when it starts - with a few packs on, that is often 15 seconds or more saved on every launch."
+    },
+    {
+      "type": "fix",
+      "text": "Launcher: \"Fully close launcher\" now really closes it - no window and no tray icon - and it quits on its own when you close the game."
+    },
+    {
+      "type": "feat",
+      "text": "Urchin: tag announcements say which team the player is on, in team modes (Show Team, on by default)."
+    },
+    {
+      "type": "fix",
+      "text": "Switching to an alt in game no longer makes that account show as last seen weeks ago."
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "date": "2026-10",
+  "summary": "The launcher keeps your Home background loaded when you switch tabs, and the 1.21.11 beta gets a narrower version of the graphics driver option.",
+  "items": [
+    {
+      "type": "fix",
+      "text": "Launcher: the Home background no longer goes black for a moment when you come back from another tab. The launcher now keeps the image loaded instead of reading it from disk again."
+    },
+    {
+      "type": "change",
+      "text": "1.21.11 beta: the graphics driver option from 1.0.58 has a narrower setting, -Dsourclient.gl.freshImmediateBuffer=index, which only changes the one upload that stalls on some older drivers. The full setting (=true) helped the inventory but cost FPS in crowded lobbies in a tester's run, so use =index instead. Off by default."
+    }
+  ]
+}

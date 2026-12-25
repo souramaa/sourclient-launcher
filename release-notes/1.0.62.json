@@ -1,0 +1,66 @@
+{
+  "date": "2026-10",
+  "summary": "1.21.11 beta: a performance update for crowded lobbies. Players, skins and cosmetics cost less to draw, plus new Performance Tweaks rows and a batch of fixes.",
+  "items": [
+    {
+      "type": "perf",
+      "text": "1.21.11 beta: Shared Skin Sheet. Every player's skin is drawn from one shared texture, so a crowd reaches the graphics card in far fewer draw calls. New row under Performance Tweaks, on by default. Turn it off if a skin ever looks wrong."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11 beta: cosmetics (hats, wings, necklaces, glasses) are much cheaper to draw. A lobby of players wearing full sets runs about a third faster in our test."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11 beta: see-through draws (items in your hand and inventory, the enchant glint, players) no longer rewrite a small buffer on every draw. On graphics drivers that paused on that write, the inventory, third person and rain should stop dragging the frame rate down."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11 beta: the sideways cloth of a cloak on a player who is standing still is no longer re-simulated every frame. The cloak looks the same."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11 beta: rain and snow are a little faster, and the waypoint list is no longer rebuilt every frame."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11 beta: Performance Tweaks > Shader Shadow Range. With a shader pack on, players and mobs further than this many blocks cast no shadow (they are still drawn). 0 = no limit, which is the default. A big win in crowded lobbies on older PCs."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11 beta: Performance Tweaks > Skip Empty Glow Pass. Skips the game's full-screen glowing-outline pass while nothing is glowing. Off by default; worth trying on older graphics cards."
+    },
+    {
+      "type": "change",
+      "text": "1.21.11 beta: Foliage Smoothing now uses Anisotropic filtering on the Extreme FPS tier (faster) and RGSS on the other tiers (smoother). A filtering you picked yourself in Video Settings is never changed."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11 beta: the pause menu has a Mod List button (bottom left) when Mod Menu is installed, so other mods' settings no longer need a trip to the title screen."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11 beta: Armor Status > Warning Sound picks the low durability sound (Pling, Bell, Chime, Anvil, Item Break, XP Orb)."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11 beta: the Low Durability Warning no longer replays when you swap between worn armor pieces. It sounds once, when a piece you are wearing drops under 30."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11 beta: Auto Tip only sends its command on Hypixel. It was sending /tip all in singleplayer and on every other server."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11 beta: the loading screen now fades into the menu instead of cutting to it."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11 beta: Keystrokes > Press Animation works (Ripple, Bounce, Press In, Pop, 3D Keys, Glow, Fill Up, Flash, Wobble). The setting was in the menu and did nothing."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11 beta: Player Lookup > Skip My Party works, and the Friend Tag chat setting is hidden until friends chat arrives on this version."
+    }
+  ]
+}

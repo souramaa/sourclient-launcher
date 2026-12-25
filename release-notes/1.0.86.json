@@ -1,0 +1,74 @@
+{
+  "date": "2026-10",
+  "summary": "1.21.11: Sour Client friends and chat, every accessory wearable in game with a skin changer, a new welcome tour, menus that match 1.8.9, and faster resource pack reloads.",
+  "items": [
+    {
+      "type": "feat",
+      "text": "1.21.11: Sour Client friends and chat - a Chat page (Chats, Friends, Settings) from the Chat button on the main menu and Esc menu: message friends and groups, see which server they are on and join them, add friends and answer requests, and /sf commands in game."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11: Cosmetics - every accessory you own (hats, bandannas, glasses, necklaces, watches, wrist chains, wings) is listed by kind and can be worn or taken off in game, with size and position sliders, and a new Skin Changer tab (upload, copy a player's skin, classic or slim arms, revert)."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11: a redone welcome tour with setup cards for performance mode, menu size and font, and a walk through Cosmetics and Chat."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11: the main menu uses the classic Sour Client panorama again (Settings > Appearance > Classic Panorama to switch back to this version's)."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11: Esc menu Servers button (browse servers while you stay connected) and Resource Packs in place of Open to LAN on servers."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11: menus match 1.8.9 - page transitions on the mods page, the page dims while you drag a slider, drag the mod page's column edges to resize them, HUD editor open and close transitions with still preview values, and popups that blur and fade."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: smoother rounded corners everywhere, rounded scroll fades, a rounded colour picker with filled swatches, thinner scrollbars, and accent-coloured Selected ticks."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: main menu buttons no longer grow on hover and scale properly at Auto GUI size; the sign-in popup has a browser option and no cut-off text; other accounts in the account list are no longer greyed out."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: Minecraft's tutorial pop-ups no longer cover Sour menus; the server list says Pinging when you refresh; new worlds show Minecraft's world icon; account switcher and centred search on Singleplayer."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11: Anti Darkness (Visuals, off by default) removes the Warden's darkness fog and dimming pulse."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11: party and guild lists in chat show player heads."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: more FPS from Extra Optimisations (on by default): render thread priority and shared part rotation on, name tags, scores and teams kept between frames, cheaper mob layers, capes and world text, and no small hitch every 10 seconds."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: Crash Recovery resets more cleanly, an offline server no longer shows its old player count, and holograms and hidden-mob lists clear when you change worlds."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: no more 10-30 ms stutters from chunk saving in singleplayer on Java 21 (chunks are compressed without holding up the garbage collector)."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: Performance Tweaks > Own HUD Cache (off by default) - Sour's own HUD cache in place of Gnetum: the HUD is drawn 60 times a second and pasted only where it is. Try it on graphics cards that are limited by resolution."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: resource pack reloads (F3+T, switching packs, starting the game) are about twice as fast when your resourcepacks folder has folders that are not packs - Minecraft used to read every file inside them on every reload before checking."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11: Model Gap Fix (Visuals, on by default) closes the tiny see-through cracks along the edges of held items like swords. No fps cost."
+    }
+  ]
+}

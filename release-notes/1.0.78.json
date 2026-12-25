@@ -1,0 +1,42 @@
+{
+  "date": "2026-10",
+  "summary": "1.21.11: busy lobbies run faster - name tags on the graphics card, lighter holograms and capes - plus switches to compare them.",
+  "items": [
+    {
+      "type": "perf",
+      "text": "1.21.11: name tags and hologram text are placed by the graphics card instead of the processor. Busy lobbies cost the processor much less. Turn it off with Performance Tweaks > Name Tags on GPU."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: hologram lines in lobbies (the invisible armor stands behind leaderboards and NPC names) cost far less: their look, light and sorting are kept between frames instead of worked out again every frame."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: other players' capes near you update their cloth up to 125 times a second instead of every frame. In a busy lobby capes cost about a third less, and you will not see the difference."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11: Lighter Nearby Capes (Performance Tweaks, off by default) builds other players' nearby capes from half as many points. Your own cape is never changed."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: glowing outlines are only processed around the glowing mobs, not across the whole screen. Helps most on older graphics cards."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: RenderScale at 100% no longer copies the whole screen every frame, and rain or snow that your resource pack makes invisible is no longer drawn."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11: Small Mobs Draw Further (Entity Render, off by default). Babies, chickens and bats vanish at about half the distance of a cow in vanilla; with this on they draw as far as a one-block mob."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11: Spotify shows a volume percent."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: Hitboxes with only players switched on no longer check every hologram in a lobby. Long mod names next to a NEW tag end in '...' instead of being cut mid-letter."
+    }
+  ]
+}

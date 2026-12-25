@@ -34,11 +34,13 @@ mod exports;
 mod friends;
 mod gamefiles;
 mod gamelog;
+mod serverping;
 mod glfallback;
 mod profcopy;
 mod gif;
 mod http;
 mod imports;
+mod importconv;
 mod jjson;
 mod modlocal;
 mod modpack;
@@ -54,6 +56,7 @@ mod natives;
 mod play;
 mod run;
 mod ingame;
+mod perfshare;
 mod playtime;
 mod prepare;
 mod profiles;
@@ -77,6 +80,7 @@ mod shell;
 mod shot;
 mod shots;
 mod creators;
+mod discordlink;
 mod notifs;
 mod privacy;
 mod meinfo;
@@ -90,6 +94,7 @@ mod registry;
 mod report;
 mod standing;
 mod temurin;
+mod timing;
 mod update;
 mod version;
 mod watch;
@@ -204,10 +209,14 @@ async fn window_action(window: &WebviewWindow, action: &str, request: &Value) ->
 async fn bridge_call(window: WebviewWindow, request: String) -> Result<String, String> {
     let parsed: Value = serde_json::from_str(&request).map_err(|e| format!("400: {e}"))?;
     let action = parsed.get("action").and_then(Value::as_str).unwrap_or("").to_string();
+    let t0 = std::time::Instant::now();
     if action.starts_with("window.") {
-        return window_action(&window, &action, &parsed).await;
+        let answer = window_action(&window, &action, &parsed).await;
+        timing::took(&action, t0);
+        return answer;
     }
     if let Some(answer) = actions::handle(window.app_handle(), &action, &parsed).await {
+        timing::took(&action, t0);
         // Before the page can see it: any picture this answer points at must be loadable (assetscope.rs).
         if let Ok(text) = &answer {
             assetscope::grant_from(window.app_handle(), text);
@@ -227,6 +236,7 @@ fn page_ready(app: tauri::AppHandle, queue: tauri::State<'_, PushQueue>) {
         std::mem::take(&mut *held)
     };
     slog!("[shell] page ready - replaying {} held push(es)", held.len());
+    timing::line("page subscribed (page_ready)");
     for payload in held {
         let _ = app.emit("sour-push", payload);
     }
@@ -254,6 +264,7 @@ fn default_rust_paths() {
 }
 
 fn main() {
+    timing::start();
     default_rust_paths();
     let mut builder = tauri::Builder::default();
     // FIRST, so a second launch never gets as far as opening a second state hub. A test run on its own
@@ -283,10 +294,21 @@ fn main() {
         .manage(signflow::Flow::default())
         .invoke_handler(tauri::generate_handler![bridge_call, page_ready])
         .setup(|app| {
+            // A Mac brings every new app to the front by itself; a test run (SOUR_NO_FOCUS=1) stays behind instead.
+            #[cfg(target_os = "macos")]
+            if shell::no_focus() {
+                app.set_activation_policy(tauri::ActivationPolicy::Prohibited);
+            }
             log::open(&install::home());
+            timing::line("setup: log open");
             app.manage(state::StateHub::open(&install::home()));
+            timing::line("setup: state hub open");
+            // Home's screenshots and Quick join's server pings start now, not when the page first asks (timing.rs).
+            shots::prefetch(app.handle());
+            serverping::prefetch(app.handle());
             boot(app.handle());
             checkin::start(app.handle());
+            perfshare::start(app.handle());
             standing::start_poller(app.handle());
             friends::start(app.handle());
             discord::start(app.handle());
@@ -334,6 +356,7 @@ fn main() {
             install_window_events(&window);
             shell::install_tray(app.handle())?;
             window.show()?;
+            timing::line("window shown");
             shot::start_if_requested(&window);
             Ok(())
         })
@@ -356,11 +379,17 @@ fn boot(app: &tauri::AppHandle) {
     let handle = app.clone();
     std::thread::spawn(move || {
         if !data.is_empty() {
+            let t0 = std::time::Instant::now();
             statestore::scrub_historic_tokens(std::path::Path::new(&data));
+            timing::took("boot: old-log token scrub", t0);
+            let t0 = std::time::Instant::now();
             watch::reconcile_pending(&data);
+            timing::took("boot: unfinished game sessions folded in", t0);
         }
         if let Some(account) = active {
+            let t0 = std::time::Instant::now();
             launchsession::refresh_in_background(&handle, &account);
+            timing::took("boot: Microsoft session check started", t0);
         }
     });
 }

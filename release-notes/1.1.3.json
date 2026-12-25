@@ -1,0 +1,46 @@
+{
+  "date": "2026-10",
+  "summary": "1.8.9: Hypixel Utils, one Item Resize for everything, Clips that record light and save sharp, colour codes in chat, a calmer menu look, and a pile of fixes.",
+  "items": [
+    {
+      "type": "feature",
+      "text": "1.8.9: Hypixel Utils - one mod for Short Ranks, 20 sounds you can mute (Silent Lobby, slimes, withers, bats, endermen, footsteps, item pickups, doors and more) and 30 kinds of Hypixel spam you can remove from chat (karma, lobby join messages, soul well, game announcements, coin and XP lines, tips, gift messages, player ads...). Your old Short Ranks and Silencer settings carry over."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: Item Resize is one mod again, with a row for each thing: your empty hand, held items, the whole hotbar and its items, your hearts and hunger, and every container - one size for all containers plus a size per container (chests, furnaces, your inventory...)."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: Clips - separate Recording and Export settings, so you can record at a low resolution (cheap) and save at 1080p or 4K. The save popup now says how long the clip is, its file name and size, and it is see-through instead of solid black. The 'Clipping active' popup at start can be turned off."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: colour codes in chat - send \"&5&lhello\" and other Sour players see it in colour and bold (Chat > Colour Codes)."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: Hotbar & Health Skins - Bar and Selection colours now work on the Vanilla hotbar too, and health has an outline colour, a text colour, and can count in HP (20) or hearts (10)."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: main and Esc menus restyled to match 1.21.11, Bed Wars prestiges up to 10000 stars, and Hit Colour now tints armour too."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: on the mods page, Favourite and Reset sit beside the mod's switch, picking another mod fades in smoothly, and sliders follow your mouse without stuttering."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: fixed a rare crash in particles and the hotbar (\"Cannot use Buffers when Array Buffer Object is enabled\"), and dragging GUI Blur strength no longer flickers or crashes, or darkens the mods page."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: the scoreboard and tab backgrounds no longer vanish until you open chat when another mod is installed."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: Urchin's Skip My Party also skips you, the party list follows Hypixel's new 'Party »' messages (kicks and disbands included), and the sidebar is no longer cut to 10 lines on Competitive."
+    }
+  ]
+}

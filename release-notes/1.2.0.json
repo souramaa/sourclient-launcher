@@ -1,0 +1,70 @@
+{
+  "date": "2026-11",
+  "summary": "The biggest Sour Client update yet: a brand new launcher, a fresh launcher look, and a whole new in-game menu for 1.8.9, plus new 1.8.9 features and a long list of fixes.",
+  "items": [
+    {
+      "type": "feat",
+      "text": "A brand new launcher, rebuilt from the ground up. It is lighter and quicker to open, and your profiles, accounts, mods and settings come across on their own."
+    },
+    {
+      "type": "feat",
+      "text": "Launcher: a new look on every page, with smoother animations and dialogs that grow from where you clicked."
+    },
+    {
+      "type": "feat",
+      "text": "Launcher: Quick Join shows each server with its own icon, and profiles get new pictures that match their version."
+    },
+    {
+      "type": "feat",
+      "text": "Launcher: Get Mods shows the real number of mods on Modrinth and CurseForge, and Join on a friend picks a profile on their version and takes you to their server."
+    },
+    {
+      "type": "feat",
+      "text": "Launcher: friends chat lets you reply to a message, and game downloads retry on their own and name the host when something goes wrong."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: a whole new in-game menu. Mods, Cosmetics, Friends, Profiles and Settings live in one window over a blurred view of your world, with a sidebar, smooth page slides and a size you can change."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: pick your own Accent Colour (Sour Gold) and the whole menu follows it, logo included. Search inside Settings and inside any mod with plenty of options."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: new title screen, Esc menu, Multiplayer, Singleplayer, Resource Packs and Disconnected screens to match, and an Esc Menu Editor."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9 HUD editor: select several widgets at once, drag them as a group, join them under one background, lock them and name groups. Each widget's settings open right beside it."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: a new crosshair editor with crisp centred pixels and a bigger canvas, favourite stars on mods, and pop-up switches for each kind of notification."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9 Hypixel: Dreamfeast Tracker (Slumber tickets, items gained, dishes cooked) and Bed Wars Challenge Helper (the challenge and its rules, wool collected, bed timer and challenge wins)."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: XP Tracker widget, and Bed Wars level rows on the Session Tracker."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9 Clips: type your own clip length, and choose your own record and export sizes."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: blur behind pop-ups and toasts, a custom crosshair that always shows, New profile starts fresh, and the GUI blur slider no longer stutters while you drag it."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: nametag and FPS/Clock text keep their shadow, and leaving singleplayer only asks to confirm when Confirm Disconnect is on."
+    },
+    {
+      "type": "change",
+      "text": "1.21.11 changes come in their own update soon."
+    }
+  ]
+}

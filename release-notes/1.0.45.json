@@ -1,0 +1,54 @@
+{
+  "date": "2026-10",
+  "summary": "New in the store: hats, glasses, bandannas, face masks, necklaces, watches and wrist chains, plus new cloaks. Urchin users can tag players from in game, you can use your own Hypixel API key again, and the party nick detector no longer mistakes strangers for your nicked friends.",
+  "items": [
+    {
+      "type": "feat",
+      "text": "Store: hats, glasses, bandannas, face masks, necklaces, watches and wrist chains - painted, shaded and fitted to your skin, including its second layer. Wear a hat and glasses together, a watch on one wrist and a chain on the other, and set each one's size and height in Cosmetics."
+    },
+    {
+      "type": "feat",
+      "text": "Store: new cloaks, and animated sets that pair with them - The Great Wave, Seigaiha and Horizon bandannas and masks move with their cloaks."
+    },
+    {
+      "type": "feat",
+      "text": "Watches and wrist chains show on your own arm in first person, and you can wear either one on the other wrist."
+    },
+    {
+      "type": "fix",
+      "text": "Wrist chains and watches sit on your wrist when you wear a chestplate, instead of floating off it."
+    },
+    {
+      "type": "fix",
+      "text": "Logo Mark: a colour picked on an alt account now applies, even when your other account already wears that colour."
+    },
+    {
+      "type": "perf",
+      "text": "Cosmetics draw without the brief stutters some outfits caused."
+    },
+    {
+      "type": "feat",
+      "text": "Urchin: /tag add, /tag edit and /tag remove let you tag players without leaving the game. What you can tag is decided by Urchin from your own API key, and if your rank can't do something you'll be told so in one line."
+    },
+    {
+      "type": "feat",
+      "text": "Tab: new Use Your Own API Key option (off by default). Turn it on to use your own Hypixel key; if it expires, SourClient's own stats take over automatically."
+    },
+    {
+      "type": "fix",
+      "text": "Nick Detector: Nicked in your party no longer names strangers who joined the lobby at the same moment as you."
+    },
+    {
+      "type": "fix",
+      "text": "Stats Lookup: /stats answers straight away in a busy lobby instead of saying Hypixel did not answer in time."
+    },
+    {
+      "type": "perf",
+      "text": "Hypixel stats are cached for longer when the stats service is busy, so busy evenings stay smooth for everyone."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11 (early access): chat heads in Hypixel's party and guild lists, dropdowns roll back up when they close, and changing a setting of a mod that is off switches it on."
+    }
+  ]
+}

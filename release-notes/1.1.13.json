@@ -1,0 +1,62 @@
+{
+  "date": "2026-11",
+  "summary": "New fonts in the launcher and in game, Hide Sponge Particles, a Gen Split Warning for Bed Wars, an Open in browser button, and a fix for players' models vanishing (1.8.9). The launcher now checks for updates while it is open.",
+  "items": [
+    {
+      "type": "feat",
+      "text": "New fonts: Montserrat for the logo and headings and Figtree for text, in the launcher and in game on 1.8.9. They match the website."
+    },
+    {
+      "type": "feat",
+      "text": "Launcher: checks for an update every 5 minutes while it is open. With Auto-update on, it installs it after a 10 second notice; Not now leaves it until the next start, and an open game holds it until you close the game."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9 Particles: Hide Sponge Particles hides the particle burst around a sponge the server has just placed."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9 Hypixel Utils: Gen Split Warning. In Bed Wars, when you and a teammate die within a few seconds of each other, chat says who respawns first and by how much, so you can meet at the generator."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9 Build Limits: Change Style By Game (off by default) gives Bed Wars, Bridge and SkyWars their own style, such as a flat plane in Bed Wars and a block tint in Bridge."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9 Browser: an Open in browser button sends the page to your normal browser. It stands out when a video on the page cannot play in game."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: a Unique category in the mods list, with the 32 mods only Sour Client has."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: other players' models no longer vanish when the game wrongly thought a block was hiding them."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9 AutoGG: what other players type in chat no longer sets it off."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9 Clips: saving a clip no longer stalls the game when your frame rate is close to the clip's."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: a title such as \"You are AFK\" is cleared when you change world, HUD widgets resized from the corner use the same size range as their Scale slider, and a widget placed with Shift stays where you put it."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: Weather Changer works on Tournament servers."
+    },
+    {
+      "type": "change",
+      "text": "1.8.9: Crosshair In F5 is on the Crosshair page. Your setting carries over."
+    },
+    {
+      "type": "change",
+      "text": "1.8.9: Hit Registration is now a section of Settings > Input. Mouse Delay Fix stays on by default, and Miss Penalty Fix is removed."
+    }
+  ]
+}

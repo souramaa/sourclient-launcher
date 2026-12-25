@@ -1,0 +1,26 @@
+{
+  "date": "2026-10",
+  "summary": "More FPS in the 1.21.11 beta with enchanted gear and in busy lobbies, and your custom launcher background now shows as soon as the launcher opens.",
+  "items": [
+    {
+      "type": "perf",
+      "text": "1.21.11 beta: enchanted items in your hotbar and inventory, and the player picture in the inventory, are no longer redrawn on every single frame. With enchanted armor and items the inventory ran about 75% faster in our test."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11 beta: cloaks on players more than 10 blocks away use a lighter mesh and update less often, which helps in crowded lobbies. Your own cloak and cloaks close to you are unchanged."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11 beta: for older graphics drivers that stall while drawing items, add -Dsourclient.gl.freshImmediateBuffer=true to a profile's JVM arguments to try the game's own workaround. Off by default."
+    },
+    {
+      "type": "fix",
+      "text": "Launcher: with Sour Gold, your custom background now shows on Home as soon as the launcher opens. It used to show the default one until you opened Settings > Appearance."
+    },
+    {
+      "type": "fix",
+      "text": "Launcher: a long server name on the Home playtime card no longer runs into the sessions count."
+    }
+  ]
+}

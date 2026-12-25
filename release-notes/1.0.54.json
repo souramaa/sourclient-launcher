@@ -1,0 +1,46 @@
+{
+  "date": "2026-10",
+  "summary": "Friends and chat are here - add friends, message them and make group chats from the launcher or in game (1.8.9) - and cosmetics cost far less FPS: a full outfit with wings went from about 340 to 1,300 FPS in our test.",
+  "items": [
+    {
+      "type": "feat",
+      "text": "Friends: add friends who use Sour Client, accept or decline requests, and see who's online, which version they're playing and - unless they turn it off - which server they're on, with a Join button."
+    },
+    {
+      "type": "feat",
+      "text": "Chat: message your friends from the launcher or in game. Messages reach friends who were offline when you sent them and are kept for 30 days. Seen receipts, day breaks and emoji (the full set, with a searchable picker)."
+    },
+    {
+      "type": "feat",
+      "text": "Group chats: up to 10 people. Anyone in a group can add their own friends."
+    },
+    {
+      "type": "feat",
+      "text": "In game (1.8.9): a Chat button at the top left of the Esc menu and the title screen opens a full chat page with Chats, Friends and Settings. Friend messages also show in a Friends tab in normal chat, and /sf chat <name> sends everything you type there until /sf chat off."
+    },
+    {
+      "type": "feat",
+      "text": "Friends settings: turn off friend requests, hide your server, or appear offline. Pop-ups for messages and for friends coming online can be switched off per game."
+    },
+    {
+      "type": "feat",
+      "text": "Report a chat or block someone from the chat itself. Staff only read a conversation when someone in it reports it."
+    },
+    {
+      "type": "feat",
+      "text": "Launcher Home: a Friends card shows who's online above your playtime."
+    },
+    {
+      "type": "perf",
+      "text": "Cosmetics (1.8.9): wings, hats, necklaces, watches and other accessories are built once and replayed instead of being rebuilt every frame. In our test a full outfit with dragon wings went from about 340 FPS to about 1,300 FPS (the same player with nothing on: about 1,450). They look exactly the same."
+    },
+    {
+      "type": "perf",
+      "text": "1.8.9: textures are no longer re-bound with a direct driver call on every draw - only when a texture is being uploaded, which is all the earlier skin fix needed."
+    },
+    {
+      "type": "change",
+      "text": "Our privacy policy, terms and content policy now cover friends, chat and chat reports."
+    }
+  ]
+}

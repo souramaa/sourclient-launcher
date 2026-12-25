@@ -1,0 +1,182 @@
+{
+  "date": "2026-12",
+  "summary": "Sour Client is now on macOS, in beta. Importing refined and fixed. A new Minecraft Menus option is here. Rescaling fixes, and one look for menus and popups. The launcher starts faster. 1.8.9 Vulkan FPS issues fixed. OptiFine runs faster, sky issues are fixed, and skin changes are fixed.",
+  "items": [
+    {
+      "type": "feature",
+      "text": "**macOS (beta).** Sour Client now runs on Mac. 1.8.9 runs on Vulkan, 1.21.11 and 26.3 are supported, and the launcher updates itself. As it's a beta, macOS will warn you the first time you open it. Tell us what breaks in #support."
+    },
+    {
+      "type": "feature",
+      "text": "**Minecraft Menus (all versions).** A new setting to use Minecraft's default menus, including the Esc menu, Singleplayer and Multiplayer. Useful if you have mods that add buttons to those menus, or prefer the look. Switch between the two looks with the button on the main menu, on the Esc menu, or in the Esc menu editor. Sour Client's own necessary buttons stay."
+    },
+    {
+      "type": "feature",
+      "text": "**Importing from Lunar, Badlion and Dawn Profiles** has been tweaked on all versions for better setting carryover. Fixes include keybinds, resource packs and their order, servers, worlds, video and sound options, and HUD positions."
+    },
+    {
+      "type": "feature",
+      "text": "**Profile version swapping** updated and fixed, allowing for more seamless transition from versions."
+    },
+    {
+      "type": "feature",
+      "text": "**New search highlight,** to help users find what they need, faster. Searching in Mods, a mod's page or Settings outlines the closest result."
+    },
+    {
+      "type": "change",
+      "text": "**Sour Client chat, nametags, scoreboard and tab list** have been made on by default for easier customisation."
+    },
+    {
+      "type": "change",
+      "text": "**The mod categories are reordered** to help users find what they need, easier. Common mods are now closer to the top."
+    },
+    {
+      "type": "change",
+      "text": "**The main menu and Esc menu animations** have been tweaked visually, and made faster."
+    },
+    {
+      "type": "change",
+      "text": "**Servers that show on your Discord status** have new tweaks, allowing you to show or hide certain server types. Change it in Settings, Discord RP, Show Server In Status."
+    },
+    {
+      "type": "change",
+      "text": "**1.8.9: Vulkan is now the default renderer on Windows** if your PC supports it. The game switches to Vulkan on the first launch, and you can revert it at any time. If Vulkan fails to start or crashes, the next start will automatically swap back to OpenGL."
+    },
+    {
+      "type": "change",
+      "text": "**1.8.9: The renderer toggle** for OpenGL or Vulkan has moved to Video Settings, Performance for easier switching."
+    },
+    {
+      "type": "improvement",
+      "text": "**Rescaling has been improved,** with several scales and window sizes fixed so buttons, text and the logo keep their proportions on large monitors, small windows and every GUI scale, with no overlapping buttons or text running out of its box. The menu size setting now makes a clear difference between Small and Fullscreen."
+    },
+    {
+      "type": "improvement",
+      "text": "**The Mods page** now has a proper scroll bar and is draggable."
+    },
+    {
+      "type": "improvement",
+      "text": "**1.21.11 and 26.3 run faster** with lots of particles, players or mobs on screen, glowing entities, and while chunks load. The world loading screen no longer slows down at high render distances."
+    },
+    {
+      "type": "improvement",
+      "text": "**1.21.11 and 26.3:** the loading screen has been tweaked to look like 1.8.9's for better parity."
+    },
+    {
+      "type": "improvement",
+      "text": "**1.21.11 and 26.3:** menu looks tweaked to match 1.8.9. The blur now matches 1.8.9 too."
+    },
+    {
+      "type": "improvement",
+      "text": "**26.3:** the emote wheel now has 1.8.9's look, blur, pages and emote names."
+    },
+    {
+      "type": "improvement",
+      "text": "**1.8.9: OptiFine runs faster.**"
+    },
+    {
+      "type": "improvement",
+      "text": "**1.8.9: Minemen** stats lookups no longer run once a fight has started."
+    },
+    {
+      "type": "improvement",
+      "text": "**1.8.9: Cheat Detector** only offers flags from the game you just played, and no longer copies the Hypixel replay ID to your clipboard. (sorry about that guys...)"
+    },
+    {
+      "type": "improvement",
+      "text": "**1.8.9: Lower-end PCs** (4 threads or fewer, or an AMD APU) get lighter defaults automatically for better performance."
+    },
+    {
+      "type": "improvement",
+      "text": "**The launcher has been sped up,** with Home now loading in about a second. Cosmetics and Discover open faster too, and the cosmetics 3D preview is lighter on your PC."
+    },
+    {
+      "type": "improvement",
+      "text": "**Menus and popups have been tweaked** on all versions to share one look. Tooltips, popups, dropdowns and scroll bars look and feel the same everywhere, tabs swap to icons when names don't fit, and Edit profile fits on larger GUI scales."
+    },
+    {
+      "type": "fix",
+      "text": "**1.8.9: Vulkan FPS** no longer drops the longer you play on some PCs."
+    },
+    {
+      "type": "fix",
+      "text": "**1.8.9: Vulkan** no longer freezes for a moment while new chunks load, and F2 screenshots no longer freeze the game on some PCs."
+    },
+    {
+      "type": "fix",
+      "text": "**1.8.9: Vulkan is more stable** when you resize or maximise the window and then join a server, which affected some NVIDIA cards."
+    },
+    {
+      "type": "fix",
+      "text": "**1.8.9: Maximising while the game loads** no longer leaves Vulkan showing a zoomed-in corner. Start in fullscreen now works properly."
+    },
+    {
+      "type": "fix",
+      "text": "**1.8.9: Vulkan fixes.** Fog stays off, hitbox outline thickness has been fixed, and Hypixel limbo void no longer introduces smearing."
+    },
+    {
+      "type": "fix",
+      "text": "**1.8.9: Resource pack skies** no longer go black or dark blue below sea level, and a Texture Mixer sky shows with OptiFine properly now. With a custom pack sky, OptiFine's Sky setting turns off by itself to show the full sky."
+    },
+    {
+      "type": "fix",
+      "text": "**1.8.9: Armour.** With Vulkan on, chestplate sleeves no longer slide down after someone emotes."
+    },
+    {
+      "type": "fix",
+      "text": "**1.8.9:** The Mods buttons on Minecraft's menus say \"Mods\" instead of `fml.menu.mods`."
+    },
+    {
+      "type": "fix",
+      "text": "**1.8.9:** Pressing Esc in SC Settings takes you back to where you came from instead of the Mods page."
+    },
+    {
+      "type": "fix",
+      "text": "**Skin changer (1.8.9 and 1.21.11)** no longer times out after a long session."
+    },
+    {
+      "type": "fix",
+      "text": "**Wings (1.21.11 and 26.3)** no longer flap fast inside your inventory model."
+    },
+    {
+      "type": "fix",
+      "text": "**1.21.11:** Resource packs with unusual file names now show in the pack list."
+    },
+    {
+      "type": "fix",
+      "text": "**WalksyLib's** annoying update popup no longer appears."
+    },
+    {
+      "type": "fix",
+      "text": "**1.8.9:** The crosshair editor fits at 64x, the F5 crosshair draws cleanly, and combo hotkeys no longer type into chat."
+    },
+    {
+      "type": "fix",
+      "text": "**Imported servers with no name** stay unnamed instead of showing the IP."
+    },
+    {
+      "type": "fix",
+      "text": "**Linux:** file pickers and profile import work from the AppImage."
+    },
+    {
+      "type": "fix",
+      "text": "**World dates** in Singleplayer no longer show odd characters on some PCs."
+    },
+    {
+      "type": "fix",
+      "text": "**Singleplayer and Multiplayer buttons** line up in an even grid when they wrap onto two rows."
+    },
+    {
+      "type": "fix",
+      "text": "**Emotes:** the tabs fit, emote cards show your own skin outside a world, and Emotes Settings scrolls when its rows don't fit instead of drawing over its header."
+    },
+    {
+      "type": "fix",
+      "text": "**1.8.9 Minecraft Menus:** other mods' buttons stay full size where their mod put them, and Replay Mod's Record Server box no longer shows as a dark square."
+    },
+    {
+      "type": "fix",
+      "text": "**Small overlaps fixed:** the Settings title and the search bar, the Sour Gold chip and the cloak switch, and the resource pack header and bar."
+    }
+  ]
+}

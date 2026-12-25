@@ -106,6 +106,12 @@ pub fn publish(app: &AppHandle, base: &str, token: &str, uuid: &str, started: &m
         }
     };
     let c = Ctx { app, base, token, uuid, data_dir, cos, client };
+    // Never one account's cloak under another's name, and never a removal for an account that has picked nothing here.
+    let data = Path::new(&c.data_dir);
+    let owner = crate::cloakfiles::owner(data);
+    if (!owner.is_empty() && owner != uuid) || crate::cloakfiles::unset(data) {
+        return Outcome::Skipped;
+    }
     let stored = text(&c.cos["customCloakStoredPath"]);
     let processed_path = text(&c.cos["customCloakProcessedPath"]);
     let mut cloak_on = c.cos["customCloakEnabled"].as_bool().unwrap_or(false) && !processed_path.trim().is_empty();
@@ -269,7 +275,7 @@ pub fn verdict_text(o: Outcome) -> (&'static str, &'static str, &'static str, bo
         Outcome::Unavailable => ("Could not check it right now", "The check could not run, so nothing was uploaded. Your cape still shows for you, and the launcher will try again next time you start it.", "warn", false),
         Outcome::Removed => ("Cape taken down", "Your custom cloak is off, so your public cape has been removed. Other players no longer see it.", "good", false),
         Outcome::Skipped => ("", "", "good", false),
-        Outcome::Error => ("Could not upload your cape", "Something went wrong talking to the Sour Client service, so nothing was uploaded. Your cape still shows for you. ", "warn", false),
+        Outcome::Error => ("Could not upload your cape", "The cape was not uploaded because Sour Client could not be reached. It still shows for you. ", "warn", false),
     }
 }
 

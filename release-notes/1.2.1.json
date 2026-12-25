@@ -1,0 +1,50 @@
+{
+  "date": "2026-11",
+  "summary": "1.21.11: fixed the game sometimes closing by itself while loading, Render Scale no longer turns the world black on some AMD graphics, faster start-up with big resource pack folders, no more white window while it loads, the sky no longer flashes with Time Changer, and smoother frame pacing.",
+  "items": [
+    {
+      "type": "fix",
+      "text": "1.21.11: fixed the game sometimes closing by itself while loading (around 1 launch in 100), with no crash report."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: changing Render Scale while playing no longer turns the world black or into garbage on some AMD graphics."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: Motion Blur's trail no longer lasts longer than the slider says at very high frame rates."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: the sky no longer flashes once a second when Time Changer is on."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11: much faster start-up when your resource pack folder is large. Only the packs you use are read while the game loads; the rest are read in the background afterwards."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: the window no longer sits white while the game loads, and the loading screen keeps its size if you go fullscreen part way through."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11: when you join a server, the game checks your sign-in first and refreshes it through the launcher if it has run out, the same way 1.8.9 does."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11: smoother frame pacing under an FPS cap. Shader FPS Limit is now on Sodium's General page, under Max Framerate, and limits between 260 and 360 work."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: background work (skins, capes, file saving and our own tasks) runs below the game's priority, so it no longer competes with drawing frames on 4-core CPUs."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: less work per frame for text and animated textures."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11 with shaders: the shadow pass skips map contents, sign text and banner patterns."
+    }
+  ]
+}

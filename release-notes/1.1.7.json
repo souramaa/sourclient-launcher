@@ -1,0 +1,42 @@
+{
+  "date": "2026-11",
+  "summary": "1.8.9: a Browser on your HUD (YouTube Shorts, search, more than one window), faster dropped items, Hide Wheat and Hide Beacon Beams, party filters, and UK spelling with search that finds either spelling.",
+  "items": [
+    {
+      "type": "feature",
+      "text": "1.8.9: Browser (new) - a real web page on your HUD, made for scrolling YouTube Shorts while you play. Sign in once and it remembers you. Press the Use key to focus it like an inventory (Toggle or Hold), type an address or anything to search Google, switch each window between Mobile and Desktop, drag and resize it, and open up to four windows. Next and Previous Video keys, Back and Forward on your mouse side buttons, and scroll speed in its settings."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: Performance Tweaks > Hide Wheat and Hide Beacon Beams (new)."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: Game Chat Filter > Party (new) - hide party invites, joins, kicks, disbands, promotions and the party list one kind at a time. Remove Discord Links (new) hides lines that are only a Discord invite, and the Discord warning is now cut out of a message without hiding the rest of it."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: TNT Tag Timer > Show Tenths counts the explosion down in tenths of a second."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: names are written in UK spelling (Colour, Armour, Grey, Centre), and every search, in game and in the launcher, finds either spelling."
+    },
+    {
+      "type": "perf",
+      "text": "1.8.9: dropped items lying on the ground are drawn together in one go, and their [x64] count labels in a batch - noticeably more frames where lots of items lie around, like a Bed Wars generator."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: menu polish - a plain black loading splash, notifications are a solid card that slides in with a timer bar (and no toast every time you switch a mod on or off), smaller unread badges, cleaner friends and chat settings, double-click a cosmetic to unequip it, and a Ping Preview row."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: Urchin tags show the reason and who added it as two clean parts, colour codes from a resource pack's menu buttons and in some chat messages show as colours, keybinds no longer fire while you type in chat, and Item Resize no longer clips the hotbar's status rows."
+    },
+    {
+      "type": "fix",
+      "text": "Skin changer: when Mojang refuses a skin, the launcher and the game now show Mojang's own reason."
+    }
+  ]
+}

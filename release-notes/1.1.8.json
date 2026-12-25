@@ -1,0 +1,26 @@
+{
+  "date": "2026-11",
+  "summary": "1.21.11: smoother frames with a new garbage collector, much faster crowds with three item speedups always on, and the main menu fades in again.",
+  "items": [
+    {
+      "type": "perf",
+      "text": "1.21.11: the game now runs on the ZGC garbage collector, so there are fewer stutter frames, most of all on 4-core PCs. If you set your own collector in a profile's Extra JVM args, that one is still used."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: Moving Item Cache is no longer an experiment. It is now part of Extra Optimisations and on for everyone, so swords and dropped items in crowds cost much less to draw. The picture is exactly the same."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: solid items (swords, blocks, most dropped items) are no longer sorted back to front before drawing, which only matters for see-through items. This is part of Extra Optimisations and on for everyone. In a busy crowd the frame rate went from about 300 to about 410. The picture is exactly the same."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: Item Cache Under Shaders is no longer an experiment. It is now part of Extra Optimisations and on for everyone, so items standing still (in armour stands' hands, on displays) are built once and reused with a shader pack on too, like they already were without one. We checked it on Chocapic13, Complementary and BSL and the picture is the same."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: the main menu fades in after the loading screen again instead of popping in."
+    }
+  ]
+}

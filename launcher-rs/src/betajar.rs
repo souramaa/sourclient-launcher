@@ -16,7 +16,9 @@ use tauri::AppHandle;
 /// (game version, jar file name) for each beta version whose Sour jar comes from the backend.
 /// `1.8.9-vulkan` is not a game version: its "jar" holds only the Vulkan library (`natives/sourvk.dll`), which the
 /// public 1.8.9 mod jar leaves out. See [`export_vulkan_beta`].
-pub const BETA_CORE_JARS: &[(&str, &str)] = &[("26.3", "SourClient-26.3.jar"), (crate::profiles::VULKAN_189_BETA, "SourVulkan-1.8.9.jar")];
+pub const BETA_CORE_JARS: &[(&str, &str)] = &[("26.3", "SourClient-26.3.jar"), (crate::profiles::VULKAN_189_BETA, "SourVulkan-1.8.9.jar"), (crate::profiles::MODERN_BETA, MODERN_JAR)];
+/// The installer carries a jar of this name too: `coremods` prefers the copy here while there is one.
+pub const MODERN_JAR: &str = "SourClient-1.21.11.jar";
 
 const ALGORITHM: &str = "SHA-384";
 
@@ -58,6 +60,25 @@ pub fn export_vulkan_beta(app: &AppHandle, state: &Value, data_dir: &Path, insta
         },
     });
     lines
+}
+
+/// Before a 1.21.11 launch: its beta jar for an account on the `1.21.11-beta` list. Anybody else, and everybody once
+/// the server has no such jar (the beta is over), goes back to the installer's. No account answer yet: left as it was.
+pub fn ensure_modern_beta(app: &AppHandle, state: &Value, data_dir: &Path, game_version: &str) -> Vec<String> {
+    if game_version != "1.21.11" {
+        return vec![];
+    }
+    let uuid = crate::accounts::active_account(&state["accounts"], state["activeAccountId"].as_str().unwrap_or(""))
+        .and_then(|a| a["uuid"].as_str().map(str::to_string))
+        .unwrap_or_default();
+    let copy = dir(data_dir).join(MODERN_JAR);
+    if !crate::meinfo::beta_known(&uuid) {
+        return if copy.is_file() { vec!["[beta] 1.21.11: no account answer yet, using the beta jar already here".into()] } else { vec![] };
+    }
+    if !crate::meinfo::beta_allows(&uuid, crate::profiles::MODERN_BETA) {
+        return if fs::remove_file(&copy).is_ok() { vec!["[beta] 1.21.11: not on the beta list - removed the beta jar".into()] } else { vec![] };
+    }
+    ensure(app, data_dir, crate::profiles::MODERN_BETA)
 }
 
 /// Copies `src` over `dst` through a temp file and a rename when they differ. Ok(true) = copied.
@@ -120,6 +141,10 @@ fn sync(get: &mut dyn FnMut(&str) -> Result<(u32, Vec<u8>), String>, version: &s
         403 => {
             let removed = target.is_file() && fs::remove_file(target).is_ok();
             return Ok(if removed { "this account is not on the beta list - removed the local beta jar".into() } else { "this account is not on the beta list".into() });
+        }
+        404 if version == crate::profiles::MODERN_BETA => {
+            let _ = fs::remove_file(target);
+            return Ok("the server has no beta jar, using the installed version".into());
         }
         404 => return Err(keep(target, "the server has no beta jar for this version")),
         s => return Err(keep(target, &format!("the server answered {s}"))),
@@ -205,6 +230,21 @@ mod tests {
         sync(&mut server(b"jar".to_vec(), 200), "26.3", &target).unwrap();
         assert!(sync(&mut server(b"jar".to_vec(), 403), "26.3", &target).unwrap().contains("removed"));
         assert!(!target.exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_finished_1_21_11_beta_goes_back_to_the_installed_jar() {
+        let d = scratch("over");
+        let target = d.join("beta-core").join(MODERN_JAR);
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
+        fs::write(&target, b"beta").unwrap();
+        assert_eq!(local_copy(&d, MODERN_JAR), Some(target.clone()));
+        let mut offline = |_: &str| -> Result<(u32, Vec<u8>), String> { Err("no network".into()) };
+        assert!(sync(&mut offline, crate::profiles::MODERN_BETA, &target).is_err() && target.is_file());
+        let mut none = |_: &str| -> Result<(u32, Vec<u8>), String> { Ok((404, vec![])) };
+        assert!(sync(&mut none, crate::profiles::MODERN_BETA, &target).is_ok());
+        assert_eq!(local_copy(&d, MODERN_JAR), None);
         let _ = fs::remove_dir_all(&d);
     }
 

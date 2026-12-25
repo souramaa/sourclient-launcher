@@ -55,7 +55,7 @@
      at small sizes. */
   --accent: #087815;
   --accent-hover: #0aa01d;
-  --zest: #2fc24a;
+  --zest: #087815;
   /*
    * The same two colours as bare `r, g, b` triples, so a tinted surface can write
    * `rgba(var(--zest-rgb), .13)` instead of hardcoding the house green at some alpha.

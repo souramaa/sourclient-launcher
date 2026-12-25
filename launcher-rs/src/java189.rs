@@ -45,7 +45,7 @@ pub fn own_mods(instance: &Path) -> Vec<String> {
 
 fn ours(file: &str) -> bool {
     let lower = file.to_lowercase();
-    ["sourclient-core-", "extra189-", "perf12111-", "optifine"].iter().any(|p| lower.starts_with(p))
+    ["sourclient-core-", "extra189-", "perf12111-", "perf263-", "optifine"].iter().any(|p| lower.starts_with(p))
 }
 
 /// What the profile asked for, before own mods are counted: Some(true) = Java 21, Some(false) = Java 8, None = default.
@@ -60,6 +60,19 @@ pub fn chosen(profile: &Value) -> Option<bool> {
 /// True when this 1.8.9 profile starts on Java 21.
 pub fn runs_on_21(profile: &Value, instance: &Path) -> bool {
     chosen(profile).unwrap_or_else(|| own_mods(instance).is_empty())
+}
+
+/// Why this profile starts on the Java it does, for the launch log. None off 1.8.9.
+pub fn why(profile: &Value, instance: &Path) -> Option<String> {
+    if !applies(profile) {
+        return None;
+    }
+    Some(match (chosen(profile), own_mods(instance)) {
+        (Some(true), _) => "Java 21 (the profile's switch is on)".into(),
+        (Some(false), _) => "Java 8 (Run on Java 21 is off for this profile: switched off, or Java 21 crashed before the menu)".into(),
+        (None, mods) if mods.is_empty() => "Java 21 (the default)".into(),
+        (None, mods) => format!("Java 8 (the profile has its own mods: {})", mods.join(", ")),
+    })
 }
 
 /// The `javaMajor` the launch path reads: 21 for Java 21, 0 for Java 8. Other versions come back unchanged.

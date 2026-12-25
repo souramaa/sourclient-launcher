@@ -10,6 +10,7 @@
 //! other clients' folders.
 
 use crate::jjson::{self, java_blank, java_eq_ignore_case, java_trim, J};
+use crate::importconv::{self, Era};
 use crate::layout::{self, Layout};
 use crate::state::StateHub;
 use serde_json::{json, Value};
@@ -20,7 +21,23 @@ use tauri::{AppHandle, Manager};
 #[derive(Clone, Debug)]
 pub struct Source {
     pub client: String,
+    /// The game folder the import reads: `options.txt`, `servers.dat`, `resourcepacks/`, `saves/`.
     pub root: Option<PathBuf>,
+    /// The client's own data folder where that is not the game folder (Dawn's `.dawn`, which holds one game
+    /// folder per profile). None for the others.
+    pub base: Option<PathBuf>,
+}
+
+impl Source {
+    pub fn new(client: &str, root: Option<PathBuf>) -> Source {
+        Source { client: client.into(), root, base: None }
+    }
+
+    /// Dawn and Feather move `options.txt` to `feather/mc_options_v<N>.txt`.
+    pub fn feather_layer(&self) -> bool {
+        let c = self.client.to_lowercase();
+        c.contains("dawn") || c.contains("feather")
+    }
 }
 
 /// What the last detection found: the page can only import from what it was shown.
@@ -35,7 +52,12 @@ pub async fn handle(app: &AppHandle, action: &str, request: &Value) -> Option<Re
                 let sources = detect(&home, std::env::var("APPDATA").ok().filter(|_| cfg!(windows)).as_deref());
                 *DETECTED.lock().unwrap() = sources.clone();
                 let taken = taken_names(&app);
-                let rows = rows(&sources, &taken, &home);
+                let state = app.state::<StateHub>().get(&[]).unwrap_or(Value::Null);
+                let mut rows = rows(&sources, &taken, &home);
+                let targets = crate::profiles::import_targets(&state);
+                for r in rows.iter_mut() {
+                    r["versions"] = json!(targets);
+                }
                 app.state::<crate::PushQueue>().push(&app, json!({ "type": "profiles.importSources", "sources": rows }));
             });
             Some(Ok(json!({ "ok": true }).to_string()))
@@ -71,6 +93,16 @@ pub struct Flags {
     pub optifine: bool,
     pub servers: bool,
     pub hud: bool,
+    /// The pack files and which of them are applied, in order.
+    pub packs: bool,
+    /// Singleplayer worlds.
+    pub worlds: bool,
+}
+
+impl Flags {
+    pub fn all() -> Flags {
+        Flags { game: true, optifine: true, servers: true, hud: true, packs: true, worlds: true }
+    }
 }
 
 async fn start_import(app: &AppHandle, request: &Value) -> Result<String, String> {
@@ -103,9 +135,27 @@ async fn start_import(app: &AppHandle, request: &Value) -> Result<String, String
         optifine: flag(request, "optifine", true),
         servers: flag(request, "servers", true),
         hud: flag(request, "hudLayout", true),
+        packs: flag(request, "resourcePacks", true),
+        worlds: flag(request, "worlds", true),
     };
+    // A Dawn profile is its own game folder: read that one, and default to the version it runs.
+    let mut source = source;
+    let mut wanted = java_trim(&text(request.get("version"))).to_string();
+    if let Some(base) = source.base.clone() {
+        let profiles = dawn_profiles(&base);
+        let picked = profiles.iter().find(|p| p.id == source_profile).or_else(|| dawn_default(&profiles));
+        if let Some(p) = picked {
+            source.root = Some(p.game_dir.clone());
+            if wanted.is_empty() {
+                wanted = p.version.clone();
+            }
+        }
+    }
+    let state = app.state::<StateHub>().get(&[]).unwrap_or(Value::Null);
+    let (version, loader, refused) = crate::profiles::import_target(&state, &wanted);
+    let target_note = refused.then(|| format!("Made on {version}: {wanted} is not one this account can play yet"));
 
-    let mut reply = crate::profiles::create_imported_profile(app, &name).await?;
+    let mut reply = crate::profiles::create_imported_profile(app, &name, Some((&version, loader))).await?;
     let map = reply.as_object_mut().ok_or("500: no profile was made")?;
     let instance = map.remove("importInstance").and_then(|v| v.as_str().map(PathBuf::from));
     let profile_name = map.remove("importProfile").and_then(|v| v.as_str().map(String::from)).unwrap_or(name);
@@ -119,11 +169,14 @@ async fn start_import(app: &AppHandle, request: &Value) -> Result<String, String
         let mut done = json!({ "type": "profiles.importDone", "profile": profile_name });
         match folders_failed {
             Some(e) => done["error"] = json!(e),
-            None => match run_import(&instance, &source, &source_profile, &profile_name, &flags, &crate::install::home()) {
-                Ok(result) => {
+            None => match run_import(&instance, &source, &source_profile, &profile_name, &flags, &crate::install::home(), &version) {
+                Ok(mut result) => {
+                    if let Some(note) = target_note {
+                        result.skipped.insert(0, note);
+                    }
                     done["copied"] = json!(result.copied);
                     done["skipped"] = json!(result.skipped);
-                    write_receipt(&instance, &source, &source_profile, &flags, &result);
+                    write_receipt(&instance, &source, &source_profile, &flags, &result, &version);
                 }
                 Err(e) => done["error"] = json!(format!("Import failed: {e}")),
             },
@@ -138,12 +191,27 @@ pub fn rows(sources: &[Source], taken: &[String], home: &Path) -> Vec<Value> {
     sources
         .iter()
         .map(|s| {
-            let profiles: Vec<Value> = match &s.root {
-                Some(root) => layout::list_profiles(&s.client, root, home)
+            let mut version = String::new();
+            let profiles: Vec<Value> = match (&s.base, &s.root) {
+                // Dawn: each of its profiles is a game folder on its own version
+                (Some(base), _) => {
+                    let all = dawn_profiles(base);
+                    let default = dawn_default(&all).map(|p| p.id.clone());
+                    if let Some(d) = all.iter().find(|p| Some(&p.id) == default.as_ref()) {
+                        version = d.version.clone();
+                    }
+                    let mut rows: Vec<Value> = all
+                        .iter()
+                        .map(|p| json!({ "id": p.id, "label": format!("{} ({})", p.name, p.version), "active": Some(&p.id) == default.as_ref(), "version": p.version }))
+                        .collect();
+                    rows.sort_by_key(|r| if r["active"] == json!(true) { 0 } else { 1 });
+                    rows
+                }
+                (None, Some(root)) => layout::list_profiles(&s.client, root, home)
                     .into_iter()
                     .map(|p| json!({ "id": p.id, "label": p.label, "active": p.active }))
                     .collect(),
-                None => vec![],
+                _ => vec![],
             };
             json!({
                 "client": s.client,
@@ -151,6 +219,7 @@ pub fn rows(sources: &[Source], taken: &[String], home: &Path) -> Vec<Value> {
                 "root": s.root.as_ref().map(|r| r.display().to_string()).unwrap_or_default(),
                 "suggestedName": suggest_name(&s.client, taken),
                 "profiles": profiles,
+                "version": if version.is_empty() { "1.8.9".to_string() } else { version },
             })
         })
         .collect()
@@ -201,32 +270,134 @@ fn java_path(text: &str) -> Option<PathBuf> {
     (!bad).then(|| PathBuf::from(crate::appearance::java_path(text)))
 }
 
+/// Where this OS keeps what the clients name. Windows: `%APPDATA%` and `%APPDATA%\.minecraft`. macOS:
+/// `~/Library/Application Support` and its `minecraft` (no dot - the vanilla launcher's folder, which Lunar and
+/// Badlion play from by default). Linux: `~/.config` and the home folder, and `~/.minecraft`.
+pub struct Roots {
+    pub home: PathBuf,
+    /// The per-user application data folders, most likely first.
+    pub app_data: Vec<PathBuf>,
+    /// The vanilla launcher's game folder.
+    pub minecraft: PathBuf,
+}
+
+pub fn roots(home: &Path, appdata: Option<&str>) -> Roots {
+    if cfg!(windows) {
+        let app_data = appdata.and_then(java_path).unwrap_or_else(|| home.join("AppData").join("Roaming"));
+        let minecraft = appdata.and_then(java_path).unwrap_or_else(|| home.to_path_buf()).join(".minecraft");
+        Roots { home: home.into(), app_data: vec![app_data], minecraft }
+    } else if cfg!(target_os = "macos") {
+        let support = home.join("Library").join("Application Support");
+        Roots { home: home.into(), minecraft: support.join("minecraft"), app_data: vec![support] }
+    } else {
+        Roots { home: home.into(), app_data: vec![home.join(".config"), home.join(".local").join("share")], minecraft: home.join(".minecraft") }
+    }
+}
+
 pub fn detect(home: &Path, appdata: Option<&str>) -> Vec<Source> {
-    let app_data = appdata.and_then(java_path).unwrap_or_else(|| home.join("AppData").join("Roaming"));
-    let mc = shared_minecraft(home, appdata);
-    let badlion_installed = app_data.join("Badlion Client").is_dir() || mc.join("badlion_settings.json").is_file();
+    detect_in(&roots(home, appdata))
+}
+
+pub fn detect_in(r: &Roots) -> Vec<Source> {
+    let home = r.home.as_path();
+    let mc = r.minecraft.clone();
+    let in_app_data = |names: &[&str]| -> Vec<PathBuf> { r.app_data.iter().flat_map(|a| names.iter().map(move |n| a.join(n))).collect() };
+    let badlion_installed = in_app_data(&["Badlion Client"]).iter().any(|d| d.is_dir()) || mc.join("badlion_settings.json").is_file();
     let badlion = if badlion_installed && has_options(&mc) {
         Some(mc.clone())
     } else {
-        first_options_holder(&[app_data.join("Badlion Client"), home.join(".badlion")])
+        let mut c = in_app_data(&["Badlion Client"]);
+        c.push(home.join(".badlion"));
+        first_options_holder(&c)
     };
-    let feather = first_options_holder(&[
-        home.join(".feather"),
-        app_data.join(".feather"),
-        app_data.join("Feather"),
-        app_data.join("feather-client"),
-    ]);
+    let mut feather_dirs = vec![home.join(".feather")];
+    feather_dirs.extend(in_app_data(&[".feather", "Feather", "feather-client", "feather"]));
+    let feather = first_options_holder(&feather_dirs);
+    let mut dawn_dirs = in_app_data(&[".dawn", "Dawn", "dawn"]);
+    dawn_dirs.push(home.join(".dawn"));
+    let dawn_base = dawn_dirs.into_iter().find(|d| !dawn_profiles(d).is_empty());
+    let dawn_root = dawn_base.as_ref().and_then(|b| dawn_default(&dawn_profiles(b)).map(|p| p.game_dir.clone()));
     let lunar = find_lunar_settings_dir(&home.join(".lunarclient"));
     vec![
-        Source { client: "Badlion".into(), root: badlion },
-        Source { client: "Feather".into(), root: feather },
-        Source { client: "Lunar".into(), root: lunar },
-        Source { client: "Vanilla".into(), root: has_options(&mc).then_some(mc) },
+        Source::new("Badlion", badlion),
+        Source { client: "Dawn".into(), root: dawn_root, base: dawn_base },
+        Source::new("Feather", feather),
+        Source::new("Lunar", lunar),
+        Source::new("Vanilla", has_options(&mc).then_some(mc)),
     ]
 }
 
-fn shared_minecraft(home: &Path, appdata: Option<&str>) -> PathBuf {
-    appdata.and_then(java_path).unwrap_or_else(|| home.to_path_buf()).join(".minecraft")
+// ---------------------------------------------------------------------------------------------
+// Dawn (Feather's successor): `<.dawn>/profiles/<id>/profile.json` names each profile's version, and a profile in
+// an Auto Sync group plays from `<.dawn>/auto-sync/groups/<group>` (worlds, servers, packs shared by the group),
+// one that is not from its own `private-game-content`. Its game settings are `feather/mc_options_v1.txt` in that
+// folder - the Feather layer moves `options.txt` there - and the `options.txt` beside a profile is a stub.
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct DawnProfile {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub game_dir: PathBuf,
+}
+
+pub fn dawn_profiles(base: &Path) -> Vec<DawnProfile> {
+    let Ok(entries) = std::fs::read_dir(base.join("profiles")) else { return vec![] };
+    let mut out = Vec::new();
+    for e in entries.flatten() {
+        let file = e.path().join("profile.json");
+        let Some(top) = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { continue };
+        let p = &top["profile"];
+        let id = p["id"].as_str().map(String::from).unwrap_or_else(|| e.file_name().to_string_lossy().into_owned());
+        let member = &p["settings"]["autoSyncMembership"];
+        let game_dir = match (member["kind"].as_str(), member["groupId"].as_str()) {
+            (Some("Member"), Some(group)) if !group.is_empty() => base.join("auto-sync").join("groups").join(group),
+            _ => e.path().join("private-game-content"),
+        };
+        out.push(DawnProfile {
+            name: p["name"].as_str().unwrap_or(&id).to_string(),
+            version: p["minecraftVersion"].as_str().unwrap_or("1.8.9").to_string(),
+            id,
+            game_dir,
+        });
+    }
+    out.sort_by(|a, b| a.id.cmp(&b.id));
+    out
+}
+
+/// The profile an import reads when none is picked: a 1.8 one (what a PvP player came for), then the one whose
+/// settings were written last.
+pub fn dawn_default(profiles: &[DawnProfile]) -> Option<&DawnProfile> {
+    let key = |p: &DawnProfile| (p.version.starts_with("1.8") as i32, options_file(&p.game_dir, true).map(|f| layout::mtime(&f)).unwrap_or_default());
+    let mut best: Option<&DawnProfile> = None;
+    for p in profiles {
+        if best.is_none_or(|b| key(p) > key(b)) {
+            best = Some(p);
+        }
+    }
+    best
+}
+
+/// The game settings file a game folder holds: for Dawn/Feather (`feather_layer`) their redirected
+/// `feather/mc_options_v<N>.txt` (highest N) when there is one, else `options.txt`. Only for those two: a
+/// `.minecraft` Feather once played from keeps its own `feather/` files beside the `options.txt` Lunar and Badlion
+/// write, and reading those for Badlion imported the wrong settings.
+pub fn options_file(root: &Path, feather_layer: bool) -> Option<PathBuf> {
+    let feather = root.join("feather");
+    if !feather_layer {
+        return has_options(root).then(|| root.join("options.txt"));
+    }
+    let mut best: Option<(u32, PathBuf)> = None;
+    if let Ok(entries) = std::fs::read_dir(&feather) {
+        for e in entries.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let Some(n) = name.strip_prefix("mc_options_v").and_then(|r| r.strip_suffix(".txt")).and_then(|n| n.parse::<u32>().ok()) else { continue };
+            if e.path().is_file() && best.as_ref().is_none_or(|(b, _)| n > *b) {
+                best = Some((n, e.path()));
+            }
+        }
+    }
+    best.map(|(_, p)| p).or_else(|| has_options(root).then(|| root.join("options.txt")))
 }
 
 /// Every regular `options.txt` up to 6 levels down. The walk descends into a junction (and any other
@@ -341,9 +512,25 @@ pub struct ImportResult {
     pub skipped: Vec<String>,
 }
 
+/// The versions whose Sour mod applies `config/sourclient-migration.properties` on its first start.
+pub fn has_layout_reader(version: &str) -> bool {
+    matches!(version.trim(), "1.8.9" | "1.21.11" | "26.3")
+}
+
 /// Everything after the profile and its folders exist.
-pub fn run_import(instance: &Path, source: &Source, source_profile: &str, profile_name: &str, flags: &Flags, home: &Path) -> Result<ImportResult, String> {
-    let mut result = import_into(instance, source, flags)?;
+pub fn run_import(
+    instance: &Path,
+    source: &Source,
+    source_profile: &str,
+    profile_name: &str,
+    flags: &Flags,
+    home: &Path,
+    version: &str,
+) -> Result<ImportResult, String> {
+    let mut result = import_into(instance, source, flags, version)?;
+    // The staged layout is read by SourClientMigration, which 1.8.9, 1.21.11 and 26.3 all have.
+    // Any other version gets the GUI scale alone.
+    let staged = has_layout_reader(version);
     if flags.hud {
         let root = source.root.clone().unwrap_or_default();
         let layout = if source.root.is_some() {
@@ -358,6 +545,12 @@ pub fn run_import(instance: &Path, source: &Source, source_profile: &str, profil
                 Ok(_) => result.copied.push("GUI scale".into()),
                 Err(e) => result.skipped.push(format!("GUI scale — {e}")),
             }
+        }
+        if !staged && !layout.is_empty() {
+            result.skipped.push(format!("HUD layout — {version} does not take HUD layouts from other clients yet"));
+        }
+        if !staged {
+            return Ok(result);
         }
         match write_migration(instance, &layout, &source.client, profile_name) {
             Ok(written) => {
@@ -382,25 +575,208 @@ pub fn run_import(instance: &Path, source: &Source, source_profile: &str, profil
     Ok(result)
 }
 
-/// Copies the other client's files into `instance`.
-pub fn import_into(instance: &Path, source: &Source, flags: &Flags) -> Result<ImportResult, String> {
+/// Copies the other client's files into `instance`:
+/// - `options.txt` is CONVERTED to the profile's version (`importconv`): key codes ↔ key names, the pack list's
+///   `file/` prefix and "use anyway" marks, the language code's case.
+/// - `optionsof.txt` is OptiFine's, and only the 1.8.9 profile runs OptiFine.
+/// - The pack files and worlds go into the instance's `resourcepacks/` and `saves/`, which are links to the shared
+///   `.minecraft` ones: a client that already plays from that folder (Lunar, Badlion by default) copies nothing.
+pub fn import_into(instance: &Path, source: &Source, flags: &Flags, version: &str) -> Result<ImportResult, String> {
     let mut result = ImportResult::default();
     std::fs::create_dir_all(instance).map_err(|e| e.to_string())?;
+    let target = importconv::era_of_version(version);
     let from = |name: &str| source.root.as_ref().map(|r| r.join(name));
+    let options_from = source.root.as_deref().and_then(|r| options_file(r, source.feather_layer()));
+    let source_options = options_from.as_ref().and_then(|f| std::fs::read(f).ok()).map(|b| String::from_utf8_lossy(&b).into_owned());
+    let converted = source_options.as_deref().map(|t| importconv::convert_options(t, target));
     if flags.game {
-        copy_file(from("options.txt"), &instance.join("options.txt"), "Game settings (options.txt)", &mut result);
+        let label = "Game settings and key binds (options.txt)";
+        match &converted {
+            None => result.skipped.push(format!("{label} — not found in source")),
+            Some(c) => match std::fs::write(instance.join("options.txt"), &c.text) {
+                Ok(()) => {
+                    let mut line = label.to_string();
+                    if c.from != Some(target) && c.keys_translated > 0 {
+                        line += &format!(" — {} key binds changed to {version}'s format", c.keys_translated);
+                    }
+                    result.copied.push(line);
+                    if !c.keys_dropped.is_empty() {
+                        result.skipped.push(format!("Key binds {version} has no key for, left unbound: {}", c.keys_dropped.join(", ")));
+                    }
+                }
+                Err(e) => result.skipped.push(format!("{label} — {e}")),
+            },
+        }
     }
     if flags.optifine {
-        copy_file(from("optionsof.txt"), &instance.join("optionsof.txt"), "OptiFine settings (optionsof.txt)", &mut result);
+        if target == Era::Legacy {
+            copy_file(from("optionsof.txt"), &instance.join("optionsof.txt"), "OptiFine settings (optionsof.txt)", &mut result);
+        } else if from("optionsof.txt").is_some_and(|f| f.is_file()) {
+            result.skipped.push(format!("OptiFine settings — {version} does not use OptiFine"));
+        }
     }
     if flags.servers {
         copy_file(from("servers.dat"), &instance.join("servers.dat"), "Server list (servers.dat)", &mut result);
     }
-    let flipped = enforce_after_import(instance, flags.game, flags.optifine);
+    if flags.packs {
+        let applied = converted.as_ref().map(|c| c.packs.clone()).unwrap_or_default();
+        if !flags.game {
+            // the pack order lives in options.txt: put just those two lines in
+            if let Some(c) = &converted {
+                let lines: Vec<(String, String)> = c
+                    .text
+                    .lines()
+                    .filter_map(|l| l.split_once(':'))
+                    .filter(|(k, _)| *k == "resourcePacks" || *k == "incompatibleResourcePacks")
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect();
+                if !lines.is_empty() {
+                    if let Err(e) = set_keys(&instance.join("options.txt"), &lines) {
+                        result.skipped.push(format!("Applied resource packs — {e}"));
+                    }
+                }
+            }
+        }
+        match source.root.as_ref().map(|r| r.join("resourcepacks")) {
+            Some(dir) if dir.is_dir() => import_packs(&dir, &instance.join("resourcepacks"), &applied, &source.client, &mut result),
+            _ if applied.is_empty() => {}
+            _ => result.skipped.push(format!("Resource packs — {} has packs applied but no resourcepacks folder", source.client)),
+        }
+    }
+    if flags.worlds {
+        if let Some(dir) = source.root.as_ref().map(|r| r.join("saves")).filter(|d| d.is_dir()) {
+            import_worlds(&dir, &instance.join("saves"), &source.client, &mut result);
+        }
+    }
+    let flipped = enforce_after_import(instance, flags.game && target == Era::Legacy, flags.optifine && target == Era::Legacy);
     if !flipped.is_empty() {
         result.copied.push(format!("Performance settings Sour keeps on, switched back on: {}", flipped.join(", ")));
     }
     Ok(result)
+}
+
+/// Do two paths reach the same folder (through any junction or link)?
+fn same_folder(a: &Path, b: &Path) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(x), Ok(y)) if cfg!(windows) => x.to_string_lossy().to_lowercase() == y.to_string_lossy().to_lowercase(),
+        (Ok(x), Ok(y)) => x == y,
+        _ => false,
+    }
+}
+
+/// Copy a file or a folder, folders recursively. Never follows a link out of the tree it was asked to copy
+/// (a link inside a pack or world is skipped). `skip` names files left behind (a world's `session.lock`).
+fn copy_tree(from: &Path, to: &Path, skip: &[&str]) -> std::io::Result<u64> {
+    let meta = std::fs::symlink_metadata(from)?;
+    if meta.file_type().is_symlink() {
+        return Ok(0);
+    }
+    if meta.is_file() {
+        if let Some(p) = to.parent() {
+            std::fs::create_dir_all(p)?;
+        }
+        return std::fs::copy(from, to);
+    }
+    std::fs::create_dir_all(to)?;
+    let mut bytes = 0;
+    for e in std::fs::read_dir(from)? {
+        let e = e?;
+        let name = e.file_name();
+        if skip.iter().any(|s| name.to_string_lossy() == *s) {
+            continue;
+        }
+        bytes += copy_tree(&e.path(), &to.join(&name), skip)?;
+    }
+    Ok(bytes)
+}
+
+/// Every pack the source has (files and pack folders, any subfolder a player sorted them into) into the target,
+/// keeping its name so the applied list still finds it. A pack whose name is already in the target is left as it
+/// is - the shared folder is every profile's, and its copy may be the newer one.
+pub fn import_packs(src: &Path, dst: &Path, applied: &[String], client: &str, result: &mut ImportResult) {
+    let order = if applied.is_empty() { String::new() } else { format!(", applied in {client}'s order: {}", applied.join(", ")) };
+    if same_folder(src, dst) {
+        result.copied.push(format!("Resource packs — already in the shared folder{order}"));
+    } else {
+        let _ = std::fs::create_dir_all(dst);
+        let (mut copied, mut kept, mut failed) = (0, 0, Vec::new());
+        for e in std::fs::read_dir(src).into_iter().flatten().flatten() {
+            let name = e.file_name();
+            let to = dst.join(&name);
+            if std::fs::symlink_metadata(&to).is_ok() {
+                kept += 1;
+                continue;
+            }
+            match copy_tree(&e.path(), &to, &[]) {
+                Ok(_) => copied += 1,
+                Err(err) => failed.push(format!("{} ({err})", name.to_string_lossy())),
+            }
+        }
+        let kept = if kept > 0 { format!(", {kept} already here") } else { String::new() };
+        result.copied.push(format!("Resource packs — {copied} copied{kept}{order}"));
+        if !failed.is_empty() {
+            result.skipped.push(format!("Resource packs that could not be copied: {}", failed.join(", ")));
+        }
+    }
+    let missing: Vec<&String> = applied.iter().filter(|p| !dst.join(p).exists()).collect();
+    if !missing.is_empty() {
+        result.skipped.push(format!(
+            "Applied in {client} but not on this PC, so left out: {}",
+            missing.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
+        ));
+    }
+}
+
+/// Every world (a folder with a `level.dat`) into the target. A name already taken there by a DIFFERENT world
+/// comes across as "Name (from Dawn)"; the same world (byte-identical `level.dat`) is not copied twice.
+pub fn import_worlds(src: &Path, dst: &Path, client: &str, result: &mut ImportResult) {
+    if same_folder(src, dst) {
+        result.copied.push("Worlds — already in the shared saves folder".into());
+        return;
+    }
+    let _ = std::fs::create_dir_all(dst);
+    // the same world, whatever its folder is called: the same level.dat (a copy's time is not kept on every OS)
+    let stamp = |p: &Path| std::fs::read(p.join("level.dat")).ok();
+    let (mut copied, mut failed): (Vec<String>, Vec<String>) = (vec![], vec![]);
+    for e in std::fs::read_dir(src).into_iter().flatten().flatten() {
+        let from = e.path();
+        if !from.join("level.dat").is_file() {
+            continue;
+        }
+        let name = e.file_name().to_string_lossy().into_owned();
+        let mut to = dst.join(&name);
+        if std::fs::symlink_metadata(&to).is_ok() {
+            if stamp(&to) == stamp(&from) {
+                continue; // that very world is already here
+            }
+            let base = format!("{name} (from {client})");
+            to = dst.join(&base);
+            let mut n = 2;
+            while std::fs::symlink_metadata(&to).is_ok() {
+                if stamp(&to) == stamp(&from) {
+                    break;
+                }
+                to = dst.join(format!("{base} {n}"));
+                n += 1;
+            }
+            if std::fs::symlink_metadata(&to).is_ok() {
+                continue;
+            }
+        }
+        match copy_tree(&from, &to, &["session.lock"]) {
+            Ok(_) => copied.push(to.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(name)),
+            Err(err) => {
+                let _ = std::fs::remove_dir_all(&to); // a half copy is not a world
+                failed.push(format!("{name} ({err})"));
+            }
+        }
+    }
+    if !copied.is_empty() {
+        result.copied.push(format!("Worlds — {} copied: {}", copied.len(), copied.join(", ")));
+    }
+    if !failed.is_empty() {
+        result.skipped.push(format!("Worlds that could not be copied: {}", failed.join(", ")));
+    }
 }
 
 fn copy_file(from: Option<PathBuf>, to: &Path, label: &str, result: &mut ImportResult) {
@@ -573,6 +949,12 @@ pub fn write_migration(instance: &Path, layout: &Layout, client: &str, profile_n
                 (Some(fy), _) => props.put(&format!("{hud}fy"), crate::appearance::java_double(fy)),
                 (None, py) => props.put(&format!("{hud}y"), py.map_or("null".into(), |v| v.to_string())),
             }
+            if let Some(dx) = e.dx.filter(|_| e.fx.is_some()) {
+                props.put(&format!("{hud}dx"), dx.to_string());
+            }
+            if let Some(dy) = e.dy.filter(|_| e.fy.is_some()) {
+                props.put(&format!("{hud}dy"), dy.to_string());
+            }
         }
         let state = match e.enabled {
             Some(true) => " (on)",
@@ -646,7 +1028,7 @@ pub(crate) fn save_convert(s: &str, escape_space: bool) -> String {
 // ---------------------------------------------------------------------------------------------
 // The receipt - never fails the import
 
-pub fn write_receipt(instance: &Path, source: &Source, source_profile: &str, flags: &Flags, result: &ImportResult) {
+pub fn write_receipt(instance: &Path, source: &Source, source_profile: &str, flags: &Flags, result: &ImportResult, version: &str) {
     let now = chrono::Local::now().naive_local();
     // ISO local time without nanos: the seconds go too when they are zero.
     let when = if now.format("%S").to_string() == "00" {
@@ -660,9 +1042,13 @@ pub fn write_receipt(instance: &Path, source: &Source, source_profile: &str, fla
     text += &format!("source: {}  {root}\n", source.client);
     text += &format!("source profile: {}\n", if java_blank(source_profile) { "(active)" } else { source_profile });
     text += &format!(
-        "asked: gameSettings={} optifine={} servers={} hudLayout={}\n",
-        flags.game, flags.optifine, flags.servers, flags.hud
+        "asked: gameSettings={} optifine={} servers={} hudLayout={} resourcePacks={} worlds={}\n",
+        flags.game, flags.optifine, flags.servers, flags.hud, flags.packs, flags.worlds
     );
+    text += &format!("made for: {version}\n");
+    if let Some(f) = source.root.as_deref().and_then(|r| options_file(r, source.feather_layer())) {
+        text += &format!("settings read from: {}\n", f.display());
+    }
     let size = |p: &Path| match std::fs::metadata(p) {
         Ok(m) if m.is_file() => format!("{} bytes", m.len()),
         _ => "MISSING".into(),
@@ -705,6 +1091,318 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    // ---- fixtures: one fake install per client, laid out as each one really is ----
+
+    const LEGACY_OPTS: &str = "fov:0.25\nguiScale:2\nresourcePacks:[\"Low.zip\",\"High Pack\"]\nincompatibleResourcePacks:[]\nlang:en_US\nkey_key.attack:-100\nkey_key.forward:17\nkey_key.drop:16\nkey_key.sprint:29\nkey_key.hotbar.1:2\n";
+    const MODERN_OPTS: &str = "version:4671\nfov:0.25\nguiScale:2\nresourcePacks:[\"vanilla\",\"fabric\",\"file/Low.zip\",\"file/High Pack\"]\nincompatibleResourcePacks:[\"file/Low.zip\"]\nlang:en_us\nkey_key.attack:key.mouse.left\nkey_key.forward:key.keyboard.w\nkey_key.drop:key.keyboard.q\nkey_key.sprint:key.keyboard.left.control\nkey_key.hotbar.1:key.keyboard.1\n";
+
+    fn tmp(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("sc-import-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn put(p: &Path, text: &str) {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
+
+    /// A game folder: options (at `options_at`), servers.dat, two packs (a zip and a folder pack), one world.
+    fn game_folder(root: &Path, options_at: &str, options: &str) {
+        put(&root.join(options_at), options);
+        put(&root.join("servers.dat"), "\u{a}SERVERS");
+        put(&root.join("optionsof.txt"), "ofFastMath:true\n");
+        put(&root.join("resourcepacks").join("Low.zip"), "zip");
+        put(&root.join("resourcepacks").join("High Pack").join("pack.mcmeta"), "{\"pack\":{\"pack_format\":1}}");
+        put(&root.join("saves").join("Bridge Practice").join("level.dat"), "LEVEL-A");
+        put(&root.join("saves").join("Bridge Practice").join("session.lock"), "lock");
+    }
+
+    fn key(text: &str, k: &str) -> String {
+        text.lines().find_map(|l| l.strip_prefix(&format!("{k}:"))).unwrap_or("").to_string()
+    }
+
+    /// Import `source` into a fresh instance on `version` and check every item the task names.
+    fn check_import(source: &Source, version: &str, instance: &Path, expect_copies: bool) -> ImportResult {
+        let r = run_import(instance, source, "", "Imported", &Flags::all(), instance, version).unwrap();
+        let opts = std::fs::read_to_string(instance.join("options.txt")).unwrap();
+        let legacy = importconv::era_of_version(version) == Era::Legacy;
+        // keybinds in the version's own shape
+        assert_eq!(key(&opts, "key_key.forward"), if legacy { "17" } else { "key.keyboard.w" }, "{version}\n{opts}");
+        assert_eq!(key(&opts, "key_key.attack"), if legacy { "-100" } else { "key.mouse.left" });
+        assert_eq!(key(&opts, "key_key.sprint"), if legacy { "29" } else { "key.keyboard.left.control" });
+        // packs: applied, in order, in the version's own syntax
+        if legacy {
+            assert_eq!(key(&opts, "resourcePacks"), "[\"Low.zip\",\"High Pack\"]");
+            assert_eq!(key(&opts, "lang"), "en_US");
+        } else {
+            assert_eq!(key(&opts, "resourcePacks"), "[\"vanilla\",\"file/Low.zip\",\"file/High Pack\"]");
+            assert_eq!(key(&opts, "incompatibleResourcePacks"), "[\"file/Low.zip\",\"file/High Pack\"]");
+            assert_eq!(key(&opts, "lang"), "en_us");
+            assert!(!key(&opts, "version").is_empty());
+        }
+        // main options
+        assert_eq!(key(&opts, "fov"), "0.25");
+        assert_eq!(key(&opts, "guiScale"), "2");
+        // servers
+        assert_eq!(std::fs::read_to_string(instance.join("servers.dat")).unwrap(), "\u{a}SERVERS");
+        // OptiFine only where OptiFine runs
+        assert_eq!(instance.join("optionsof.txt").is_file(), legacy);
+        if expect_copies {
+            assert!(instance.join("resourcepacks").join("Low.zip").is_file());
+            assert!(instance.join("resourcepacks").join("High Pack").join("pack.mcmeta").is_file());
+            assert_eq!(std::fs::read_to_string(instance.join("saves").join("Bridge Practice").join("level.dat")).unwrap(), "LEVEL-A");
+            assert!(!instance.join("saves").join("Bridge Practice").join("session.lock").exists());
+        }
+        assert!(!r.skipped.iter().any(|s| s.contains("not on this PC")), "{:?}", r.skipped);
+        r
+    }
+
+    const VERSIONS: [&str; 3] = ["1.8.9", "1.21.11", "26.3"];
+
+    #[test]
+    fn fixture_lunar_badlion_dawn_into_every_version() {
+        let home = tmp("home");
+        let app = home.join("AppData").join("Roaming");
+        let mc = app.join(".minecraft");
+        // Lunar and Badlion both play from .minecraft; Lunar's launcher.json names it
+        game_folder(&mc, "options.txt", MODERN_OPTS);
+        put(&mc.join("badlion_settings.json"), "{}");
+        std::fs::create_dir_all(app.join("Badlion Client")).unwrap();
+        let lunar_json = serde_json::json!({ "settings": { "gameDirectory": mc.display().to_string() } }).to_string();
+        put(&home.join(".lunarclient").join("settings").join("launcher.json"), &lunar_json);
+        // Dawn: a 1.8.9 profile in an Auto Sync group (options in feather/mc_options_v1.txt) and a 26.3 one
+        let dawn = app.join(".dawn");
+        let profile = |id: &str, name: &str, v: &str| {
+            serde_json::json!({ "profile": { "id": id, "name": name, "minecraftVersion": v,
+                "settings": { "autoSyncMembership": { "kind": "Member", "groupId": "default" } } } }).to_string()
+        };
+        put(&dawn.join("profiles").join("dawn-forge-1-8-9").join("profile.json"), &profile("dawn-forge-1-8-9", "Dawn Forge 1.8.9", "1.8.9"));
+        put(&dawn.join("profiles").join("dawn-forge-1-8-9").join("private-game-content").join("options.txt"), "fullscreen:false\n");
+        put(&dawn.join("profiles").join("dawn-performance").join("profile.json"), &profile("dawn-performance", "Dawn", "26.3"));
+        let group = dawn.join("auto-sync").join("groups").join("default");
+        game_folder(&group, "feather/mc_options_v1.txt", LEGACY_OPTS);
+
+        let roots = Roots { home: home.clone(), app_data: vec![app.clone()], minecraft: mc.clone() };
+        let found = detect_in(&roots);
+        let get = |c: &str| found.iter().find(|s| s.client == c).cloned().unwrap();
+        assert_eq!(get("Badlion").root.as_deref(), Some(mc.as_path()));
+        assert_eq!(get("Lunar").root.as_deref(), Some(mc.as_path()));
+        assert_eq!(get("Dawn").root.as_deref(), Some(group.as_path()));
+        assert_eq!(get("Dawn").base.as_deref(), Some(dawn.as_path()));
+        assert_eq!(options_file(&group, true), Some(group.join("feather").join("mc_options_v1.txt")));
+        // a .minecraft with Feather leftovers in it is still read as its own options.txt for Lunar/Badlion
+        put(&mc.join("feather").join("mc_options_v2.txt"), LEGACY_OPTS);
+        assert_eq!(options_file(&mc, false), Some(mc.join("options.txt")));
+        let rows = rows(&found, &[], &home);
+        let dawn_row = rows.iter().find(|r| r["client"] == "Dawn").unwrap();
+        assert_eq!(dawn_row["version"], "1.8.9");
+        assert_eq!(dawn_row["profiles"].as_array().unwrap().len(), 2);
+        assert_eq!(dawn_row["profiles"][0]["id"], "dawn-forge-1-8-9");
+
+        for client in ["Lunar", "Badlion", "Dawn"] {
+            for v in VERSIONS {
+                let inst = tmp(&format!("inst-{client}-{v}"));
+                check_import(&get(client), v, &inst, true);
+                let _ = std::fs::remove_dir_all(&inst);
+            }
+        }
+
+        // a second import of the same Dawn world into a folder that already has it copies nothing new,
+        // and a DIFFERENT world of the same name comes across renamed
+        let inst = tmp("inst-again");
+        check_import(&get("Dawn"), "1.8.9", &inst, true);
+        let mut r = ImportResult::default();
+        import_worlds(&group.join("saves"), &inst.join("saves"), "Dawn", &mut r);
+        assert!(r.copied.is_empty(), "{:?}", r.copied);
+        put(&inst.join("saves").join("Bridge Practice").join("level.dat"), "LEVEL-OTHER");
+        import_worlds(&group.join("saves"), &inst.join("saves"), "Dawn", &mut r);
+        assert!(inst.join("saves").join("Bridge Practice (from Dawn)").join("level.dat").is_file());
+        assert_eq!(std::fs::read_to_string(inst.join("saves").join("Bridge Practice").join("level.dat")).unwrap(), "LEVEL-OTHER");
+
+        // the sources were only read
+        assert_eq!(std::fs::read_to_string(mc.join("options.txt")).unwrap(), MODERN_OPTS);
+        assert_eq!(std::fs::read_to_string(group.join("feather").join("mc_options_v1.txt")).unwrap(), LEGACY_OPTS);
+        let _ = std::fs::remove_dir_all(&inst);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// The instance's packs and saves are links to the shared folder: a client that plays from it copies nothing.
+    #[test]
+    fn shared_folder_is_not_copied_into_itself() {
+        let root = tmp("shared");
+        game_folder(&root, "options.txt", LEGACY_OPTS);
+        let mut r = ImportResult::default();
+        import_packs(&root.join("resourcepacks"), &root.join("resourcepacks"), &["Low.zip".into(), "Gone.zip".into()], "Lunar", &mut r);
+        import_worlds(&root.join("saves"), &root.join("saves"), "Lunar", &mut r);
+        assert!(r.copied[0].starts_with("Resource packs — already in the shared folder"), "{:?}", r.copied);
+        assert_eq!(r.copied[1], "Worlds — already in the shared saves folder");
+        assert_eq!(r.skipped, vec!["Applied in Lunar but not on this PC, so left out: Gone.zip".to_string()]);
+        assert_eq!(std::fs::read_dir(root.join("saves")).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// macOS: .minecraft is `~/Library/Application Support/minecraft`, Dawn and Badlion live under Application
+    /// Support, Lunar under `~/.lunarclient` like everywhere else.
+    #[test]
+    fn fixture_macos_layout() {
+        let home = tmp("mac");
+        let support = home.join("Library").join("Application Support");
+        let mc = support.join("minecraft");
+        game_folder(&mc, "options.txt", LEGACY_OPTS);
+        std::fs::create_dir_all(support.join("Badlion Client")).unwrap();
+        let lunar_json = serde_json::json!({ "settings": { "gameDirectory": mc.display().to_string() } }).to_string();
+        put(&home.join(".lunarclient").join("settings").join("launcher.json"), &lunar_json);
+        let dawn = support.join(".dawn");
+        put(
+            &dawn.join("profiles").join("p1").join("profile.json"),
+            &serde_json::json!({ "profile": { "id": "p1", "name": "Mine", "minecraftVersion": "1.21.11" } }).to_string(),
+        );
+        game_folder(&dawn.join("profiles").join("p1").join("private-game-content"), "options.txt", MODERN_OPTS);
+        let roots = Roots { home: home.clone(), app_data: vec![support.clone()], minecraft: mc.clone() };
+        let found = detect_in(&roots);
+        let get = |c: &str| found.iter().find(|s| s.client == c).cloned().unwrap();
+        assert_eq!(get("Badlion").root.as_deref(), Some(mc.as_path()));
+        assert_eq!(get("Lunar").root.as_deref(), Some(mc.as_path()));
+        assert_eq!(get("Vanilla").root.as_deref(), Some(mc.as_path()));
+        assert_eq!(get("Dawn").root, Some(dawn.join("profiles").join("p1").join("private-game-content")));
+        for v in VERSIONS {
+            let inst = tmp(&format!("mac-inst-{v}"));
+            check_import(&get("Dawn"), v, &inst, true);
+            check_import(&get("Lunar"), v, &inst, false);
+            let _ = std::fs::remove_dir_all(&inst);
+        }
+        if cfg!(target_os = "macos") {
+            assert_eq!(super::roots(&home, None).minecraft, mc);
+        }
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// The clients installed on THIS machine, each imported into temp instances on every version. Read-only on
+    /// the clients: an instance's resourcepacks/saves is a link to the source's own folder where the source plays
+    /// from .minecraft (so nothing is copied into a real install), a plain temp folder otherwise.
+    /// `SOUR_IMPORT_REAL=<out dir>` turns it on; it writes each receipt and options.txt there.
+    #[test]
+    fn real_clients_on_this_machine() {
+        let Ok(out) = std::env::var("SOUR_IMPORT_REAL") else { return };
+        let out = PathBuf::from(out);
+        let home = crate::install::user_home();
+        let found = detect(&home, std::env::var("APPDATA").ok().filter(|_| cfg!(windows)).as_deref());
+        for s in found.iter().filter(|s| s.root.is_some()) {
+            let root = s.root.clone().unwrap();
+            for v in VERSIONS {
+                let inst = out.join(format!("{}-{v}", s.client));
+                let _ = std::fs::remove_dir_all(&inst);
+                std::fs::create_dir_all(&inst).unwrap();
+                let mc = roots(&home, std::env::var("APPDATA").ok().as_deref()).minecraft;
+                if same_folder(&root, &mc) {
+                    #[cfg(windows)]
+                    for sub in ["resourcepacks", "saves"] {
+                        let st = std::process::Command::new("cmd")
+                            .args(["/c", "mklink", "/J"])
+                            .arg(inst.join(sub).display().to_string().replace('/', "\\"))
+                            .arg(mc.join(sub).display().to_string().replace('/', "\\"))
+                            .output()
+                            .unwrap();
+                        assert!(st.status.success(), "{}", String::from_utf8_lossy(&st.stdout));
+                    }
+                }
+                let r = run_import(&inst, s, "", "Real", &Flags::all(), &home, v).unwrap();
+                write_receipt(&inst, s, "", &Flags::all(), &r, v);
+                println!("== {} -> {v}\n  copied: {:?}\n  skipped: {:?}", s.client, r.copied, r.skipped);
+            }
+        }
+    }
+
+    /// HUD layout: staged for every version with a reader (1.8.9, 1.21.11, 26.3), and Dawn's explicit
+    /// on/off states read out of `feather/configuration`.
+    #[test]
+    fn hud_layout_staged_for_modern_and_dawn_states() {
+        let mig = |inst: &Path| std::fs::read_to_string(inst.join("config").join(MIGRATION_FILE)).unwrap_or_default();
+        // Lunar: a mods.json in the game folder
+        let lunar = tmp("hud-lunar");
+        game_folder(&lunar, "options.txt", LEGACY_OPTS);
+        put(&lunar.join("mods.json"), r#"{"fps":{"enabled":false},"cps":{"enabled":true},"notAMod":{"enabled":true}}"#);
+        for v in VERSIONS {
+            let inst = tmp(&format!("hud-lunar-{v}"));
+            let r = run_import(&inst, &Source::new("Lunar", Some(lunar.clone())), "", "Imported", &Flags::all(), &inst, v).unwrap();
+            let m = mig(&inst);
+            assert!(m.contains("module.fps=false") && m.contains("module.cps=true"), "{v}: {m}");
+            assert!(r.copied.iter().any(|c| c.starts_with("HUD layout + mod settings")), "{v}: {:?}", r.copied);
+            assert!(!r.skipped.iter().any(|s| s.contains("does not take HUD layouts")), "{v}: {:?}", r.skipped);
+            let _ = std::fs::remove_dir_all(&inst);
+        }
+        // a version with no reader gets nothing staged, and says so
+        let inst = tmp("hud-lunar-1201");
+        let r = run_import(&inst, &Source::new("Lunar", Some(lunar.clone())), "", "Imported", &Flags::all(), &inst, "1.20.1").unwrap();
+        assert!(mig(&inst).is_empty());
+        assert!(r.skipped.iter().any(|s| s.contains("1.20.1 does not take HUD layouts")), "{:?}", r.skipped);
+        let _ = std::fs::remove_dir_all(&inst);
+
+        // Dawn: an Auto Sync group folder with Dawn's own config, abridged from the real file
+        let home = tmp("hud-dawn");
+        let dawn = home.join(".dawn");
+        put(
+            &dawn.join("profiles").join("p1").join("profile.json"),
+            &serde_json::json!({ "profile": { "id": "p1", "name": "Dawn Forge 1.8.9", "minecraftVersion": "1.8.9",
+                "settings": { "autoSyncMembership": { "kind": "Member", "groupId": "default" } } } }).to_string(),
+        );
+        let group = dawn.join("auto-sync").join("groups").join("default");
+        game_folder(&group, "feather/mc_options_v1.txt", LEGACY_OPTS);
+        let conf = group.join("feather").join("configuration");
+        put(&conf.join("current.profile"), "Default");
+        put(
+            &conf.join("profiles").join("Default.json"),
+            r#"{"**SelectedPresets**":{"module":{"id":"default","version":1,"fallback":false}},
+                "tablist":{"**ArbitraryData**":{}},
+                "fps":{"**ArbitraryData**":{},"hudAnchor":"top_center","hudRelativeY":"176.0"},
+                "toggleSprint":{"**ArbitraryData**":{},"enabled":"false"},
+                "cps":{"**ArbitraryData**":{},"enabled":"true"},
+                "someDawnOnlyMod":{"**ArbitraryData**":{},"enabled":"true"}}"#,
+        );
+        let roots = Roots { home: home.clone(), app_data: vec![home.clone()], minecraft: home.join("none") };
+        let src = detect_in(&roots).into_iter().find(|s| s.client == "Dawn").unwrap();
+        for v in VERSIONS {
+            let inst = tmp(&format!("hud-dawn-{v}"));
+            let r = run_import(&inst, &src, "p1", "Imported", &Flags::all(), &inst, v).unwrap();
+            let m = mig(&inst);
+            assert!(m.contains("module.toggle_movement=false") && m.contains("module.cps=true"), "{v}: {m}");
+            assert!(!m.contains("module.fps"), "{m}");
+            assert!(m.contains("migration.source=Dawn") && m.contains("migration.profile=Default"), "{m}");
+            assert!(r.skipped.iter().any(|s| s == "HUD positions from Dawn are not carried yet (fps)"), "{:?}", r.skipped);
+            let _ = std::fs::remove_dir_all(&inst);
+        }
+        // no Dawn config at all: one plain line, nothing staged
+        std::fs::remove_dir_all(&conf).unwrap();
+        let inst = tmp("hud-dawn-none");
+        let r = run_import(&inst, &src, "p1", "Imported", &Flags::all(), &inst, "1.8.9").unwrap();
+        assert!(mig(&inst).is_empty());
+        assert!(r.skipped.iter().any(|s| s == "HUD layout — no Dawn mod settings found for this profile"), "{:?}", r.skipped);
+        let _ = std::fs::remove_dir_all(&inst);
+        let _ = std::fs::remove_dir_all(&lunar);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// One import, for a real launch of the result: `SOUR_IMPORT_ONE = {"client", "root", "instance", "version"}`, plus an
+    /// optional `"profile"` (the source's mod profile; blank = its active one) and `"packs"` / `"worlds"` = false.
+    /// Writes the receipt beside the converted files and prints what was copied and skipped.
+    #[test]
+    fn import_one() {
+        let Ok(raw) = std::env::var("SOUR_IMPORT_ONE") else { return };
+        let cfg: Value = serde_json::from_str(&raw).unwrap();
+        let s = |k: &str| cfg[k].as_str().unwrap().to_string();
+        let source = Source::new(&s("client"), Some(PathBuf::from(s("root"))));
+        let instance = PathBuf::from(s("instance"));
+        let home = std::env::temp_dir();
+        let profile = cfg["profile"].as_str().unwrap_or("").to_string();
+        // "packs": false / "worlds": false skip the two copies that can run to tens of GB.
+        let flags = Flags { packs: cfg["packs"] != Value::Bool(false), worlds: cfg["worlds"] != Value::Bool(false), ..Flags::all() };
+        let r = run_import(&instance, &source, &profile, "Imported", &flags, &home, &s("version")).unwrap();
+        write_receipt(&instance, &source, &profile, &flags, &r, &s("version"));
+        println!("IMPORT_ONE copied: {:?}\nIMPORT_ONE skipped: {:?}", r.copied, r.skipped);
+    }
+
     /// Runs only with SOUR_PARITY_IMPORT = {"spec", "instances", "home", "out"} set; writes
     /// {"sources", "imports"} as JSON.
     #[test]
@@ -720,17 +1418,24 @@ mod tests {
         let mut imports = Vec::new();
         for (i, c) in spec["cases"].as_array().into_iter().flatten().enumerate() {
             let root = c["root"].as_str().unwrap_or("");
-            let source = Source {
-                client: c["client"].as_str().unwrap_or("null").into(),
-                root: (!root.is_empty()).then(|| PathBuf::from(crate::appearance::java_path(root))),
-            };
+            let source = Source::new(
+                c["client"].as_str().unwrap_or("null"),
+                (!root.is_empty()).then(|| PathBuf::from(crate::appearance::java_path(root))),
+            );
             let profile = c["profile"].as_str().unwrap_or("");
             let on = |k: &str| c[k] != Value::Bool(false);
-            let flags = Flags { game: on("gameSettings"), optifine: on("optifine"), servers: on("servers"), hud: on("hudLayout") };
+            let flags = Flags {
+                game: on("gameSettings"),
+                optifine: on("optifine"),
+                servers: on("servers"),
+                hud: on("hudLayout"),
+                packs: on("resourcePacks"),
+                worlds: on("worlds"),
+            };
             let instance = PathBuf::from(s("instances")).join(i.to_string());
-            match run_import(&instance, &source, profile, c["name"].as_str().unwrap_or("null"), &flags, &home) {
+            match run_import(&instance, &source, profile, c["name"].as_str().unwrap_or("null"), &flags, &home, "1.8.9") {
                 Ok(r) => {
-                    write_receipt(&instance, &source, profile, &flags, &r);
+                    write_receipt(&instance, &source, profile, &flags, &r, "1.8.9");
                     imports.push(json!({ "copied": r.copied, "skipped": r.skipped }));
                 }
                 Err(e) => imports.push(json!({ "error": format!("Import failed: {e}") })),

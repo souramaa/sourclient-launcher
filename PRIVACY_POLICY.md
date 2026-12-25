@@ -1,7 +1,7 @@
 # SourClient — Privacy Policy
 
-**Effective date:** 2026-11-30
-**Policy version:** `2026-11-30.1`
+**Effective date:** 2026-12-26
+**Policy version:** `2026-12-26.1`
 **Operator / data controller:** sourama (an individual, New Zealand)
 **Contact:** contact@sourclient.com
 **Official site:** https://sourclient.com
@@ -9,6 +9,10 @@
 This policy describes what the SourClient launcher, game-side mod, and backend actually
 collect and do with it. It is written against the real code paths (audited 2026-07-11);
 nothing is collected beyond what is listed here.
+
+**Changed on 2026-12-26 — performance data. This one IS new collection, and only from people who
+turn it on.** If you press Share, the launcher sends a weekly summary of how the game runs on your PC
+(section 1.1). It is off by default.
 
 **Changed on 2026-11-30:** Three things the game-side mod already did are now written down here.
 **Chat Translate** sends the chat text you ask to translate to our backend, which passes it to a
@@ -122,6 +126,7 @@ look up a SourClient user by username.
 | **Anti-tamper check** | Sent once by the game-side mod each time the game starts (`POST /client/hello`): the mod file's name and the name it gives itself, a SHA-256 fingerprint of the file, its build mark (a code that tells us which of our builds the file was made from, so a copy that was passed on can be traced to the build it came from), whether the SourClient launcher started it, the Minecraft version, and your Minecraft UUID | Finding renamed or redistributed copies of our mod (a copy is reported to us privately so we can act on it) | Yes — in a log of limited size; no IP address, hardware id or other detail is kept with it |
 | **Chat Translate** (only if you turn it on) | Sent by the game-side mod when a chat line is translated (`POST /translate`), whether you clicked the globe or it was translated automatically: the text of that line or of what you typed, the language to translate into, and your SourClient session so the daily limit can be counted. A line can be any chat the game shows you, including private and party messages | Translating it. The backend passes the text, and nothing about you, to its translation service (DeepL or Microsoft Translator) and shows you the answer | The text: no — translations are held in the backend's memory for a short while so a repeated line is not sent twice, and are gone when it restarts. A count of characters translated is kept per account per day, and one for the whole service per month |
 | **Launcher anti-tamper check** | Sent once by the launcher each time it starts (`POST /client/launcher-hello`): its version, operating system and processor type, a SHA-256 fingerprint of the launcher program and its file name, the product name, app id and logo fingerprint it was built with, an id of its build mark (none for a build made from source), the address of the backend it is set to use, and the UUID of the account you are signed in with (if any). At sign-in to our backend it also sends its version and a one-time proof of its build mark | Finding renamed, modified or rebuilt copies of our launcher (a copy is reported to us privately so we can act on it) | Yes — in a log of limited size; no IP address, hardware id or other detail is kept with it |
+| **Performance data** (only if you turn it on) | A weekly summary sent by the launcher: average FPS, 1% low and stutters; processor and its thread count, graphics card, driver, memory and operating system; game and client version, resolution and main video settings; minutes measured, in lobbies and in games; how busy the game's processor threads were; game memory used, its limit and memory cleanup pauses | Finding and fixing performance problems, and publishing typical FPS by hardware on sourclient.com | Yes, with the day it arrived, but without your username, UUID, IP address or any other ID. Reports are deleted after 90 days (see section 5 for backups) |
 | **Join date** | The first time your account contacts the backend | Your public card | Yes |
 | **Plan** (Free or Sour Gold) | Your entitlements | Your public card | Yes |
 | **Cosmetics you own and wear** | Your entitlements | Your public card | Yes |
@@ -186,7 +191,8 @@ can judge it, and staff read that copy. The copy is kept with the report (see se
   data-protection keystore (DPAPI), tied to your Windows user account, so the saved file is not
   readable if it is copied to another machine, another user, or a backup.
 - Launcher settings, instances, logs, and diagnostics are stored locally on your device
-  and are not uploaded.
+  and are not uploaded. If you turn on performance data, the summary described in 1.1 is sent. Your
+  logs are not.
 - Playtime is tracked locally **and**, while you are signed in, reported to the backend
   as a running total so it can appear on your public profile. (This line used to say
   playtime was not uploaded. It is — see 1.1 — and switching off the playtime detail on
@@ -235,7 +241,7 @@ name it is for, and we look that name up with Mojang to find the account's UUID,
 cosmetic is delivered to. We keep the UUID with the purchase, as for any purchase; we do not keep
 the email on our own servers - it stays in our Stripe account, as above.
 
-Also not collected: apart from the two anti-tamper checks above, no telemetry/analytics, no advertising identifiers, no behavioural
+Also not collected: apart from the two anti-tamper checks above, and performance data if you turn it on, no telemetry/analytics, no advertising identifiers, no behavioural
 profiling, no targeted advertising, and **nothing is ever shared with advertisers or data
 brokers.**
 
@@ -276,7 +282,9 @@ For users in the EU/UK, the GDPR/UK-GDPR may apply to the backend service
 (https://commission.europa.eu/law/law-topic/data-protection/reform/rules-business-and-organisations_en).
 Our legal bases are: **performance of a contract** (operating the cloak/account service
 you request, and the friends list and messages when you use them) and **legitimate interests**
-(rate limiting, abuse prevention, security logging, and acting on a reported conversation).
+(rate limiting, abuse prevention, security logging, and acting on a reported conversation), and
+**consent** (performance data). You can withdraw it at any time in the launcher under
+Settings > Privacy, which stops any further reports.
 
 ## 3. Children
 
@@ -350,6 +358,7 @@ We do not sell or rent personal information. Data is shared only:
 - **A reported conversation**: the copy of its last 50 messages is kept with the report for as
   long as the report is (the report queue is capped in size, and the oldest resolved reports go
   first), so that a decision made on it can be reviewed or appealed.
+- **Performance data**: 90 days, then deleted. Backups can keep a copy for about 15 more days.
 - Server logs (which may include IPs, UUIDs, usernames): rotated and kept no longer
   than 90 days.
 - **Creator Program applications**: while they are open, and for 12 months after a decision, so a
@@ -396,6 +405,9 @@ You can, at any time:
   being worked out, instead of having to choose between leaving it and deleting it.
 - Complain: in NZ, to the Office of the Privacy Commissioner (privacy.org.nz); in the
   EU/UK, to your local supervisory authority.
+
+Performance reports hold nothing that links them to you, so we can't find or delete one you already
+sent. They are deleted after 90 days, and backups can keep a copy for about 15 more days.
 
 We answer these within 30 days. There is no charge, and using any of them never costs you
 access to the Service or any part of it.

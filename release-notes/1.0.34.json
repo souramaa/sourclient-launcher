@@ -1,0 +1,12 @@
+{
+  "date": "2026-09",
+  "summary": "Real FOV numbers, zoom controls, party and friend auto-accept that works, and cleaner Hypixel games.",
+  "items": [
+    { "type": "fix", "text": "FOV Changer: Sprint, Speed, Slowness and Flying FOV are real FOVs now (like 110), and they actually apply - Sprint FOV used to be on all the time and Speed / Slowness never worked. Your old settings carry over." },
+    { "type": "feat", "text": "Zoom: set how fast it zooms in and out, how fast you look around while zoomed, and whether the camera glides while zoomed." },
+    { "type": "fix", "text": "Party and friend auto-accept work on Hypixel (they accept with /p join and /f accept)." },
+    { "type": "fix", "text": "The floating 'Playing BED WARS on MC.HYPIXEL.NET' tag that follows you around in Hypixel games is hidden." },
+    { "type": "fix", "text": "Urchin tag icons in chat are a bit bigger, sharper and line up with the name." },
+    { "type": "feat", "text": "Block Overlay outlines can be much thicker (up to 15)." }
+  ]
+}

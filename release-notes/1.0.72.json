@@ -1,0 +1,14 @@
+{
+  "date": "2026-10",
+  "summary": "1.21.11: the F3 frame graph costs far fewer frames.",
+  "items": [
+    {
+      "type": "perf",
+      "text": "1.21.11: the F3 frame time and tick graphs are drawn in a few pieces instead of about 1,500 separate bars. With the graph open the frame rate used to halve; now it barely moves. The graph looks the same."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11: Performance Tweaks > Frame Graph Only (off by default). With it on, F3+2 shows just the frame graphs without opening the whole F3 screen."
+    }
+  ]
+}

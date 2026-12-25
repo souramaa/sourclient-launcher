@@ -1,0 +1,10 @@
+{
+  "date": "2026-12",
+  "summary": "A quick fix for resizing and maximising the game window.",
+  "items": [
+    {
+      "type": "fix",
+      "text": "**Resizing the game window** works properly again. For some players, maximising or dragging the window left the game drawn small in one corner and running very slowly."
+    }
+  ]
+}

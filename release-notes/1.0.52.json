@@ -1,0 +1,50 @@
+{
+  "date": "2026-10",
+  "summary": "Wings are in the store, every one redrawn with a new flap, plus finer necklaces, glasses and charms, a Beta Tester cloak, a fix for friends' skins showing up white, and a Tab setting that stops stat lookups in Hypixel's main lobby.",
+  "items": [
+    {
+      "type": "feat",
+      "text": "Cosmetics: wings are in the store. Every pair is redrawn - feathered wings in a smooth and a fine pixel version, and every other wing with more detail - and they all flap the same way, from spread flat to a tight V and back."
+    },
+    {
+      "type": "feat",
+      "text": "Cosmetics: necklaces with a pendant, and nearly every pair of glasses, are now built at a much finer size, so the small details hold up close."
+    },
+    {
+      "type": "feat",
+      "text": "Cosmetics: new in the store - 15 Fine Charms (heart lockets, crown, sword, moon and star, yin yang, snowflake, rose and more), Cuban Link chains in gold and silver, an Iced Cuban, an Hourglass whose sand runs, Scanner Shades and a Pulse Band."
+    },
+    {
+      "type": "feat",
+      "text": "Cosmetics: chains and watches are drawn smooth instead of as big pixels."
+    },
+    {
+      "type": "feat",
+      "text": "Cosmetics: a Beta Tester cloak for beta testers, staff and developers."
+    },
+    {
+      "type": "fix",
+      "text": "Cosmetics: clicking something you are wearing takes it off, Reset in the preview takes everything off, and search shows one list across every category."
+    },
+    {
+      "type": "feat",
+      "text": "Tab: a Skip Main Lobby setting (off by default). When it is on, nobody's stats are looked up while you are in Hypixel's main lobby. Game lobbies, games and /stats work as before."
+    },
+    {
+      "type": "fix",
+      "text": "Tab: in big Hypixel lobbies, twice as many players' stats load."
+    },
+    {
+      "type": "feat",
+      "text": "Fight Health: a Show On Their Name Tag option puts your lead over your opponent's head."
+    },
+    {
+      "type": "fix",
+      "text": "Other players' skins no longer turn white, or show a patch of block textures, after GUI blur or motion blur has been used."
+    },
+    {
+      "type": "fix",
+      "text": "The Urchin icon in chat sits centred in its gap instead of touching the text."
+    }
+  ]
+}

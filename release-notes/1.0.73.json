@@ -1,0 +1,50 @@
+{
+  "date": "2026-10",
+  "summary": "1.8.9: Minemen Utils, private kill numbers, Magic Milk timer and a fixed Time Changer. 1.21.11: fewer draws for capes.",
+  "items": [
+    {
+      "type": "feat",
+      "text": "1.8.9: Minemen Utils. When a Minemen match counts down, everyone's stats are written in your chat without the stats menu opening. Hover a line to see every stat. Anyone whose stats are exactly yours is marked NICKED. Off by default."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: Respawn Timer and Spawn Protection Timer HUDs for Minemen. They show how long until a player you killed respawns, and how long until their spawn protection runs out."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: Kill Messages (Hypixel). Your final kills and bed breaks show your lifetime number (\"was YourName's final #4,651\") on your screen only, so the lobby is not told. The number is yellow and the colour can be changed. You can also set your own kill message wording."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: Magic Milk Timer HUD for Bed Wars. It counts down your trap immunity from the moment you finish drinking."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: Potion Status can show potion bottles instead of effect icons, and can draw the icons next to the expiry reminder under your crosshair."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: Denicker (Hypixel, off by default). It spots nicked players in tab and makes a best guess at who they are. /denick lists them."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: Time Changer nudge keys work now. Holding a key slides the time and it stays there until you change the mode. The keys work while you move and sprint, accept mouse buttons and key combinations, and no longer fire while you type in chat."
+    },
+    {
+      "type": "feat",
+      "text": "Sign-in dialogs (in the launcher and in game) have a \"Use my browser instead\" button."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: every vanilla cape on screen is drawn in one go, so busy lobbies use fewer draws."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: Performance Tweaks turns on the draw buffer pool by itself on older AMD graphics drivers (before 22.7.1), where it helps."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: cloak checks run on one kept background thread instead of starting new ones."
+    }
+  ]
+}

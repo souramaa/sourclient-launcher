@@ -19,6 +19,37 @@ use std::process::{Command, Stdio};
 
 pub fn com_init() {}
 
+/// A command for one of the DESKTOP's own programs (zenity, kdialog, xdg-open, a file manager, wl-copy, xclip).
+///
+/// Inside the AppImage, AppRun and its GTK hook point a dozen variables into the bundle - GTK_PATH,
+/// GDK_PIXBUF_MODULE_FILE, GSETTINGS_SCHEMA_DIR, GIO_MODULE_DIR, XDG_DATA_DIRS, LD_LIBRARY_PATH... - and a child
+/// inherits them. The host's zenity then loads the bundle's GTK modules against its own GTK and dies before a
+/// window opens. So any variable
+/// that mentions $APPDIR loses those entries, or goes entirely when nothing else is left in it.
+fn host(program: &str) -> Command {
+    let mut c = Command::new(program);
+    if let Some(appdir) = std::env::var("APPDIR").ok().filter(|d| !d.is_empty()) {
+        for (key, value) in std::env::vars() {
+            if let Some(kept) = without_appdir(&value, &appdir) {
+                if kept.is_empty() {
+                    c.env_remove(&key);
+                } else {
+                    c.env(&key, kept);
+                }
+            }
+        }
+    }
+    c
+}
+
+/// `value` with every `:`-separated entry inside `appdir` dropped; None when it never mentions `appdir`.
+fn without_appdir(value: &str, appdir: &str) -> Option<String> {
+    if !value.contains(appdir) {
+        return None;
+    }
+    Some(value.split(':').filter(|p| !p.is_empty() && !p.starts_with(appdir)).collect::<Vec<_>>().join(":"))
+}
+
 /// The calling thread only (Linux applies setpriority(PRIO_PROCESS, tid) per thread), like
 /// Windows' THREAD_PRIORITY_LOWEST: thumbnail and scan work must not compete with a running game.
 #[cfg(not(target_os = "macos"))]
@@ -44,7 +75,7 @@ const OPENER: &str = "xdg-open";
 
 /// `xdg-open` (`open` on a Mac), detached. Whatever the desktop maps the file or folder to.
 pub fn open(path: &str) -> Result<(), String> {
-    Command::new(OPENER)
+    host(OPENER)
         .arg(path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -61,7 +92,7 @@ pub fn open(path: &str) -> Result<(), String> {
 #[cfg(not(target_os = "macos"))]
 pub fn open_folder(path: &str) -> Result<(), String> {
     let uri = crate::shots::file_uri(path);
-    let shown = Command::new("dbus-send")
+    let shown = host("dbus-send")
         .args(["--session", "--print-reply", "--dest=org.freedesktop.FileManager1", "--type=method_call", "/org/freedesktop/FileManager1", "org.freedesktop.FileManager1.ShowFolders"])
         .arg(format!("array:string:{uri}"))
         .arg("string:")
@@ -75,7 +106,7 @@ pub fn open_folder(path: &str) -> Result<(), String> {
     }
     for fm in ["nautilus", "dolphin", "nemo", "thunar", "caja", "pcmanfm", "pcmanfm-qt", "spacefm", "konqueror"] {
         if has(fm) {
-            let started = Command::new(fm).arg(path).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+            let started = host(fm).arg(path).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
             if started.is_ok() {
                 return Ok(());
             }
@@ -182,7 +213,7 @@ fn run_picker(title: &str, start: Option<&str>, label: &str, patterns: &[String]
     let globs = globs(patterns);
     let mut command = match tool().ok_or(NO_PICKER)? {
         Tool::Zenity => {
-            let mut c = Command::new("zenity");
+            let mut c = host("zenity");
             c.arg("--file-selection").arg(format!("--title={title}"));
             if folder {
                 c.arg("--directory");
@@ -200,7 +231,7 @@ fn run_picker(title: &str, start: Option<&str>, label: &str, patterns: &[String]
             c
         }
         Tool::Kdialog => {
-            let mut c = Command::new("kdialog");
+            let mut c = host("kdialog");
             c.arg("--title").arg(title);
             if folder {
                 c.arg("--getexistingdirectory").arg(start.unwrap_or("."));
@@ -216,11 +247,20 @@ fn run_picker(title: &str, start: Option<&str>, label: &str, patterns: &[String]
             c
         }
     };
-    let out = command.stdin(Stdio::null()).stderr(Stdio::null()).output().map_err(|e| e.to_string())?;
+    // stderr is kept: it used to go to /dev/null, so a picker that died on start left no trace anywhere.
+    let out = command.stdin(Stdio::null()).output().map_err(|e| format!("file picker: {e}"))?;
+    let err = String::from_utf8_lossy(&out.stderr);
+    let err = err.trim();
+    if !err.is_empty() {
+        eprintln!("[picker] {}", err.lines().rev().take(6).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(" | "));
+    }
     match out.status.code() {
         Some(0) => Ok(String::from_utf8_lossy(&out.stdout).lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect()),
         Some(1) => Ok(Vec::new()),
-        other => Err(format!("file picker exited with {other:?}")),
+        other => Err(match err.lines().last() {
+            Some(last) => format!("The file picker could not open ({}): {last}", other.map_or("crashed".to_string(), |c| format!("exit {c}"))),
+            None => format!("The file picker could not open ({})", other.map_or("crashed".to_string(), |c| format!("exit {c}"))),
+        }),
     }
 }
 
@@ -232,6 +272,19 @@ pub fn pick_file(_owner: isize, title: &str, start_in: Option<&str>, exts: &[&st
 
 pub fn pick_folder(_owner: isize) -> Result<Option<String>, String> {
     Ok(run_picker("Add a screenshots folder", None, "", &[], false, true)?.into_iter().next())
+}
+
+pub fn pick_folder_titled(_owner: isize, title: &str) -> Result<Option<String>, String> {
+    Ok(run_picker(title, None, "", &[], false, true)?.into_iter().next())
+}
+
+/// Several files at once: the clipboard's file-list form is Windows-only here, so off Windows the first
+/// picture is copied and the page is told.
+pub fn copy_files(files: &[String]) -> Result<(), CopyError> {
+    match files.first() {
+        Some(f) => copy_image(f),
+        None => Err(CopyError::Unreadable),
+    }
 }
 
 /// `appearance::win::pick_many`: `spec` is Windows' "*.png;*.jpg" form.
@@ -297,11 +350,11 @@ pub fn copy_image(path: &str) -> Result<(), CopyError> {
     };
     let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
     let mut command = if wayland && has("wl-copy") {
-        let mut c = Command::new("wl-copy");
+        let mut c = host("wl-copy");
         c.arg("--type").arg(mime);
         c
     } else if has("xclip") {
-        let mut c = Command::new("xclip");
+        let mut c = host("xclip");
         c.args(["-selection", "clipboard", "-t", mime, "-i"]);
         c
     } else {
@@ -413,6 +466,15 @@ pub fn recycle(path: &str) -> Result<(), RecycleError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn appimage_entries_leave_host_programs_alone() {
+        let app = "/tmp/.mount_SourClXYZ";
+        assert_eq!(without_appdir("/usr/share:/usr/local/share", app), None);
+        assert_eq!(without_appdir(&format!("{app}/usr/share:/usr/share"), app).as_deref(), Some("/usr/share"));
+        assert_eq!(without_appdir(&format!("{app}/usr/lib/gtk-3.0"), app).as_deref(), Some(""));
+        assert_eq!(without_appdir(&format!("/usr/bin:{app}/usr/bin::/bin"), app).as_deref(), Some("/usr/bin:/bin"));
+    }
 
     #[test]
     fn globs_take_every_form() {

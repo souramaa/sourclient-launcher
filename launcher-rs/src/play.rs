@@ -538,13 +538,14 @@ fn install(app: &AppHandle) -> Result<(String, Value), Stop> {
         crate::run::Installed::Declined => {
             abort_if_cancelled()?;
             // The step's own reason is already in the launch log.
-            Err(Stop::Failed("Sour Client could not get the game files ready. The launch log says which step stopped.".into()))
+            Err(Stop::Failed("Could not prepare the game files. Check the launch log for details.".into()))
         }
     }
 }
 
 /// The launch, step by step.
 fn run(app: &AppHandle) -> Result<(), Stop> {
+    crate::log::mark();
     abort_if_cancelled()?;
     push(app, stage_body("session", "Checking your session…"));
     crate::launchsession::run(app, &|line| emit_line(app, line)).map_err(Stop::Failed)?;
@@ -559,7 +560,7 @@ fn run(app: &AppHandle) -> Result<(), Stop> {
         crate::run::Launched::Started(s) => s,
         crate::run::Launched::Failed(why) => return Err(Stop::Failed(why)),
         crate::run::Launched::Declined => {
-            return Err(Stop::Failed("Sour Client could not start Minecraft. The launch log says which step stopped.".into()));
+            return Err(Stop::Failed("Could not start Minecraft. Check the launch log for details.".into()));
         }
     };
     let instance = crate::launch::jstr(&s.adopt["instance"]);
@@ -672,6 +673,19 @@ fn watch(app: &AppHandle, game: Arc<Game>, track: mpsc::Receiver<Value>) {
     if crate::discord::owned() {
         crate::discord::game_ended();
     }
+    // The game closed itself to restart: Play again for the same
+    // profile, through the whole launch, so the beta library, session and core mods are prepared exactly as before.
+    // Before gamesEnded, so a "close the launcher when games end" setting does not close the one that relaunches.
+    if take_restart_request(&game.instance) {
+        crate::slog!("[play] game pid {} asked for a restart - launching {:?} again", game.proc.pid, game.profile);
+        match relaunch(app, &game.profile) {
+            None => return,
+            Some(why) => {
+                crate::slog!("[play] restart refused: {why}");
+                push(app, error_body(&format!("Minecraft closed to restart, but could not start again: {why}")));
+            }
+        }
+    }
     if still_up == 0 {
         crate::shell::handle_command(app, json!({ "cmd": "gamesEnded" }));
     }
@@ -682,6 +696,47 @@ fn watch(app: &AppHandle, game: Arc<Game>, track: mpsc::Receiver<Value>) {
     };
     emit(app, 0.0, Some(&status), false);
     push(app, live_state(app));
+}
+
+/// The file a game writes just before it closes itself to be started again (`VulkanOptIn.requestRestart`).
+pub const RESTART_REQUEST: &str = "restart-request.txt";
+
+/// True once for a restart request the game wrote in the last two minutes; an older one is a leftover (a game that
+/// asked and was then killed, a launcher that was closed meanwhile) and is only removed.
+fn take_restart_request(instance: &str) -> bool {
+    if instance.is_empty() {
+        return false;
+    }
+    let file = std::path::Path::new(instance).join("sourclient").join(RESTART_REQUEST);
+    let fresh = std::fs::metadata(&file)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age < Duration::from_secs(120));
+    let existed = file.is_file();
+    if existed {
+        let _ = std::fs::remove_file(&file);
+    }
+    existed && fresh
+}
+
+/// Plays `profile` again: makes it the active profile if the launcher moved on, then the Play button's own start.
+/// None = started, else why not.
+fn relaunch(app: &AppHandle, profile: &str) -> Option<String> {
+    let state = hub_state(app);
+    let active = state["activeProfileId"].as_str().unwrap_or("");
+    let id = state["profiles"].as_array().and_then(|l| l.iter().find(|p| p["name"].as_str() == Some(profile))).and_then(|p| p["id"].as_str());
+    match id {
+        None => return Some(format!("the profile \"{profile}\" is gone")),
+        Some(id) if id != active => {
+            let set = vec![(vec!["activeProfileId".to_string()], json!(id))];
+            if let Err(e) = tauri::async_runtime::block_on(crate::actions::set_many(app, set)) {
+                return Some(format!("could not select \"{profile}\": {e}"));
+            }
+        }
+        Some(_) => {}
+    }
+    tauri::async_runtime::block_on(start(app, None))
 }
 
 /// Not stopped by the player, a non-zero exit, and no `status=ready` in the
@@ -791,6 +846,27 @@ status = Ready
         std::fs::write(&ready, "status=starting
 ").unwrap();
         assert!(crashed_before_ready(&ready, 1, false));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_restart_request_is_taken_once_and_only_when_fresh() {
+        let dir = std::env::temp_dir().join(format!("sour-restart-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file = dir.join("sourclient").join(RESTART_REQUEST);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let instance = dir.to_string_lossy().to_string();
+        assert!(!take_restart_request(&instance), "no file, no restart");
+        std::fs::write(&file, "requested").unwrap();
+        assert!(take_restart_request(&instance));
+        assert!(!file.exists(), "taken = removed");
+        assert!(!take_restart_request(&instance), "only once");
+        std::fs::write(&file, "requested").unwrap();
+        let old = std::time::SystemTime::now() - Duration::from_secs(600);
+        std::fs::File::options().write(true).open(&file).unwrap().set_modified(old).unwrap();
+        assert!(!take_restart_request(&instance), "a leftover from long ago is not a restart");
+        assert!(!file.exists(), "but it is cleared");
+        assert!(!take_restart_request(""));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

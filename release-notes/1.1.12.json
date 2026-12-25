@@ -1,0 +1,22 @@
+{
+  "date": "2026-11",
+  "summary": "1.21.11: Extra Optimisations does more. Three shader speed-ups that were experiments are now part of it, enchanted armour is cheaper to draw, particles inside closed rooms you cannot see into are skipped, and Urchin only looks up real accounts.",
+  "items": [
+    {
+      "type": "perf",
+      "text": "1.21.11: Extra Optimisations now includes Skin Cutout Under Shaders, Mob Sheet Under Shaders and Shadow Pass Sharing, which used to be experiments. Their rows are gone from the Performance tab. In our test with 64 armoured, enchanted mobs on screen it ran about 40% faster with no shader pack and about 25% faster with BSL or Complementary."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: Enchanted armour draws its glint in the same pass as the armour itself, instead of drawing the whole model a second time. Part of Extra Optimisations."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: Particles in closed-off places you cannot see into, such as a sealed room behind a wall, are skipped. Part of Extra Optimisations."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: Urchin only looks up real player accounts, the same as 1.8.9 since 1.1.11, so nicked players stop using up your Urchin key."
+    }
+  ]
+}

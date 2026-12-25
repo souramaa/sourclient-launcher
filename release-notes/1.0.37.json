@@ -1,0 +1,16 @@
+{
+  "date": "2026-10",
+  "summary": "Three new mods - Pack Tweaker, Barrier Outlines and Water - crisp motion blur again, and a Dynamic Gap that only opens on a target you can hit.",
+  "items": [
+    { "type": "feat", "text": "Pack Tweaker: borderless glass, so a glass wall reads as one clean pane, and recolour wool, clay, glass, leaves, stone and more on top of any resource pack." },
+    { "type": "feat", "text": "Barrier Outlines: see barrier blocks as an outline, a coloured fill or the creative barrier icon, with colour, thickness and range settings." },
+    { "type": "feat", "text": "Water: pick a tint colour and opacity for water, and make underwater fog clearer or recolour it." },
+    { "type": "fix", "text": "Motion blur is crisp again instead of a blurry haze, and no longer turns the whole screen white when OptiFine Fast Render is on." },
+    { "type": "fix", "text": "Crosshair Dynamic Gap now opens only when your crosshair is on a player or mob close enough to hit, not while you move." },
+    { "type": "fix", "text": "Your own sound files play even if they were renamed (an .ogg called .wav works), changing a Sound Type plays it once so you can hear it, and chat tells you if a file is missing or in a format that can't play." },
+    { "type": "feat", "text": "Hitboxes reach up to 256 blocks (default 128)." },
+    { "type": "fix", "text": "Urchin's chat tag icon has room before the colon and no longer covers the tag name in its tooltip." },
+    { "type": "fix", "text": "The Spotify widget keeps trying for the album cover when Spotify sends it late, instead of showing the music note for the whole song." },
+    { "type": "fix", "text": "Holding a movement key through a lobby or world swap keeps you moving - no need to let go and press again." }
+  ]
+}

@@ -43,7 +43,7 @@ const WORKERS: usize = 4;
 /// Where a `.mrpack` may send us for a file (Modrinth's own allow list for packs on their site).
 const HOSTS: [&str; 5] = ["cdn.modrinth.com", "github.com", "raw.githubusercontent.com", "gitlab.com", "objects.githubusercontent.com"];
 /// File names in `mods/` that are Sour Client's own; a pack never replaces them.
-const OURS: [&str; 4] = ["sourclient-core-", "perf12111-", "extra189-", "sourclient-"];
+const OURS: [&str; 5] = ["sourclient-core-", "perf12111-", "perf263-", "extra189-", "sourclient-"];
 /// Windows device names: `CON.txt` opens the console, not a file.
 const DEVICES: [&str; 22] = [
     "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6",
@@ -216,7 +216,7 @@ pub fn mrpack(index: &Value, entries: &[String], mut is_link: impl FnMut(&str) -
     let deps = &index["dependencies"];
     let mc = deps["minecraft"].as_str().unwrap_or("").to_string();
     if mc.is_empty() {
-        return Err("This pack does not say which Minecraft version it is for.".into());
+        return Err("This pack has no Minecraft version set.".into());
     }
     let mut warnings = Vec::new();
     let known = ["minecraft", "forge", "neoforge", "fabric-loader", "quilt-loader"];
@@ -441,8 +441,8 @@ async fn start(app: &AppHandle, request: &Value, state: &Value) -> Result<String
     drop(guard);
     let wanted = request["name"].as_str().filter(|n| !n.trim().is_empty()).map(clean_name).unwrap_or_else(|| plan.name.clone());
     let name = crate::imports::unique_name(&wanted, &names(state));
-    let made = crate::profiles::create_imported_profile(app, &name).await?;
-    let Some(instance) = made["importInstance"].as_str().map(PathBuf::from) else { return Ok(json!({ "error": "The profile could not be made." }).to_string()) };
+    let made = crate::profiles::create_imported_profile(app, &name, None).await?;
+    let Some(instance) = made["importInstance"].as_str().map(PathBuf::from) else { return Ok(json!({ "error": "The profile could not be created." }).to_string()) };
     if let Some(e) = made["importError"].as_str() {
         return Ok(json!({ "error": e }).to_string());
     }

@@ -1,0 +1,19 @@
+{
+  "date": "2026-09",
+  "summary": "Big FPS gains in busy worlds, a weather changer, a reworked chat, per-mode /stats, and launcher polish.",
+  "items": [
+    { "type": "perf", "text": "Worlds draw far faster: terrain is now drawn in a fraction of the draw calls, up to about 86% more FPS on big render distances. Chests, signs, name tags and skulls are cheaper too." },
+    { "type": "feat", "text": "Weather Changer: make the world clear, rainy, snowy or stormy for you only, with intensity, splash/sound and a cycle key. The server's weather is not changed." },
+    { "type": "feat", "text": "Chat: a None / All / Party / Guild / PM slider above the chat box. Picking a channel filters chat and, on Hypixel, types into that channel (/ac, /pc, /gc, /r)." },
+    { "type": "feat", "text": "Chat: hover a message for copy and delete buttons, a search button that opens into a search bar, and a rounded chat box." },
+    { "type": "feat", "text": "Chat stays open, with your half-typed message, when the server respawns you, moves you to another game or puts you in spectator." },
+    { "type": "feat", "text": "/stats <player> <mode>: Bed Wars Solos, Doubles, Threes, Fours, 4v4 and the Dreams modes (Rush, Ultimate, Lucky Blocks, Armed, Voidless, Swappage, Castle). \"/stats solos\" on its own looks you up." },
+    { "type": "feat", "text": "Pre-game lobbies: anyone who types in chat gets their stats and Urchin tags shown to you, since names are hidden in tab there." },
+    { "type": "feat", "text": "Item Resize: resize your hand, and item icons in your inventory, chests and hotbar." },
+    { "type": "feat", "text": "AutoGG: an optional second message, sent after its own delay." },
+    { "type": "fix", "text": "Height limits: shown on the next game on the same map and shared between players, and hidden again once you are back under the limit (with a toggle to hide them in lobbies)." },
+    { "type": "fix", "text": "Urchin's \"don't announce in lobbies\" no longer silences games too. Copying a chat message no longer grabs its neighbours. Hypixel Teams shows your teammates while you are nicked." },
+    { "type": "fix", "text": "Imports from Lunar and Badlion read the files that used to fail, and you can pick which profile to import. Renaming a profile keeps its folder." },
+    { "type": "feat", "text": "Launcher: recent sessions now sit inside the playtime card on Home. Custom accent colours and backgrounds are part of Sour Gold." }
+  ]
+}

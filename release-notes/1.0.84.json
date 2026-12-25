@@ -1,0 +1,34 @@
+{
+  "date": "2026-10",
+  "summary": "1.21.11: scroll tall tooltips, back to the title screen after a crash, an instant server list, a cheaper menu blur, and three new performance mods.",
+  "items": [
+    {
+      "type": "feat",
+      "text": "1.21.11: Tooltip Scroll - a tooltip taller than the screen (long lore, Skyblock items) can be scrolled with the mouse wheel. Normal tooltips are untouched."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11: Crash Recovery - if the game crashes while you play, the world is saved and you go back to the title screen instead of the game closing."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: Fast Server List - servers are pinged in parallel, addresses are remembered, and reopening the list shows the last answers straight away while it refreshes."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: the blur behind menus is worked out at half resolution - about four times less graphics card work with a menu open, same look."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: less Java garbage when drawing players and mobs (model poses are reused). Smoother 1% lows."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: Async Logger, OptiPainting Reloaded and FastQuit are now part of the performance mod set."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11: Beta Debug > Experiments gains Shared Part Rotation and Render Thread Priority (off by default, for testing on slower CPUs)."
+    }
+  ]
+}

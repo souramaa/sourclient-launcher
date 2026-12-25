@@ -1,0 +1,54 @@
+{
+  "date": "2026-10",
+  "summary": "A cleaner look for 1.8.9 (new font, new icons, glass menus), Clips to save the last moments of your game, an optional Run on Java 21 for more FPS, and quicker, safer updates.",
+  "items": [
+    {
+      "type": "feature",
+      "text": "1.8.9: a fresh look across the menus - the Geist font, a new icon set, crisp glass panels and buttons, and the logo beside SOUR CLIENT as one mark. Multiplayer and Singleplayer show their page name in the top bar."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: Clips - press a key to save the last few seconds of your game as a video (5 to 300 seconds, up to 4K and 240 fps). A small popup shows the clip once it is saved."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: Run on Java 21 - a new switch on each 1.8.9 profile that runs the game on a newer Java for higher and steadier FPS. Off by default. If the game fails to start on it, the switch turns itself back off and the next launch uses the normal Java."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: Jump Reset and W-Tap practice sounds, each with its own switch, sound and volume. Off by default."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: Nick Hider now hides your name in on-screen titles too, such as a VICTORY screen."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: the Esc menu fades out again when you close it."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: opening a resource pack folder for the first time no longer freezes the game, and the folder slides in as it should."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: the logo on the connecting and disconnected screens is smaller and sits just above the text."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: the selected tab in page headers and settings is easier to see, and the chat list's highlight no longer runs under its scroll bar."
+    },
+    {
+      "type": "perf",
+      "text": "1.8.9: less memory churn while drawing chests, signs and crowds of entities, which means fewer stutters."
+    },
+    {
+      "type": "feature",
+      "text": "1.21.11: a Run on Java 25 switch on Fabric profiles in the launcher. Off by default."
+    },
+    {
+      "type": "fix",
+      "text": "Launcher: updates now install over the existing version instead of uninstalling it first, so your taskbar pin and shortcuts stay put. The Restart to update window shows what is in the update."
+    }
+  ]
+}

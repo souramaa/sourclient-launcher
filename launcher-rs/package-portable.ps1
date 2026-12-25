@@ -69,6 +69,13 @@ $mainRoot = Split-Path -Parent ((& git -C $repo rev-parse --path-format=absolute
 $bundled = Join-Path $mainRoot 'bundled-mods'
 if (Test-Path $bundled) { Copy-Item -Recurse $bundled (Join-Path $Out 'bundled-mods') }
 else { Write-Warning "No $bundled - the package has no core mod and cannot launch a game" }
+# Beta versions' jars come from the backend to beta accounts only (betajar.rs) - never in the installer, whose
+# contents are public. 26.3 stays beta for 1.2.12. Keep in step with tools\pin-bundled-mods.ps1.
+# 1.12.2 and 1.20.1 are developer-only test builds that were never launch-proved. The installer carried them up to 1.2.13.
+foreach ($beta in @('sour-fabric-26.3', 'sour-forge-1.12.2', 'sour-forge-1.20.1')) {
+    $b = Join-Path (Join-Path $Out 'bundled-mods') $beta
+    if (Test-Path $b) { Remove-Item -Recurse -Force $b; Write-Host "Left out of the package (beta or test only): bundled-mods\$beta" }
+}
 
 $size = (Get-ChildItem -Recurse $Out | Measure-Object Length -Sum).Sum / 1MB
 Write-Host ("Portable launcher {0} at {1}: {2:N0} MB (exe {3:N1} MB)" -f $version, $Out, $size, ((Get-Item $exe).Length / 1MB))

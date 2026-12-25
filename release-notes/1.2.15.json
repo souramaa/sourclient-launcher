@@ -1,0 +1,22 @@
+{
+  "date": "2026-12",
+  "summary": "Fixes Java downloads after an outage at Adoptium, and adds a Logs button to every profile.",
+  "items": [
+    {
+      "type": "fix",
+      "text": "**Java downloads.** Adoptium, the service Java was downloaded from, went offline on 24 December after a security incident. This stopped Minecraft from starting on PCs without Java. Java now downloads from Azul."
+    },
+    {
+      "type": "feature",
+      "text": "**Logs button.** Open a profile’s logs from its page or right-click menu."
+    },
+    {
+      "type": "improvement",
+      "text": "**Failed launches** now show a message you can click to open the log."
+    },
+    {
+      "type": "change",
+      "text": "**Discover** asks for your default profiles once. Until you select some, it asks each time you add a mod."
+    }
+  ]
+}

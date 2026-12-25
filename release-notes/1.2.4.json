@@ -1,0 +1,30 @@
+{
+  "date": "2026-11",
+  "summary": "Cheat Detector, Denicker and Replay Mod are now in everyone's 1.8.9 mod list. Clips cost less FPS, Replay Mod has its own keys, and a few fixes from #suggestions.",
+  "items": [
+    {
+      "type": "fix",
+      "text": "1.8.9: Cheat Detector, Denicker and Replay Mod now show up for everyone. 1.2.3 said they were there, but they only switched on for us. Sorry about that."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9 Clips: the colour conversion now runs on your graphics card and FFmpeg runs at a lower priority, so recording takes less from your game."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9 Replay Mod: Pause / Resume and Stop / Start keys (set them in the Replay Mod page), and its pop-ups are Sour Client's own top-right notifications."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9 Replay Mod: turning it off stops a running recording (it is still saved), and it is not loaded at all from your next launch. Turning it on mid-game tells you when recording starts."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: Pre-Game Chat Stats no longer prints into a game that has already started."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: OptiFine's zoom key works again when you set your own key for it. Only its default C is taken while Sour Client's Zoom uses that key."
+    }
+  ]
+}

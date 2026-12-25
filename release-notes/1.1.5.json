@@ -1,0 +1,42 @@
+{
+  "date": "2026-11",
+  "summary": "1.8.9: Colour Saturation, waypoint sky beams, Bed Wars shop clicks, teammates on other servers, and a fix for Clips on AMD. The launcher's Cosmetics tab no longer flashes 'store not open'.",
+  "items": [
+    {
+      "type": "feature",
+      "text": "1.8.9: Colour Saturation (Visuals) - makes the world's colours stronger or softer. Menus and the HUD keep their own colours."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: Waypoints can show a Sky Beam, a column of light you can see from far away."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: Hypixel Utils > Bed Wars Shop (both off by default): Quick Shop Clicks buys with a left click the way a middle click does, so nothing sits on your cursor on high ping, and Ignore Shop Panes stops a missed click on the glass panes from switching category."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: Tab completes player names in Hypixel commands."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: Team > Other Servers - finds your teammates by name colour on servers other than Hypixel (HCF and the like), for the team widget and the arrows."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: Clips record on AMD graphics cards - saving no longer says 'Nothing recorded yet'."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: HUD backgrounds no longer vanish when the HUD is cached."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: the Bed Wars 1900 Amethyst Prime star is dark grey, like Hypixel's. The attack indicator is smaller and hides once you're ready, by default."
+    },
+    {
+      "type": "fix",
+      "text": "Launcher: the Cosmetics tab no longer flashes 'the store is not open' while it loads, says plainly when an account owns nothing yet, and updates straight away when you switch accounts."
+    }
+  ]
+}

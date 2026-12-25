@@ -39,6 +39,7 @@ window.D = {
     { n: 'mossy_rook', st: 'Last online 3 days ago', on: 0 },
     { n: 'reed_whistle', st: 'Last online 5 days ago', on: 0 },
   ],
+  days: [0, 40, 95, 0, 0, 30, 120, 75, 60, 0, 45, 88, 140, 20, 0, 0, 65, 110, 90, 35, 0, 58, 74, 121, 168, 192, 221, 8],
   week: [['M', 58], ['T', 74], ['W', 121], ['T', 168], ['F', 192], ['S', 221], ['S', 8]],
   sessions: [
     { srv: 'No server', when: 'Sun 8 Nov, 13:56', prof: 'Modern', len: '8m' },
@@ -121,7 +122,7 @@ window.IC = {
   plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   dots: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
-  play: '<path d="M7 4.5v15l12-7.5z" fill="currentColor" stroke="none"/>',
+  play: '<path d="M8 5.8v12.4l9.6-6.2z" fill="currentColor" stroke-width="2.2" stroke-linejoin="round"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/>',
   folder: '<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2.5h9A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/>',
   trash: '<path d="M4 7h16M9 7V4.5h6V7M6 7l1 13h10l1-13"/>',

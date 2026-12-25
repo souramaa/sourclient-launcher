@@ -1,0 +1,10 @@
+{
+  "date": "2026-10",
+  "summary": "Custom sounds: more .wav files play, they can be made louder, and the win sound is no longer skipped. The Spotify album cover no longer disappears after a pause.",
+  "items": [
+    { "type": "fix", "text": "Sounds: your own .wav files play in more formats. Files saved as 24-bit or 32-bit, or straight out of an online converter, used to fall back to Pling." },
+    { "type": "feat", "text": "Sounds: Moment Sound Volume now goes up to 200, to make a quiet file louder. It follows Minecraft's Master Volume only, not the Players slider." },
+    { "type": "fix", "text": "Sounds: the win sound is no longer skipped when it lands right after a final kill, and a block-hit sound no longer cancels the final kill sound that follows it." },
+    { "type": "fix", "text": "Spotify: the album cover could disappear after pausing and stay gone until the next song. It now comes back by itself." }
+  ]
+}

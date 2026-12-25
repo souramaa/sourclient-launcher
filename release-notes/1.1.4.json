@@ -1,0 +1,34 @@
+{
+  "date": "2026-10",
+  "summary": "1.21.11: Clips with game sound, a smoother attack cooldown ring, a loading screen, and a round of fixes and small fps gains.",
+  "items": [
+    {
+      "type": "feature",
+      "text": "1.21.11: Clips - press a key to save the last moments of your game as a video, or use Start / Stop Recording to keep everything until you press it again. Records the game's own sound only (not Discord or music), uses your graphics card's video encoder, and shows a save popup with a thumbnail."
+    },
+    {
+      "type": "feature",
+      "text": "1.21.11: Hide Chat Verification Popup - drops the 'chat messages can't be verified' warning when you join a server."
+    },
+    {
+      "type": "feature",
+      "text": "1.21.11: Use Built-in Shaders in Settings > Resource Packs (off by default) - takes every shader file from your highest pack that has one."
+    },
+    {
+      "type": "feature",
+      "text": "1.21.11: a loading screen before the game opens, like 1.8.9's, and a Stack on Launcher Icon option for the taskbar."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: the attack cooldown ring is redrawn - centred, crosshair-sized and a smooth circle."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: the game window gets its own taskbar button again, the reset / confirm popup is a proper card instead of a black box, and the first inventory open no longer stutters."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: small fps gains that add up - cheaper entity visibility checks, less work for armour stands, name tags and shader-pack checks every frame."
+    }
+  ]
+}

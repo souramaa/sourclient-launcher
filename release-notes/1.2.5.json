@@ -1,0 +1,98 @@
+{
+  "date": "2026-11",
+  "summary": "1.21.11 gets the new Sour Client menus from 1.8.9. 1.8.9 gets a keyboard page for your keybinds, session periods with /daily /weekly /monthly, each player's own prestige look, new Cheat Detector checks and a long list of fixes from #suggestions.",
+  "items": [
+    {
+      "type": "feat",
+      "text": "1.21.11: the new Sour Client menus, matching 1.8.9. The box is on by default, the title screen shows Minecraft's own panorama, and the loading screen has your menu picture behind the logo. Friends, Cosmetics with Skins, the Escape Menu Editor, the HUD editor, the crosshair editor, notifications and the welcome tour all work the way they do on 1.8.9."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9 Keybinds: Settings > Keybinds > Keyboard editor shows a keyboard and mouse with what every key does. Click a key to rebind it, or use the list of every action grouped by mod."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9 Session Tracker: Session, Today, Week and Month buttons with a Reset, and a key to cycle them. /daily, /weekly and /monthly print a table of your Bed Wars stats for that period, for any mix of solos, doubles, threes and fours."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9 LevelHead and tab: everyone's star shows the look they picked in Hypixel's Prestige Customizer. That includes their colour scheme, star icon, brackets, and bold or underline."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9 Multiplayer: move servers up and down the list like resource packs, with the arrows on hover or by dragging a server where you want it."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9 Player Search: a lookup you type prints a neat card with everything lined up, like /daily."
+    },
+    {
+      "type": "feat",
+      "text": "Propeller Beanie: teammates can wind it up by hitting you, it spins slower at rest so you can see it speed up, and spun hard enough it smokes and catches fire. Smoke and fire have their own switch."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9 Cheat Detector: new Snap Scaffold, Fast Bridge (legit scaffold) and Velocity (delayed knockback) checks. Skip My Party is on by default, so nobody in your party gets flagged. Show Queue Party names who queued into the game with a flagged player. Check Yourself lets you run it on yourself."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9 Cheat Detector: fewer false flags. Eagle needs a much stronger pattern now, NoSlow ignores bow drawing while sprinting, and Bed Nuker only blames whoever actually broke the bed."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: servers stuck on \"pinging\" in the server list work again, and so do servers that need an SRV address lookup on Java 21."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: joining Minemen's Asia proxy no longer fails with \"modListPacket is null\"."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9 Build Limits: Hypixel maps use our own table of heights, and the Ceiling number now shows the server's real limit (100 on Minemen)."
+    },
+    {
+      "type": "fix",
+      "text": "Mods search finds what Lunar and Badlion call things (rewind finds Clips, height limit finds Build Limits), forgives typos and swapped letters, and treats a plural as the same word."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9 Motion Blur: Phosphor no longer slowly turns the whole screen warm. Only the glow behind moving things is tinted."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: Fast Render can be switched on again in Video Settings."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9 Pre-Game Chat Stats: lookups in a lobby that is filling up no longer give up with \"Hypixel did not answer\"."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: the kick screen shows the whole message, so a ban's reason, link and ID are all there."
+    },
+    {
+      "type": "fix",
+      "text": "Your settings can no longer reset to default if the game crashes while saving them."
+    },
+    {
+      "type": "fix",
+      "text": "Security: launches on Java 11 and newer are protected against the Java4Shell vulnerability (CVE-2026-114938)."
+    },
+    {
+      "type": "fix",
+      "text": "Launcher: New profile > Browse mods opens with results, a removed mod no longer flashes back under Comes with Sour Client, and a sign-in that can no longer be read asks you to sign in again before Play."
+    },
+    {
+      "type": "feat",
+      "text": "Launcher: first start asks which profiles to set up and the Java 8 notice says plainly when your profile was moved."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: on very wide screens the main and Esc menus scale as one piece, and the loading screen fits. Replay Mod and auto-record now start switched off."
+    },
+    {
+      "type": "fix",
+      "text": "Linux (beta): Open folder opens your file manager instead of a browser tab."
+    }
+  ]
+}

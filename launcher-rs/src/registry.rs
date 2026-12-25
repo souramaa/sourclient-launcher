@@ -10,6 +10,9 @@ use crate::jjson::{self, J};
 use serde_json::{json, Value};
 
 pub const PERF_PREFIX: &str = "perf12111-";
+/// `ModernPerfMods.ID_PREFIX_263`: the same mods on 26.3, each pinned to its own 26.3 file.
+pub const PERF_PREFIX_263: &str = "perf263-";
+const PERF_MC_263: &str = "26.3";
 pub const EXTRA_PREFIX: &str = "extra189-";
 const PERF_MC: &str = "1.21.11";
 const EXTRA_MC: &str = "1.8.9";
@@ -216,6 +219,8 @@ pub static REPLAYMOD: ExtraPin = ExtraPin {
 /// Mac-only rows.
 pub const MAC_PREFIX: &str = "mac263-";
 const MAC_MC: &str = "26.3";
+/// In the saved row's notes once its "off by default" has been applied (same idea as [`EXTRA_DEFAULT_ON_MARK`]).
+const MAC_DEFAULT_OFF_MARK: &str = "off by default since 20-12";
 
 /// One Mac-only third-party mod, pinned to a GitHub release asset by GitHub's own SHA-256 digest.
 pub struct MacPin {
@@ -229,6 +234,10 @@ pub struct MacPin {
     pub description: &'static str,
 }
 
+/// OFF by default: 26.3 on Vulkan (MoltenVK) with Sodium beat it on the M5 Air, and Sodium cannot run
+/// beside it, so a Mac missed every Sodium speed-up. Standing 340-342 fps / 1% low 231-242 against 301 / 147, flying
+/// 312-315 / 120-134 against 295 / 95.
+///
 /// Ciderlight (Richard Qi, Apache-2.0): a native Apple Metal backend for 26.3. It puts Metal first in
 /// `PreferredGraphicsApi.getBackendsToTry` and falls back to vanilla's backends by itself on an Intel Mac or
 /// macOS < 14, so installing it never stops a game starting; `-Dciderlight.disable=true` turns it off.
@@ -262,10 +271,18 @@ pub fn mac_pin(id: &str, mac: bool) -> Option<&'static MacPin> {
 pub fn seed_configs() -> Vec<(&'static str, &'static str, &'static str)> {
     vec![
         ("perf12111-dynamic-fps", "dynamic_fps.json", DYNAMIC_FPS_CONFIG),
+        ("perf263-dynamic-fps", "dynamic_fps.json", DYNAMIC_FPS_CONFIG),
         ("perf12111-badoptimizations", "badoptimizations.txt", BAD_OPTIMIZATIONS_CONFIG),
         ("perf12111-moreculling", "moreculling.toml", MORE_CULLING_CONFIG),
+        ("mac263-ciderlight", "ciderlight.properties", CIDERLIGHT_CONFIG),
     ]
 }
+
+/// Ciderlight turns its own shaders (sun shadows, water reflections, waves, waving plants, AO) on HIGH by
+/// itself on an M5. Measured on an M5 Air, 26.3, 16 chunks, full Retina: shaders HIGH 53 fps (1% low 35), shaders off 307 (151),
+/// Ciderlight off = Apple OpenGL 88 (61); 1.21.11 on OpenGL 237 (68). Written only when the file is absent, so the player's
+/// own choice in Video Settings > Ciderlight is never overwritten. Key/values from `ShaderSetting` (off/low/high).
+const CIDERLIGHT_CONFIG: &str = "# Written by Sour Client: Ciderlight's own shaders start off (about 6x the fps on an M5). Video Settings > Ciderlight turns them on.\nshaders=off\n";
 pub const MORE_CULLING_ID: &str = "perf12111-moreculling";
 
 const DYNAMIC_FPS_CONFIG: &str = "{\n    \"enabled\": true,\n    \"uncap_menu_frame_rate\": false,\n    \"idle\": { \"timeout\": 300, \"condition\": \"vanilla\" },\n    \"states\": {\n        \"hovered\": { \"frame_rate_target\": -1, \"volume_multipliers\": {} },\n        \"unfocused\": { \"frame_rate_target\": 30, \"volume_multipliers\": {}, \"show_toasts\": true },\n        \"invisible\": { \"frame_rate_target\": 0, \"volume_multipliers\": {} },\n        \"abandoned\": { \"frame_rate_target\": 10, \"volume_multipliers\": {} }\n    },\n    \"download_natives\": false\n}\n";
@@ -287,7 +304,167 @@ pub fn dev_feature(home: &std::path::Path, name: &str) -> bool {
 }
 
 pub fn perf_pin(id: &str) -> Option<&'static PerfPin> {
-    PERF_PINS.iter().find(|p| id.strip_prefix(PERF_PREFIX) == Some(p.slug))
+    PERF_PINS
+        .iter()
+        .find(|p| id.strip_prefix(PERF_PREFIX) == Some(p.slug))
+        .or_else(|| perf_pins_263().iter().find(|p| id.strip_prefix(PERF_PREFIX_263) == Some(p.slug)))
+}
+
+/// A perf row of either family (`ModernPerfMods.isPerfId`).
+pub fn is_perf_id(id: &str) -> bool {
+    id.starts_with(PERF_PREFIX) || id.starts_with(PERF_PREFIX_263)
+}
+
+/// One mod's 26.3 file; title, licence, library flag, description and dependencies come from its 1.21.11 row.
+struct Build263 {
+    slug: &'static str,
+    version: &'static str,
+    size: i64,
+    url: &'static str,
+    sha512: &'static str,
+}
+
+macro_rules! b263 {
+    ($slug:expr, $ver:expr, $size:expr, $url:expr, $sha:expr) => {
+        Build263 { slug: $slug, version: $ver, size: $size, url: $url, sha512: $sha }
+    };
+}
+
+/// `ModernPerfMods.BUILDS_263` (see there for what is left out on 26.3 and why: ThreatenGL, OptiPainting, Fzzy
+/// Config, Fabric Language Kotlin). Sodium is 0.9.2 so Iris 1.11.7 loads (see there).
+static BUILDS_263: &[Build263] = &[
+    b263!("fabric-api", "0.167.0+26.3", 1849354,
+        "https://cdn.modrinth.com/data/P7dR8mSH/versions/lPHkrIVF/fabric-api-0.167.0%2B26.3.jar",
+        "c01532a9a46ae90f83fb57de265e884bbb46106a844e6d9db21d08d1713f360e0a987255d5d965697465fe3910798af6c5dcf64ed3d34e85064ca41b7bff3d20"),
+    b263!("cloth-config", "26.3.161+fabric", 1135028,
+        "https://cdn.modrinth.com/data/9s6osm5g/versions/x10ElkQ0/cloth-config-fabric-26.3.161.jar",
+        "6c258fd152cc37d54d08e39a28bcf1e0bf663079f5c49dcd38d4065d9ec74b902de0c65f2bcea0525ed35e4a25da76b0f4c5e88255799e3abca3426d838f86d5"),
+    b263!("yacl", "3.9.7+26.3-fabric", 1125377,
+        "https://cdn.modrinth.com/data/1eAoo2KR/versions/s9SjoFu1/yet_another_config_lib_v3-3.9.7%2B26.3-fabric.jar",
+        "f3957028dd31cae78f08aee3e768f61bd12c4c8423257d357bc3c1a2172047c769d37901f99775c7ffff1e5ee794025dc72738b2869cab06f1c2811841d68b24"),
+    b263!("placeholder-api", "3.2.0+26.3", 254959,
+        "https://cdn.modrinth.com/data/eXts2L7r/versions/lXytLqWj/placeholder-api-3.2.0%2B26.3.jar",
+        "eb2bb31e51068aad2581b7864ea7b11b1209ba1c2b27551cd5837d9b312b818b73bb47c06374b46b99b73401c62c6b6c115f702c55aed6afd467ad8ad6448de4"),
+    b263!("walksylib", "2.0.7+26.3", 1947954,
+        "https://cdn.modrinth.com/data/7P86n6Vg/versions/cq777LFS/WalksyLib-2.0.7%2B26.3.jar",
+        "08b171ef10ae4d264257b376efe5ace6c0ed9a6b82e2e742d0e4450acf8ce8aadbd576c4b8a865f81980253de3f6d7f84adf1c9d4ffe4601c6a0935e99c06fd8"),
+    b263!("sodium", "mc26.3-0.9.2-fabric", 1908068,
+        "https://cdn.modrinth.com/data/AANobbMI/versions/bAZQdGpg/sodium-fabric-0.9.2%2Bmc26.3.jar",
+        "f3f260f204b8ce5e8777c2c73f537956755ec61f3817b0b78b5e5568e8aa40f14891f146475075109747665c7c88a45ca0ca9a8df3c68d79c58ecdaa8d8c4b93"),
+    b263!("sodium-extra", "mc26.3-0.9.5+fabric", 481973,
+        "https://cdn.modrinth.com/data/PtjYWJkn/versions/fs5l9Q1U/sodium-extra-fabric-0.9.5%2Bmc26.3.jar",
+        "785632a8e0081a207124ad72f0862216902b89f40d4133d91b9f9553c0fe345478685630505eaba2fd6e49fdcc388414dd1ad9694cd15a0c29a8fbe0bec8d022"),
+    b263!("reeses-sodium-options", "mc26.3-2.2.5+fabric", 258082,
+        "https://cdn.modrinth.com/data/Bh37bMuy/versions/EfchygKx/reeses-sodium-options-fabric-2.2.5%2Bmc26.3.jar",
+        "9c6f335618c1ec03cf9030cd88cdc32be5457bf4fbabd49c76ed68df53530730cf4681ec3742f2c6efbd48cb2b784f24c636977a95d78df62af1214ec5488be0"),
+    b263!("lithium", "mc26.3-0.26.4-fabric", 921530,
+        "https://cdn.modrinth.com/data/gvQqBUqZ/versions/Lal8mJGR/lithium-fabric-0.26.4%2Bmc26.3.jar",
+        "033f85813b0bcafe848a55dd741b9b1a30685dcdf774a922507bf63716b16bfd0fc12856ffc4ca3c76a36f6dc73310a7dfdc4b6dc9e35c21a4482627b1d30b85"),
+    b263!("ferrite-core", "9.0.0-fabric", 72677,
+        "https://cdn.modrinth.com/data/uXXizFIs/versions/d5ddUdiB/ferritecore-9.0.0-fabric.jar",
+        "d81fa97e11784c19d42f89c2f433831d007603dd7193cee45fa177e4a6a9c52b384b198586e04a0f7f63cd996fed713322578bde9a8db57e1188854ae5cbe584"),
+    b263!("immediatelyfast", "1.17.1+26.3-fabric", 99586,
+        "https://cdn.modrinth.com/data/5ZwdcRci/versions/3MP9UR23/ImmediatelyFast-Fabric-1.17.1%2B26.3.jar",
+        "8e139589fd995bce3d485a34d92a07243964212f7ed2e4fc2f6de5b9a74d0f59b03252e7ce40c64e006cf3e21bed5de27b830d33ef048b286e041f6178ad8428"),
+    b263!("modernfix-mvus", "5.27.20-build.2", 1168784,
+        "https://cdn.modrinth.com/data/TjSm1wrD/versions/pa9cAfYg/modernfix-5.27.20-build.2.jar",
+        "b586434056107aac4ef86e9351d66170dac65a45a1e5f8bd48fb931b3012ab2431b16476eb9c256773339e2b4c60f6f3e90a4709180f700b2aea59ff607f4243"),
+    b263!("krypton", "0.3.2", 268849,
+        "https://cdn.modrinth.com/data/fQEb0iXm/versions/UugdIYJw/krypton-0.3.2.jar",
+        "d1d57ebd41395b75b01f130cd9503eb8d208212424a399ff9f367f50be8fbc1c6472442b33c686e777c3148f6a609520e8fb732c755157c358cb207fd4d1123a"),
+    b263!("moreculling", "1.9.1", 297173,
+        "https://cdn.modrinth.com/data/51shyZVL/versions/5jIORlSK/moreculling-fabric-26.3-1.9.1.jar",
+        "93ae8cfe7b07391ca2966a86a60798fe7f37c2092545ed52a74d01a405b66cc5ecb236e303dc5c966a5d1ac20480e88c4f35b1d7b75a31c790a32bf58551a909"),
+    b263!("better-block-entities", "1.3.9+mc26.3", 207630,
+        "https://cdn.modrinth.com/data/ONZm0H7Y/versions/9VvhfLcA/bbe-fabric-1.3.9%2Bmc26.3-mod.jar",
+        "dbad4387672fea686a6610ac238d0243fdbce718bed3aafc6006068bf769df2eea8f2c7189f5cb3835008f11eb9c767f1e2eaf436c67bddc17fb8607af26dd88"),
+    b263!("ixeris", "4.6.11+26.3-fabric", 769078,
+        "https://cdn.modrinth.com/data/p8RJPJIC/versions/mj30lAl8/Ixeris-4.6.11%2B26.3-fabric.jar",
+        "f7e63c8721c200c56c860188d142699db7b5133cc6354b536660016b26345b83375d0dd14b98971e48e96faa22c261f2a30ea444fe68237064d72f2b4c4ca345"),
+    b263!("scalablelux", "0.3.0-alpha.0.7+26.3", 192490,
+        "https://cdn.modrinth.com/data/Ps1zyz6x/versions/Rk0njkTn/ScalableLux-fabric-mc26.3-0.3.0-alpha.0.7-all.jar",
+        "22a176c9ef8b939b5692fb820e7b2f051fe8d35be3799aa27f352ffb24e3320db1463bcf5dce970d0e8a0d3cf09b7cf200b78476fb81556cb6c35f157bc616af"),
+    b263!("c2me-fabric", "0.4.2-alpha.0.126+26.3", 4706917,
+        "https://cdn.modrinth.com/data/VSNURh3q/versions/uJXIGMNg/c2me-fabric-mc26.3-0.4.2-alpha.0.126.jar",
+        "7667ed154f2115ea8076e0a25c5850f8224c4cbe0e899f236f1cc0528a772fdb9bd0c870f065af973fcfe39ddcb1f90464cdf1ad9e2c84a30e7e5e08e730fec5"),
+    b263!("alternate-current", "mc26.3-1.9.0", 52230,
+        "https://cdn.modrinth.com/data/r0v8vy1s/versions/nSBWPz6x/alternate-current-mc26.3-1.9.0.jar",
+        "347fa8d0338a7e113c0cde70306d05037dbf9fc1e33c476159b4f5cf7b4fce8d3798d820ebf0e0dedd8450417802cb3a030bdcbecaf509961a83b2e43a469ad5"),
+    b263!("quick-pack", "fabric-1.5.2+26.3", 22047,
+        "https://cdn.modrinth.com/data/pSISfJ4O/versions/yxxSBFPA/quick-pack-fabric-1.5.2%2B26.3.jar",
+        "c2ed32f95b6c6fe092ffbdd132586ddcceaaed1efc233caa988c00c992c9cf8ffab81f07b26b964e8e1efff548e2619f3f49186e84a2578f31108d9f91c09f60"),
+    b263!("debugify", "26.3.0.0", 355344,
+        "https://cdn.modrinth.com/data/QwxR6Gcd/versions/FMaS2nZn/debugify-26.3.0.0.jar",
+        "921a2f31531990df93af4099cd7bece26886b7fc38021642ae32032e435b8686a0ee208dba4eb1ed0057e6e0b3332f990fb77778781afccfe0e52d28dfb07c26"),
+    b263!("badoptimizations", "3.0.1", 76190,
+        "https://cdn.modrinth.com/data/g96Z4WVZ/versions/J0NMnnFn/BadOptimizations-3.0.1-26.1-4.jar",
+        "e3a467a36337421a54a94c6eee8fcde6a833ee25610861501bcf82742c82d5d1750b08d06d4b95152076e18adf1064cbad187be7c7928b761c0b8805a8cd6a86"),
+    b263!("dynamic-fps", "3.11.10", 189474,
+        "https://cdn.modrinth.com/data/LQ3K71Q1/versions/Jwq069rR/dynamic-fps-3.11.10%2Bminecraft-26.3.0-fabric.jar",
+        "7976d11411babfa3ac0c38898f26ee6192f22a4f595b637eeae3cc5185f326c0e4b9fd7d00b3d7e8d020dd861295f0df52f9a9d7c67e88946d0ba9fff4a9f894"),
+    b263!("iris", "1.11.7+26.3-fabric", 2850938,
+        "https://cdn.modrinth.com/data/YL57xq9U/versions/vTN4NRGW/iris-fabric-1.11.7%2Bmc26.3.jar",
+        "d8d3312f77fc52a48e4a6cd836fda33669bdebcb4de0b8c0d30adc808b287330a533e0baef355cc1ce6336a26851d9775369a802a4666b7b7a6266af20088f42"),
+    b263!("modmenu", "21.0.2", 864098,
+        "https://cdn.modrinth.com/data/mOgUt4GM/versions/Gu63yAGP/modmenu-21.0.2.jar",
+        "981670d772d33c463f817d7c93b2197ff3aad482a891795c12ce1d58f9415df436844f6ac8ebad48c15ec450e52c35964dd303aef8bcd53ff773104e0760688d"),
+    b263!("asynclogger", "2.2.3+26.1.2-fabric", 584418,
+        "https://cdn.modrinth.com/data/zvNzKfGF/versions/3Klv7aWV/asynclogger-2.2.3%2B26.1.2-fabric.jar",
+        "b35428bb1c687d2884d92e5a69b6e29653a1ade8bbe91e709a06083214e7c90d6ce49ed6a980a1a98f5673f358eeed252f62137d7d7eef879a1c729392df8bc7"),
+    b263!("fastquit", "3.1.5+mc26.2", 63310,
+        "https://cdn.modrinth.com/data/x1hIzbuY/versions/ZZ5dfboC/fastquit-3.1.5%2Bmc26.2.jar",
+        "cb6e3547e3fd3c6df75cfa8bf948ded35e4ed7ccb81c401184c4f02c4b0694a141c673b238605e8719b4b48d2ba90616a3b921344cde2d68b58da3e33edca477"),
+    b263!("language-reload", "1.7.8+26.3", 79325,
+        "https://cdn.modrinth.com/data/uLbm7CG6/versions/QVn4cccd/language-reload-1.7.8%2B26.3.jar",
+        "6366596875e9fa33b6b8119d08e5c18f3514662e319a735cedc8addb00bff4cf3179f3a33533b2070c1ddd776f23e6a5f22b69d0da0589f3091f0db9eead1d43"),
+    b263!("appleskin", "3.0.10+mc26.3", 180194,
+        "https://cdn.modrinth.com/data/EsAfCjCV/versions/PHjDtQay/appleskin-fabric-mc26.3-3.0.10.jar",
+        "17d257af419b7530aa8617c2e8c0e4bbfabcf888f26655790e0188e7957e0bcd931f85f9a4c69fd27e889dee5082cf7b2b8741a14a6ed4425e9ef4bfe13a8b8c"),
+    b263!("shulkerboxtooltip", "5.4.3+26.3-fabric", 424841,
+        "https://cdn.modrinth.com/data/2M01OLQq/versions/60krd8u8/shulkerboxtooltip-fabric-5.4.3%2B26.3.jar",
+        "e5c5dc22e1a7eb386a3e3499ad1ea0571f9992554d4bb023dc12b3a989e2389b65d4be337199ca842b6d194801f2340bcd976007eb4ab7440a3bdec4a0fbabf3"),
+    b263!("complete-shield-fixes", "2.1.0+26.3", 20083,
+        "https://cdn.modrinth.com/data/HfLFMeJe/versions/jGIpa9ET/ShieldFixes-2.1.0%2B26.3.jar",
+        "16a85555235357c0c71b3106a236d53871a03d5560db060a7756d83e5cd05ab5da5a22b8e7bf81d8107fd2e62e2e7843832aa9fd64864cb6ac8a93f857293b5c"),
+    b263!("statuseffecttimer", "2.0.0+26.3", 14952,
+        "https://cdn.modrinth.com/data/T9FDHbY5/versions/NfHPutHW/statuseffecttimer-2.0.0%2B26.3.jar",
+        "7dc22d4295a6733eb7d2578e42d490c2d475c1632ff6d5a6b5a9640cca762a42db8035b0f11e9feec770e9d13e8e60a30debfe5127bd8e2a02f65272d669be20"),
+];
+
+/// `ModernPerfMods.OFF_ON_263`: BadOptimizations' Sour config is written for its 1.21.11 build only.
+const OFF_ON_263: &[&str] = &["badoptimizations"];
+
+/// `ModernPerfMods.PINS_263`, built once from `BUILDS_263` and the 1.21.11 rows.
+pub fn perf_pins_263() -> &'static [PerfPin] {
+    static PINS: std::sync::OnceLock<Vec<PerfPin>> = std::sync::OnceLock::new();
+    PINS.get_or_init(|| {
+        BUILDS_263
+            .iter()
+            .map(|b| {
+                let base = PERF_PINS.iter().find(|p| p.slug == b.slug).expect("every 26.3 row has a 1.21.11 row");
+                let deps: Vec<&'static str> = base
+                    .dependencies
+                    .iter()
+                    .filter_map(|d| d.strip_prefix(PERF_PREFIX))
+                    .filter(|slug| BUILDS_263.iter().any(|o| o.slug == *slug))
+                    .map(|slug| &*Box::leak(format!("{PERF_PREFIX_263}{slug}").into_boxed_str()))
+                    .collect();
+                PerfPin {
+                    slug: b.slug,
+                    title: base.title,
+                    licence: base.licence,
+                    library: base.library,
+                    enabled_by_default: base.enabled_by_default && !OFF_ON_263.contains(&b.slug),
+                    version: b.version,
+                    size: b.size,
+                    url: b.url,
+                    sha512: b.sha512,
+                    description: base.description,
+                    dependencies: Box::leak(deps.into_boxed_slice()),
+                }
+            })
+            .collect()
+    })
 }
 
 /// The extra pin for `id`, only when the machine offers replays.
@@ -477,7 +654,7 @@ impl Row {
         self.source_url = pin.url.into();
         self.fallback_url.clear();
         self.bundled_path.clear();
-        self.versions = vec![PERF_MC.into()];
+        self.versions = vec![if self.id.starts_with(PERF_PREFIX_263) { PERF_MC_263 } else { PERF_MC }.into()];
         self.loader_type = "fabric".into();
         self.resolved_version = pin.version.into();
         self.checksum = pin.sha512.into();
@@ -531,7 +708,7 @@ impl Row {
         self.conflicts.clear();
         self.priority = 50;
         self.auto_update = true;
-        self.notes = format!("Third-party, {}, downloaded from its GitHub release and SHA-256 pinned, Apple chip Macs only - see registry::CIDERLIGHT.", pin.licence);
+        self.notes = format!("Third-party, {}, downloaded from its GitHub release and SHA-256 pinned, Apple chip Macs only, {MAC_DEFAULT_OFF_MARK} - see registry::CIDERLIGHT.", pin.licence);
     }
 }
 
@@ -578,6 +755,12 @@ pub fn default_registry_for(replay: bool, mac: bool) -> Vec<Row> {
         r.apply_perf(pin);
         rows.push(r);
     }
+    for pin in perf_pins_263() {
+        let mut r = Row::blank(format!("{PERF_PREFIX_263}{}", pin.slug));
+        r.enabled = pin.enabled_by_default;
+        r.apply_perf(pin);
+        rows.push(r);
+    }
     if replay {
         let mut r = Row::blank(format!("{EXTRA_PREFIX}{}", REPLAYMOD.slug));
         r.apply_extra(&REPLAYMOD);
@@ -585,6 +768,7 @@ pub fn default_registry_for(replay: bool, mac: bool) -> Vec<Row> {
     }
     if mac {
         let mut r = Row::blank(format!("{MAC_PREFIX}{}", CIDERLIGHT.slug));
+        r.enabled = false;
         r.apply_mac(&CIDERLIGHT);
         rows.push(r);
     }
@@ -621,7 +805,7 @@ pub fn seed(core_mods: &Value, low_thread_checked: bool, facts: &Seed) -> (Vec<R
         let mut merged = Vec::new();
         let mut changed = false;
         for mut d in current {
-            if d.id.starts_with(PERF_PREFIX) {
+            if is_perf_id(&d.id) {
                 match perf_pin(&d.id) {
                     None => { changed = true; continue; }
                     Some(pin) => { d.apply_perf(pin); changed = true; }
@@ -640,7 +824,14 @@ pub fn seed(core_mods: &Value, low_thread_checked: bool, facts: &Seed) -> (Vec<R
             } else if d.id.starts_with(MAC_PREFIX) {
                 match mac_pin(&d.id, facts.mac) {
                     None => { changed = true; continue; }
-                    Some(pin) => { d.apply_mac(pin); changed = true; }
+                    Some(pin) => {
+                        // Off once for everybody who had it; switched on again after that, it stays on.
+                        if !d.notes.contains(MAC_DEFAULT_OFF_MARK) {
+                            d.enabled = false;
+                        }
+                        d.apply_mac(pin);
+                        changed = true;
+                    }
                 }
             }
             present.insert(d.id.clone());
@@ -660,7 +851,7 @@ pub fn seed(core_mods: &Value, low_thread_checked: bool, facts: &Seed) -> (Vec<R
         latched = true;
         if facts.cpus <= 4 {
             for d in rows.iter_mut() {
-                if d.id == "perf12111-c2me-fabric" || d.id == "perf12111-scalablelux" {
+                if matches!(d.id.as_str(), "perf12111-c2me-fabric" | "perf12111-scalablelux" | "perf263-c2me-fabric" | "perf263-scalablelux") {
                     if d.enabled {
                         changed = true;
                     }
@@ -803,19 +994,30 @@ mod tests {
     }
 
     #[test]
+    fn ciderlight_starts_with_its_shaders_off() {
+        let (_, name, body) = seed_configs().into_iter().find(|(id, _, _)| *id == "mac263-ciderlight").expect("seeded");
+        assert_eq!(name, "ciderlight.properties");
+        assert!(body.lines().any(|l| l == "shaders=off"));
+    }
+
+    #[test]
     fn an_apple_chip_mac_gets_ciderlight_for_263_and_nobody_else_keeps_it() {
         let mac = Seed { replay: true, cpus: 8, mac: true };
         let (rows, _, _) = seed(&Value::Null, true, &mac);
         let r = rows.iter().find(|r| r.id == "mac263-ciderlight").expect("Mac gets the row");
-        assert!(r.enabled && !r.required);
+        assert!(!r.enabled && !r.required, "off by default since 20-12");
         assert_eq!((r.versions.clone(), r.loader_type.as_str()), (vec!["26.3".to_string()], "fabric"));
         assert_eq!((r.checksum_algorithm.as_str(), r.checksum.len(), r.file_size_bytes), ("SHA-256", 64, 330845));
         assert!(validate(&rows).is_empty(), "{:?}", validate(&rows));
-        // The player's switch survives a refresh; the pin itself is rewritten.
-        let core = json!([{ "id": "mac263-ciderlight", "enabled": false, "resolvedVersion": "0.0.1" }]);
-        let (rows, _, _) = seed(&core, true, &mac);
-        let r = rows.iter().find(|r| r.id == "mac263-ciderlight").unwrap();
+        // An older row goes off once; the pin itself is rewritten.
+        let core = json!([{ "id": "mac263-ciderlight", "enabled": true, "resolvedVersion": "0.0.1" }]);
+        let (mut rows, _, _) = seed(&core, true, &mac);
+        let r = rows.iter_mut().find(|r| r.id == "mac263-ciderlight").unwrap();
         assert!(!r.enabled && r.resolved_version == "0.1.17");
+        // Switched on again by the player, it survives a refresh.
+        r.enabled = true;
+        let (rows, _, _) = seed(&rows_value(&rows), true, &mac);
+        assert!(rows.iter().find(|r| r.id == "mac263-ciderlight").unwrap().enabled);
         // A state copied to Windows / an Intel Mac drops it, and a fresh one never has it.
         let (rows, _, _) = seed(&core, true, &facts(true, 8));
         assert!(rows.iter().all(|r| !r.id.starts_with(MAC_PREFIX)));
@@ -826,7 +1028,7 @@ mod tests {
     fn an_empty_registry_gets_every_default_and_the_editor_text_is_javas_shape() {
         let (rows, changed, latched) = seed(&Value::Null, false, &facts(false, 16));
         assert!(changed && latched);
-        assert_eq!(rows.len(), 5 + PERF_PINS.len());
+        assert_eq!(rows.len(), 5 + PERF_PINS.len() + perf_pins_263().len());
         assert_eq!(rows[0].id, "sourclient-core-game-side");
         assert_eq!(rows[4].id, "sourclient-core-game-side-263");
         assert_eq!(rows[5].id, "perf12111-fabric-api");

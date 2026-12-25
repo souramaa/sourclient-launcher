@@ -1,0 +1,34 @@
+{
+  "date": "2026-10",
+  "summary": "1.21.11 fixes: borderless fullscreen no longer freezes the game, Alt-Tab works in fullscreen, menus fade instead of cutting, Sodium Extra and Reese's Sodium Options are included, and new profiles bring your Minecraft settings with them.",
+  "items": [
+    {
+      "type": "fix",
+      "text": "1.21.11: Borderless Fullscreen no longer freezes the game or stops the menu buttons working, leaving and re-entering fullscreen keeps the right window size, and a saved Borderless setting no longer starts the game in normal fullscreen."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: Alt-Tab works in fullscreen again. The game only stays up when you click onto another monitor."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: Options, the mod list and other Minecraft screens fade in after a Sour menu instead of cutting in, and the pause menu fades out before opening the next screen."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11: Sodium Extra and Reese's Sodium Options are now included - more video settings, and a cleaner, searchable Video Settings screen."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11: A new profile brings your Minecraft settings, enabled resource packs and server list over from your normal Minecraft on its first launch."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: The Cosmetics page always shows its list, even before you own anything, so you can always take a cape off."
+    },
+    {
+      "type": "perf",
+      "text": "New 1.21.11 profiles start with 3 GB of memory instead of 4 GB."
+    }
+  ]
+}

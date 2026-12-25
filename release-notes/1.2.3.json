@@ -1,0 +1,90 @@
+{
+  "date": "2026-11",
+  "summary": "Sour Client on Linux, as a beta. 1.8.9: a much sharper Cheat Detector, a smarter Denicker, Bed Wars No-Build Zones, Replays inside the Sour menu and Java 21 by default. Launcher: modpack import, your own mod jars, faster pages and fixed playtime numbers.",
+  "items": [
+    {
+      "type": "feat",
+      "text": "Linux beta: the launcher comes as an AppImage for Ubuntu 22.04 and newer, Fedora, Arch and the Steam Deck. It runs 1.8.9 and 1.21.11, updates itself, and reuses the game files from your Windows install when it can find one."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9 Cheat Detector: new checks for Eagle and No Shift legit scaffold, hidden block swaps, Fast Tower, Auto Jump Reset, knockback, Aim Lock, Hit Flick, KillAura (Switch), AutoBlock, NoSlow, Timer, AutoClutch, Blink, hits through walls and Bed Nuker."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9 Cheat Detector: flagged players get a red warning sign in tab, and it remembers who it flagged in earlier games."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9 Denicker: reads a nick's kill messages, projectile trail, wood skin and shopkeeper during a Bed Wars game and ranks the likely names. Try /denick for the options."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9 Bed Wars: No-Build Zones show a box round every Diamond and Emerald generator and mark each spot where the server refused your block. Pick Box or Flat for the look."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: Replays page in the Sour menu with thumbnails, Watch, Rename and Delete. Inside a replay you get the Sour Esc menu, Sour-styled controls and a controls guide."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: Replay Mod shows recording pop-ups, a Recording Indicator HUD widget and Pause / Stop Recording on the Esc menu. Mods has a new Recording tab."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9 runs on Java 21 by default. Profiles with your own mods start on Java 8, with a switch to keep Java 21."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: Barrier Outlines draws one outline round barriers that touch, and Custom Text is now Custom HUD, which can show a picture."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: mod pages show a live preview of the widget over the menu background."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: Quick Shop Clicks is on by default and works in the diamond shop too."
+    },
+    {
+      "type": "feat",
+      "text": "Launcher: New profile can import a Modrinth .mrpack or a Sour Client export."
+    },
+    {
+      "type": "feat",
+      "text": "Launcher: drop your own mod jars on the Mods page. Each jar is checked first, and the launcher tells you when Play moves one of your jars aside because Sour Client already has that mod built in."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: mouse-button hotkeys react the moment you press them."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: tab stats load for a new game straight away, without holding Tab first."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: Cheat Detector FastBreak flags far fewer legit Bed Wars players."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: the Bed Wars Sudden Death dragons are visible again on the stronger performance settings."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: Build Limits learns Hypixel's floor, AutoTip only tips on Hypixel, Armor Status icons stay on, and Bed Wars wins count correctly in session stats."
+    },
+    {
+      "type": "fix",
+      "text": "Launcher: spots a new update within a minute and a half, and tells you it found one while it downloads."
+    },
+    {
+      "type": "fix",
+      "text": "Launcher: pages like Friends, Gold and the admin pages load faster."
+    },
+    {
+      "type": "fix",
+      "text": "Launcher: playtime adds up across your PCs, a session past midnight counts toward each day it covers, and the numbers no longer show long decimals."
+    }
+  ]
+}

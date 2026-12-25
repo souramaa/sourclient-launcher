@@ -1,0 +1,15 @@
+{
+  "date": "2026-09",
+  "summary": "Chat stays open on respawn, no surprise pause menu on warps, lobby announcements, and height limits show again.",
+  "items": [
+    { "type": "fix", "text": "Chat really stays open when you respawn now: Hypixel's respawn closed every open screen, the chat box included." },
+    { "type": "fix", "text": "Being warped (spectator back into the game, or to limbo) while you are on another monitor no longer opens the pause menu by itself." },
+    { "type": "fix", "text": "The chat channel you pick (Party, Guild...) stays picked the next time you open chat." },
+    { "type": "fix", "text": "AutoGG always goes to all chat on Hypixel, whatever channel you were last on." },
+    { "type": "fix", "text": "Height limits show again. Hiding a limit once you are back under it is now an option, off by default." },
+    { "type": "feat", "text": "Announcements: say when a player in your game is nicked or above a Bed Wars star you choose, just for you or in party/all chat." },
+    { "type": "feat", "text": "Pre-game lobbies: parties that join together (doubles, threes, fours) are announced." },
+    { "type": "feat", "text": "/who: every player it lists is looked up and their stats shown in your chat - works in pre-game lobbies where tab hides names." },
+    { "type": "fix", "text": "The copy and delete icons in chat are smaller, line up with the message, and keep their background while you hover the message." }
+  ]
+}

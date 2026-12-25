@@ -1,0 +1,18 @@
+{
+  "date": "2026-10",
+  "summary": "1.21.11: a separate FPS limit for when shaders are on, a brighter resource pack preview, and screenshots that no longer catch the last screenshot's popup.",
+  "items": [
+    {
+      "type": "feature",
+      "text": "1.21.11: Shader FPS Limit (SC Settings > Interface). Set a frame rate limit that only applies while a shader pack is on, so you can play at, say, 200 FPS normally and 100 with shaders. 0 keeps your normal limit."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: the resource pack preview card is no longer stuck dim. Its pack name, details and sample textures show at full brightness."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: taking a screenshot while the last screenshot's Copy / Delete popup is still in the corner no longer puts that popup in the new screenshot."
+    }
+  ]
+}

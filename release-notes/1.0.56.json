@@ -1,0 +1,10 @@
+{
+  "date": "2026-10",
+  "summary": "Fixes a crash when joining a server such as Hypixel or Minemen with the Name Tags mod turned off (1.8.9).",
+  "items": [
+    {
+      "type": "fix",
+      "text": "1.8.9: the game no longer crashes a moment after joining a server (Hypixel, Minemen and others) when the Name Tags mod is off and four or more name tags or holograms are in view. This was new in 1.0.55."
+    }
+  ]
+}

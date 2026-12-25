@@ -5,7 +5,7 @@
 <title>Game log</title>
 <style>
 @font-face { font-family: 'Figtree'; src: url('../fonts/Figtree-Variable.woff2') format('woff2'); font-weight: 300 900; font-display: block; }
-:root { --bg: #0C0C0D; --bar: #141416; --line: rgba(255,255,255,.07); --fg: #EEEEF0; --dim: #8B8B93; --zest: #2FC24A; --warn: #E8B44A; --err: #F06A6A; }
+:root { --bg: #0C0C0D; --bar: #141416; --line: rgba(255,255,255,.07); --fg: #EEEEF0; --dim: #8B8B93; --zest: #087815; --warn: #E8B44A; --err: #F06A6A; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 13px/1.4 Figtree, 'Segoe UI', sans-serif; }
 body { display: flex; flex-direction: column; }
@@ -24,6 +24,7 @@ button.on { border-color: rgba(47,194,74,.6); color: var(--zest); }
 #log div.w { color: var(--warn); }
 #log div.e { color: var(--err); }
 #log div.hide { display: none; }
+#log mark { background: rgba(232,180,74,.38); color: inherit; border-radius: 2px; box-shadow: 0 0 0 1px rgba(232,180,74,.38); }
 #empty { color: var(--dim); padding: 18px 14px; font-size: 13px; }
 </style>
 </head>

@@ -41,8 +41,38 @@ fn main() {
     println!("cargo:rerun-if-changed=../src/main/resources/fonts");
     println!("cargo:rerun-if-changed=../src/main/resources/brand");
     println!("cargo:rerun-if-changed=../src/main/resources/backgrounds");
+    release_notes(&manifest.join("..").join("release-notes"), &dist.join("v2").join("release-notes.js"));
     build_mark(&resources.join("brand"));
     tauri_build::build();
+}
+
+/// The launcher's Changelog page and What's new popup read every `release-notes/<version>.json`,
+/// newest first, from `v2/release-notes.js`: `window.SOUR_RELEASE_NOTES = [{version, notes: <the file>}, ...]`.
+/// Each file is a JSON object, which is already valid JavaScript, so it goes in as it is.
+fn release_notes(dir: &Path, out: &Path) {
+    println!("cargo:rerun-if-changed={}", dir.display());
+    let key = |v: &str| v.split('.').map(|p| p.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>();
+    let mut all: Vec<(Vec<u32>, String, String)> = Vec::new();
+    if let Ok(entries) = fs::read_dir(dir) {
+        for e in entries.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let Some(ver) = name.strip_suffix(".json") else { continue };
+            if !ver.chars().all(|c| c.is_ascii_digit() || c == '.') {
+                continue;
+            }
+            let text = fs::read_to_string(e.path()).unwrap_or_default();
+            let text = text.trim_start_matches('\u{feff}').trim();
+            if !text.starts_with('{') || !text.ends_with('}') {
+                println!("cargo:warning=release-notes/{name} is not a JSON object; left out of the launcher's changelog");
+                continue;
+            }
+            all.push((key(ver), ver.to_string(), text.to_string()));
+        }
+    }
+    all.sort_by(|a, b| b.0.cmp(&a.0));
+    let body: Vec<String> = all.iter().map(|(_, v, t)| format!("{{\"version\":\"{v}\",\"notes\":{t}}}")).collect();
+    let js = format!("window.SOUR_RELEASE_NOTES = [\n{}\n];\n", body.join(",\n"));
+    fs::write(out, js).expect("write release-notes.js");
 }
 
 /// checkin.rs's compiled-in facts. SOUR_LAUNCHER_MARK (32 hex, set only by an official release build) becomes 16

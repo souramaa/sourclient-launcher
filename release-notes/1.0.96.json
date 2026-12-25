@@ -1,0 +1,78 @@
+{
+  "date": "2026-10",
+  "summary": "A notification centre in the launcher, Game Chat Filter, Left Handed and Inventory Logo for 1.8.9, fewer freezes and more FPS on 1.8.9, coloured name tags with Name Tags off, and smoother motion blur on 1.21.11.",
+  "items": [
+    {
+      "type": "feature",
+      "text": "Launcher: a notification centre. The bell in the top bar shows how many are unread and opens a panel; new ones also pop up in the corner, and the taskbar icon gets a red badge. Right-click one to mark it read or delete it. Choose what you get in Settings > Notifications."
+    },
+    {
+      "type": "feature",
+      "text": "Launcher: a new install starts with two profiles, Sour Client 1.8.9 and Sour Client 1.21.11. Profiles you already have are not changed."
+    },
+    {
+      "type": "feature",
+      "text": "Launcher: redeeming a creator code now tells you who gifted you Sour Gold and when it starts."
+    },
+    {
+      "type": "perf",
+      "text": "Launcher: updates no longer make a Windows System Restore point first, which made some updates take minutes."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: Game Chat Filter - while a Hypixel game is running, chat shows only kills, final kills and bed breaks (party, guild and private messages always stay). Session stats are now counted from the kill feed."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: Left Handed - your main hand is drawn on the left, in first person and on your own player. Only you see it."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: Inventory Logo - the Sour Client logo in your inventory, in the position you pick."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: Spotify HUD - Colours From Cover takes its colours from the album cover, Only With Chat Open hides it until you open chat, and long song names fade out at the edges as they scroll."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: Auto Welcome Back - ready-made messages, your own message ({name} for their name, | between choices for a random one), guild messages, a delay, and once-every and never-welcome options."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: player names take the colour of their Sour mark, right-click a name to copy it, and the HUD editor pop-up has the frosted look of 1.21.11."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: with the Name Tags mod off, Sour Client players' name tags show their team colours and rank again, with the health line under the name - they were plain white."
+    },
+    {
+      "type": "perf",
+      "text": "1.8.9: fewer freezes - the first time a sound plays and the block-behind-you check no longer stall the game."
+    },
+    {
+      "type": "perf",
+      "text": "1.8.9: much less memory churn while playing (chests, signs, name tags, OptiFine internals), so fewer garbage-collection hitches and more FPS - about 40% more in a scene full of chests."
+    },
+    {
+      "type": "perf",
+      "text": "1.8.9: players strafing in from the edge of the screen no longer appear a frame late, and particles in open air skip their block collision check."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: Hypixel SkyWars no longer shows the world dark from an unknown dimension, and the F4 overlay costs far less FPS."
+    },
+    {
+      "type": "feature",
+      "text": "1.21.11: Skip Hidden Chunks - a test option in Beta Debug > Experiments (off by default) that stops drawing chunks hidden behind others."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: motion blur keeps its trail in more precision, so no more hard ghost copies at high FPS. Players strafing in from the edge of the screen no longer appear a frame late."
+    },
+    {
+      "type": "feature",
+      "text": "1.21.11: if you also run Essential, its buttons now really show on Sour Client's main menu."
+    }
+  ]
+}

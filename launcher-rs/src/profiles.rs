@@ -49,6 +49,9 @@ pub(crate) const DEV_FABRIC_VERSIONS: [&str; 1] = ["26.3"];
 /// admin page's Beta Versions card gives it out the same way. Its backend "jar" is the Vulkan library itself, handed to
 /// the game as `<instance>/sourclient/vulkan-beta.jar` (`betajar::export_vulkan_beta`).
 pub(crate) const VULKAN_189_BETA: &str = "1.8.9-vulkan";
+/// The 1.21.11 beta: 1.21.11 itself is public, so its testers have their own list. They launch 1.21.11 with
+/// the backend's beta jar in place of the installer's (`betajar::ensure_modern_beta`).
+pub(crate) const MODERN_BETA: &str = "1.21.11-beta";
 
 /// `FABRIC_VERSIONS`, plus each beta one the active account or this machine may use.
 fn fabric_versions(state: &Value) -> Vec<&'static str> {
@@ -70,7 +73,7 @@ const OLDEST_OFFERED_RELEASE_TIME: &str = "2014-09-02";
 /// The largest profile icon accepted.
 const ICON_MAX_BYTES: u64 = 256 * 1024;
 
-const ACTIONS: [&str; 10] = [
+const ACTIONS: [&str; 11] = [
     "profiles.data",
     "profiles.icons",
     "profiles.select",
@@ -81,6 +84,7 @@ const ACTIONS: [&str; 10] = [
     "profiles.clearIcon",
     "profiles.openFolder",
     "profiles.openModsFolder",
+    "profiles.openLogsFolder",
 ];
 
 pub fn enabled() -> bool {
@@ -97,6 +101,9 @@ pub(crate) struct Outcome {
     pub refresh_versions: bool,
     /// A folder to open (`profiles.openFolder` / `openModsFolder`).
     pub open: Option<PathBuf>,
+    /// A file to show selected in Explorer (`profiles.openLogsFolder`: the newest game log, so a player sending it
+    /// to support does not have to guess between `latest.log` and the `launcher-<stamp>.log` that holds everything).
+    pub reveal: Option<PathBuf>,
     /// `profiles.delete`: the removed profile's folder, for `handle` to send to the Recycle Bin. None when another
     /// profile still maps to the same folder (names that differ only in characters `safe` drops).
     pub trash: Option<PathBuf>,
@@ -124,6 +131,11 @@ pub async fn handle(app: &AppHandle, action: &str, request: &Value) -> Option<Re
         let changes = vec![(vec!["profiles".to_string()], profiles), (vec!["activeProfileId".to_string()], Value::from(active))];
         if let Err(e) = crate::actions::set_many(app, changes).await {
             return Some(Err(e));
+        }
+    }
+    if let Some(file) = &out.reveal {
+        if let Err(e) = crate::shots::reveal(file) {
+            app.state::<crate::PushQueue>().push(app, json!({ "type": "toast", "message": format!("Could not open the folder: {e}") }));
         }
     }
     if let Some(dir) = &out.open {
@@ -356,6 +368,20 @@ pub(crate) fn run(action: &str, request: &Value, state: &Value, new_id: &dyn Fn(
             out.reply = json!({ "ok": true });
             return out;
         }
+        "profiles.openLogsFolder" => {
+            if let Some(i) = active_index(&profiles, &active_id) {
+                let logs = instance_path(&data_dir, &profiles[i]).join("logs");
+                // A launch that stops before the game starts writes no game log: its reason is in the launcher's own
+                // log. `launcher: true` (the failed-launch toast) goes straight there.
+                let game_log = if request["launcher"].as_bool() == Some(true) { None } else { newest_log(&logs) };
+                match game_log.or_else(|| crate::log::marked().map(|(path, _)| path)) {
+                    Some(file) => out.reveal = Some(file),
+                    None => out.open = Some(logs),
+                }
+            }
+            out.reply = json!({ "ok": true });
+            return out;
+        }
         _ => {}
     }
     let mut after = state.clone();
@@ -401,6 +427,15 @@ fn save(profiles: &mut [Value], i: usize, request: &Value, state: &Value, data_d
             let prefix = note.map(|n| format!("{n} ")).unwrap_or_default();
             note = Some(format!("{prefix}{loader} does not run {version} \u{2014} kept this profile on {fallback}."));
             version = fallback;
+        }
+        let before = profile_version(&profiles[i]);
+        if !java_blank(&before) && before != version {
+            // Key binds and the pack list are stored differently by 1.8.9 and 1.13+: convert them.
+            let instance = instance_path(data_dir, &profiles[i]);
+            if let Err(e) = crate::importconv::convert_instance_options(&instance, &version) {
+                let prefix = note.map(|n| format!("{n} ")).unwrap_or_default();
+                note = Some(format!("{prefix}Your key binds could not be converted to {version} ({e})."));
+            }
         }
         profiles[i]["gameVersion"] = Value::from(version);
     }
@@ -656,6 +691,21 @@ fn versions_for(state: &Value, loader: &str) -> Vec<String> {
     offered
 }
 
+/// The log a player should send: the newest `launcher-*.log` (the game's whole stdout + stderr, run.rs `start`),
+/// else `latest.log`, else nothing (a profile that never ran). Newest by modified time, not by name, so a clock
+/// change or a hand-copied file cannot pick an old one.
+pub(crate) fn newest_log(logs: &Path) -> Option<PathBuf> {
+    let newest = fs::read_dir(logs).ok()?.flatten().filter_map(|e| {
+        let name = e.file_name().to_string_lossy().to_string();
+        if !(name.starts_with("launcher-") && name.ends_with(".log")) {
+            return None;
+        }
+        let modified = e.metadata().ok()?.modified().ok()?;
+        Some((modified, e.path()))
+    }).max_by_key(|(t, _)| *t).map(|(_, p)| p);
+    newest.or_else(|| Some(logs.join("latest.log")).filter(|p| p.is_file()))
+}
+
 /// The active profile: the active id, else the first profile.
 fn active_index(profiles: &[Value], active_id: &str) -> Option<usize> {
     profiles.iter().position(|p| text(&p["id"]) == active_id).or(if profiles.is_empty() { None } else { Some(0) })
@@ -681,18 +731,64 @@ pub(crate) fn ensure_base_folders(data_dir: &str, profile: &Value) -> Result<Pat
     Ok(base)
 }
 
+/// The import's name, moved on to "name 2", "name 3"... until it is free: no profile has it, no profile's folder
+/// has its folder name (`safe` folds "A B" and "A_B" together), and no folder of that name is on disk. Before
+/// this an import named like an existing profile (typed by hand, or a leftover `Imported_Lunar_Profile_1` folder
+/// whose profile had gone) was made in THAT profile's folder and copied options.txt, optionsof.txt, servers.dat
+/// and the HUD layout over it - a player's profile "wiped by an import".
+pub(crate) fn free_import_name(data_dir: &str, name: &str, profiles: &[Value]) -> String {
+    let folder = |n: &str| crate::launch::safe(n).to_lowercase();
+    let names: Vec<String> = profiles.iter().map(|p| profile_name(p).trim().to_lowercase()).collect();
+    let folders: Vec<String> = profiles.iter().map(|p| folder(&profile_name(p))).collect();
+    let free = |n: &str| {
+        !names.contains(&n.trim().to_lowercase())
+            && !folders.contains(&folder(n))
+            && (data_dir.trim().is_empty() || !instance_dir(data_dir, n).exists())
+    };
+    if free(name) {
+        return name.to_string();
+    }
+    (2..10_000).map(|i| format!("{name} {i}")).find(|n| free(n)).unwrap_or_else(|| format!("{name} {}", now_ms()))
+}
+
 /// An import's new profile: a fresh 1.8.9 profile, made active and saved, its folders made; the answer carries
 /// the instance for the copy that follows.
-pub(crate) async fn create_imported_profile(app: &AppHandle, name: &str) -> Result<Value, String> {
+/// The version and loader an import makes its profile on: `wanted` when it is one Sour ships and this account may
+/// run (1.8.9 Forge, 1.21.11 Fabric, the 26.3 beta where allowed), else 1.8.9. The flag says `wanted` was refused.
+pub(crate) fn import_target(state: &Value, wanted: &str) -> (String, &'static str, bool) {
+    let w = wanted.trim();
+    if w.is_empty() || w == CLIENT_VERSION {
+        return (CLIENT_VERSION.into(), "Forge", false);
+    }
+    if fabric_versions(state).contains(&w) {
+        return (w.into(), "Fabric", false);
+    }
+    (CLIENT_VERSION.into(), "Forge", true)
+}
+
+/// The versions an import may target, for the page: 1.8.9 first.
+pub(crate) fn import_targets(state: &Value) -> Vec<String> {
+    let mut out = vec![CLIENT_VERSION.to_string()];
+    out.extend(fabric_versions(state).iter().map(|v| v.to_string()));
+    out
+}
+
+/// `target`: the (version, loader) the import picked; None keeps `new_profile`'s 1.8.9 Forge (the modpack import).
+pub(crate) async fn create_imported_profile(app: &AppHandle, name: &str, target: Option<(&str, &str)>) -> Result<Value, String> {
     let state = app.state::<StateHub>().get(&[]).unwrap_or(Value::Null);
     let mut profiles = state["profiles"].as_array().cloned().unwrap_or_default();
-    let mut profile = new_profile(&new_uuid(), name);
+    let data_dir = text(&state["settings"]["dataDirectory"]);
+    let name = free_import_name(&data_dir, name, &profiles);
+    let mut profile = new_profile(&new_uuid(), &name);
+    if let Some((version, loader)) = target {
+        profile["gameVersion"] = json!(version);
+        profile["modLoader"] = json!(loader);
+    }
     profile["extraJavaArgs"] = json!("");
     let id = text(&profile["id"]);
     profiles.push(profile.clone());
     let changes = vec![(vec!["profiles".to_string()], Value::Array(profiles)), (vec!["activeProfileId".to_string()], Value::from(id))];
     crate::actions::set_many(app, changes).await?;
-    let data_dir = text(&state["settings"]["dataDirectory"]);
     let mut response = Map::new();
     let instance = match ensure_base_folders(&data_dir, &profile) {
         Ok(base) => base,
@@ -794,11 +890,11 @@ fn trash_instance(folder: &Path, keep: bool, minecraft: Option<&Path>) -> Result
         return Ok(());
     }
     if fs::symlink_metadata(folder).map(|m| is_link(&m)).unwrap_or(true) {
-        return Err("The profile was removed. Its folder is a link, so it was left alone.".into());
+        return Err("The profile was removed. Its folder is a link and was kept.".into());
     }
     unlink_all(folder).map_err(|e| format!("The profile was removed, but its folder was kept: {e}"))?;
     if has_link(folder) {
-        return Err("The profile was removed, but its folder still links elsewhere, so it was kept.".into());
+        return Err("The profile was removed. Its folder links elsewhere and was kept.".into());
     }
     if keep {
         if let Some(mc) = minecraft {
@@ -813,9 +909,9 @@ fn trash_instance(folder: &Path, keep: bool, minecraft: Option<&Path>) -> Result
 fn recycle(folder: &Path) -> Result<(), String> {
     crate::shots::win::com_init();
     crate::shots::win::recycle(&folder.to_string_lossy()).map_err(|e| match e {
-        crate::shots::RecycleError::NoBin => "The profile was removed. Its drive has no Recycle Bin, so the folder was kept.".to_string(),
+        crate::shots::RecycleError::NoBin => "The profile was removed. The folder was kept because its drive has no Recycle Bin.".to_string(),
         crate::shots::RecycleError::Refused => {
-            "The profile was removed, but Windows would not move its folder to the Recycle Bin (a file in it may be open).".to_string()
+            "The profile was removed. Windows could not move its folder to the Recycle Bin. A file in it may be open.".to_string()
         }
     })
 }
@@ -985,6 +1081,37 @@ mod tests {
         d
     }
 
+    /// An import never lands in a folder that is already someone's: same name, same folder spelling, or a
+    /// leftover folder on disk with no profile.
+    #[test]
+    fn an_import_never_reuses_a_profiles_folder() {
+        let root = temp("importname");
+        let data = root.to_string_lossy().to_string();
+        let profiles = vec![json!({ "id": "a", "name": "PvP Main" })];
+        assert_eq!(free_import_name(&data, "pvp main", &profiles), "pvp main 2", "same name, other case");
+        assert_eq!(free_import_name(&data, "PvP_Main", &profiles), "PvP_Main 2", "same folder, other spelling");
+        fs::create_dir_all(root.join("instances").join("Imported_Lunar_Profile_1").join("mods")).unwrap();
+        assert_eq!(free_import_name(&data, "Imported Lunar Profile 1", &profiles), "Imported Lunar Profile 1 2", "leftover folder");
+        assert_eq!(free_import_name(&data, "Fresh", &profiles), "Fresh");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// The newest launcher-*.log wins by mtime; latest.log only when there is none; nothing for an empty folder.
+    #[test]
+    fn newest_log_picks_the_launcher_log() {
+        let logs = temp("logs");
+        assert_eq!(newest_log(&logs), None, "never ran");
+        fs::write(logs.join("latest.log"), b"x").unwrap();
+        assert_eq!(newest_log(&logs), Some(logs.join("latest.log")));
+        fs::write(logs.join("launcher-20261123-120000.log"), b"new").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        // Older name, newer file: mtime decides, not the name.
+        fs::write(logs.join("launcher-20261101-000000.log"), b"newer").unwrap();
+        assert_eq!(newest_log(&logs), Some(logs.join("launcher-20261101-000000.log")));
+        assert_eq!(newest_log(&logs.join("missing")), None);
+        let _ = fs::remove_dir_all(&logs);
+    }
+
     /// Delete's folder half: a junction inside goes, what it points at stays; screenshots move with clash names;
     /// and a profile sharing the folder keeps it.
     #[cfg(windows)]
@@ -1133,6 +1260,34 @@ mod tests {
         s2["profiles"] = profiles;
         let out = run("profiles.save", &json!({ "name": "g" }), &s2, &id);
         assert!(out.reply["error"].as_str().unwrap().starts_with("Kept the name \"Modern 2\": a folder for \"g\" already exists"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Moving a profile between 1.8.9 and 1.21.11 converts its key binds and pack list, keeps the old
+    /// file beside it, and leaves a same-era save alone.
+    #[test]
+    fn a_version_change_converts_the_options_file() {
+        let dir = temp("vchange");
+        let inst = dir.join("instances/Modern");
+        fs::create_dir_all(&inst).unwrap();
+        let modern = "version:4671\nkey_key.sprint:key.keyboard.r\nresourcePacks:[\"vanilla\",\"file/A.zip\"]\nlang:de_de\n";
+        fs::write(inst.join("options.txt"), modern).unwrap();
+        let s = state(&dir);
+        // same version: untouched
+        run("profiles.save", &json!({ "name": "Modern", "loader": "Fabric", "version": "1.21.11" }), &s, &id);
+        assert_eq!(fs::read_to_string(inst.join("options.txt")).unwrap(), modern);
+        // to 1.8.9 (Forge): numbers, bare pack names, en_US-style case, old file kept
+        let out = run("profiles.save", &json!({ "name": "Modern", "loader": "Forge", "version": "1.8.9" }), &s, &id);
+        assert!(out.reply.get("error").is_none(), "{:?}", out.reply);
+        let now = fs::read_to_string(inst.join("options.txt")).unwrap();
+        assert!(now.contains("key_key.sprint:19") && now.contains("resourcePacks:[\"A.zip\"]") && now.contains("lang:de_DE"), "{now}");
+        assert_eq!(fs::read_to_string(inst.join("options.txt.before-1.8.9")).unwrap(), modern);
+        // and back
+        let mut s2 = s.clone();
+        s2["profiles"] = out.state.unwrap().0;
+        run("profiles.save", &json!({ "name": "Modern", "loader": "Fabric", "version": "1.21.11" }), &s2, &id);
+        let back = fs::read_to_string(inst.join("options.txt")).unwrap();
+        assert!(back.contains("key_key.sprint:key.keyboard.r") && back.contains("file/A.zip") && back.contains("lang:de_de"), "{back}");
         let _ = fs::remove_dir_all(&dir);
     }
 

@@ -1,0 +1,10 @@
+{
+  "date": "2026-10",
+  "summary": "Fixes right-clicking while breaking a block (eating, sword blocking, placing) being flagged by some servers' anticheats (1.8.9).",
+  "items": [
+    {
+      "type": "fix",
+      "text": "1.8.9: right-clicking while you are breaking a block (eating a golden apple, blocking with a sword, placing a block) no longer sends the server the stop-breaking and the right-click in the same tick, an order the unmodified game never sends and that strict anticheats flag. The break still cancels; the right-click now lands one tick (a twentieth of a second) later."
+    }
+  ]
+}

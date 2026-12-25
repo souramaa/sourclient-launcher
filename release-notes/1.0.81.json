@@ -1,0 +1,90 @@
+{
+  "date": "2026-10",
+  "summary": "Custom kill messages with as many lines as you like, rainbow text and colour codes, a TNT Games tab, faster resource pack loading, an even Menu Scale with a custom size, and a launcher that snaps like a Windows app.",
+  "items": [
+    {
+      "type": "feat",
+      "text": "Kill Messages: write as many custom messages as you like, each with its own text, what it is used for (kills, finals, your deaths, bed breaks), whose kills, and how often it is picked. A live preview shows each one."
+    },
+    {
+      "type": "feat",
+      "text": "Kill Messages: Rainbow text (your words, the whole line, or everything including the numbers), & colour and style codes like &5&l, and symbols like :heart: :star: :sword:. Apply To: Everyone or Just Me."
+    },
+    {
+      "type": "feat",
+      "text": "New TNT Games tab: a TNT Tag explosion timer that turns green, orange then red, and a TNT Run layer counter. TNT Tag and TNT Run stats in tab, and an Auto gamemode that follows the game you are in."
+    },
+    {
+      "type": "feat",
+      "text": "Menu Scale: Small, Large and Huge are even steps now, and Custom lets you type your own size."
+    },
+    {
+      "type": "feat",
+      "text": "Launcher: drag the window out of fullscreen, and drop it on a screen edge to maximise or snap it to half the screen. Pressing Play with an update waiting updates and then starts the game."
+    },
+    {
+      "type": "feat",
+      "text": "Launcher Glass: a Background blur slider in Custom, and the drop box, search boxes and buttons are readable over your picture."
+    },
+    {
+      "type": "feat",
+      "text": "In-game accent: a Match Launcher Accent switch. Off, the game keeps its own accent and Reset goes back to Sour green. The GUI blur mod is on by default."
+    },
+    {
+      "type": "fix",
+      "text": "Resource packs load faster: big images such as custom skies are decoded in the background while the rest loads."
+    },
+    {
+      "type": "fix",
+      "text": "Kill Messages now read lines whose words are in the victim's colour, and any bed-break wording. Your number shows as its own tag, e.g. (Final #7,636)."
+    },
+    {
+      "type": "fix",
+      "text": "Fixed thick pixelated edges on menus while resizing, changing the accent, or below Normal scale; the accent no longer flashes the default colour at startup."
+    },
+    {
+      "type": "fix",
+      "text": "3D previews stay in their panel at any menu scale and open wider when you wear wings; the cosmetics locker, report popup, onboarding and skin changer are tidier."
+    },
+    {
+      "type": "fix",
+      "text": "The game no longer grabs your mouse while another window is in front."
+    },
+    {
+      "type": "feat",
+      "text": "Cosmetics, launcher and in game: clicking an item wears it straight away. No Save loadout step and no popups. The X or Unequip takes it off."
+    },
+    {
+      "type": "feat",
+      "text": "Cosmetics: a search box for everything you own, and the category picker is a dropdown next to it. Clicking an empty slot (like Bandanna) lists the ones you own."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9 locker: lines from each slot to the spot it dresses on your character, like the launcher, and section headers with an icon and a short description."
+    },
+    {
+      "type": "fix",
+      "text": "Launcher cosmetics: the item options no longer run off the bottom of the page, the Front / Back / Whole body switch shows straight away, and a cloak you picked in game shows in the launcher."
+    },
+    {
+      "type": "fix",
+      "text": "Launcher: you can pick 1.21.11 from a Forge profile's Version menu. It switches the profile to Fabric for you."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: changing your accent colour no longer makes edges go jagged and flash across the menu."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9 colour pickers: the opacity bar no longer sits against the edge of the card."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9 buttons: the tinted hover is a little brighter, and buttons like Join Server use the same tinted look instead of a solid block."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9 Session Tracker: the Reset Session button no longer covers its label."
+    }
+  ]
+}

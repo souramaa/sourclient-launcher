@@ -8,7 +8,8 @@
     "shortDescription": "Sour Client - a Minecraft launcher and client",
     "macOS": {
       "minimumSystemVersion": "11.0",
-      "signingIdentity": "-"
+      "signingIdentity": "-",
+      "entitlements": "macos.entitlements"
     }
   }
 }

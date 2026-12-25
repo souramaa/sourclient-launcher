@@ -1,0 +1,74 @@
+{
+  "date": "2026-10",
+  "summary": "Another batch from your reports. The lobby party detector now works alongside Hytils and names your nicked party members, the HUD stays visible behind the mods menu so you can see settings change, and there are new options for a block sound, a disconnect confirm, and hiding smoke and explosion particles. Plus a handful of menu fixes and a tidier launcher.",
+  "items": [
+    {
+      "type": "fix",
+      "text": "Lobby Announcer: \"party of X joined\" and \"party left\" now work if you also run Hytils Reborn. Hytils shortens Hypixel's join lines, and Sour Client was not recognising the short form, so nothing was ever announced."
+    },
+    {
+      "type": "feat",
+      "text": "Party warning: players who join the lobby in the same burst as you are counted as your party, even if they are nicked. No more \"missing\" warnings for party members who are standing right there, and a new Nick Detector row names your party's nicks in your own chat."
+    },
+    {
+      "type": "fix",
+      "text": "Party warning: someone kicked for being offline, or who has disconnected, is no longer reported as missing in the next game."
+    },
+    {
+      "type": "feat",
+      "text": "Mods menu: your HUD and chat now stay visible behind the menu, so you can see a setting change as you change it."
+    },
+    {
+      "type": "feat",
+      "text": "Sounds: new Block Sound, played when a hit lands on you while you are blocking with a sword. Anvil by default, and Anvil is now a choice for every sound."
+    },
+    {
+      "type": "feat",
+      "text": "New setting: Confirm Before Disconnecting. On a server, the Disconnect button asks for a second click, so a misclick does not drop you out of a game. Off by default, in Sour Client Settings."
+    },
+    {
+      "type": "feat",
+      "text": "Particles: new Hide Smoke Particles and Hide Explosion Particles options."
+    },
+    {
+      "type": "feat",
+      "text": "3D Skin Layers: the second layer of a skin (hats, jackets, sleeves) can be drawn as real blocks instead of a flat sheet. Off by default, in Visuals."
+    },
+    {
+      "type": "fix",
+      "text": "Name tags and floating labels no longer flip upside down in the front-facing F5 view when you look up or down."
+    },
+    {
+      "type": "fix",
+      "text": "Achievements screen: the map is clipped to its window again. Arrows were drawing across the whole screen and the stone background was missing."
+    },
+    {
+      "type": "fix",
+      "text": "HUD Profiles: the Create and Rename popup now has the same blurred backdrop and entrance as every other popup."
+    },
+    {
+      "type": "fix",
+      "text": "Title screen: pressing Esc no longer restarts the wallpaper and the opening animation."
+    },
+    {
+      "type": "fix",
+      "text": "Chat: the Urchin tag icon now sits evenly between the player's name and the colon."
+    },
+    {
+      "type": "change",
+      "text": "Short Ranks: \"Friend > name joined.\" is shortened to \"F > name joined.\""
+    },
+    {
+      "type": "fix",
+      "text": "Launcher: the tray icon is now the Sour Client lime on its own, and its right-click menu matches the launcher and closes when you click away."
+    },
+    {
+      "type": "fix",
+      "text": "Launcher: the Play button could get stuck on \"Closing\" if you pressed Stop after the game had already closed."
+    },
+    {
+      "type": "fix",
+      "text": "Importing from Badlion: item rotation speed now lands on the falling tumble, where it belongs, instead of the on-the-ground spin."
+    }
+  ]
+}

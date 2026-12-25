@@ -1,0 +1,18 @@
+{
+  "date": "2026-10",
+  "summary": "A proper welcome when you get Sour Gold, and clearer popups when a trial or plan is ending.",
+  "items": [
+    {
+      "type": "feat",
+      "text": "Getting Sour Gold, whether you bought it, won it or started a creator-code trial, now opens a welcome that shows what you just unlocked."
+    },
+    {
+      "type": "feat",
+      "text": "When a Sour Gold trial is about to end, or has ended, the launcher tells you with a popup instead of a small notification, and lists everything Gold includes."
+    },
+    {
+      "type": "fix",
+      "text": "A creator-code trial ending no longer shows the paid \"your Sour Gold has ended\" notice, and its start no longer says it renews."
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "date": "2026-10",
+  "summary": "Faster tab stats, party detection that keeps up with who is really in your party, and two more frame-rate fixes for 1.21.11.",
+  "items": [
+    {
+      "type": "perf",
+      "text": "Tab stats load much faster. Lookups now really run four at a time (they were running one after another), and when several Sour Client users are in the same game their clients share what has already been fetched instead of each pulling the same players."
+    },
+    {
+      "type": "fix",
+      "text": "Party: the client now asks Hypixel for your party list when you connect, so it knows your party after a game restart and after a disconnect. Fixes \"Your entire party might not be here\" after you were removed from a party while offline."
+    },
+    {
+      "type": "fix",
+      "text": "Party: members who reconnect within their five minutes are counted as back, and joining an existing party picks up everyone already in it."
+    },
+    {
+      "type": "fix",
+      "text": "Pre-Game Chat Stats: Skip My Party now works for a party that was formed before you started the game. Your own party members are no longer looked up when they type."
+    },
+    {
+      "type": "change",
+      "text": "Party split warning: when a missing member could simply be nicked, it now says so quietly (\"Not seen here by name ... nicked, or not in this lobby\") instead of sounding the alarm."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11 beta: the HUD is drawn in far fewer steps. AppleSkin's hunger outlines were splitting the health and hunger bars into about twenty separate draws every frame; now eight for the whole HUD. Looks the same."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11 beta: with a shader pack on, cloaks use a lighter cloth mesh. Fixes a large frame-rate drop in third person and freelook on some graphics drivers."
+    }
+  ]
+}

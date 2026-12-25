@@ -1,0 +1,24 @@
+{
+  "date": "2026-09",
+  "summary": "A new look for the in-game menus - Mods, Profiles, Cosmetics, Multiplayer, Singleplayer and the Esc menu now share one darker, cleaner style - plus chat peek, shorter Party and Guild chat, and a long list of fixes.",
+  "items": [
+    { "type": "feat", "text": "The in-game menus have been redesigned to match the launcher: one header with page tabs across Mods, HUD Profiles and Settings, darker glass panels and buttons, and icons on every main menu and Esc menu button." },
+    { "type": "feat", "text": "Singleplayer and Multiplayer have their own Sour pages: a card for every world and server, and the buttons in a bar along the bottom. Refresh now re-pings your servers without reloading the page." },
+    { "type": "feat", "text": "Server names, MOTDs, player counts and ping bars use Minecraft's own font and colours again, with an option to switch to the Sour font. Numeric ping still works and sits centred on the right of each server." },
+    { "type": "feat", "text": "Cosmetics has been restyled to match: the same header and tabs, a cloak grid that fills the page, and bigger Logo Mark cards. The green mark is now called Default." },
+    { "type": "feat", "text": "Chat Peek: hold Z (or bind any key, hold or press) to read back through chat without opening it." },
+    { "type": "feat", "text": "Short Ranks can now shorten chat channels too: Party > becomes P >, Guild > becomes G > and Officer > becomes O >, each with its own toggle." },
+    { "type": "feat", "text": "Search in the mod list now finds settings as well as mods - search \"no camera shake\" and FOV Changer comes up, opened at the right section." },
+    { "type": "feat", "text": "Keybinds can now be any key plus a mouse click, like R + Mouse 4." },
+    { "type": "feat", "text": "Chat can be made much wider - the Width slider now goes up to 3x Minecraft's maximum, stopping at the edge of your screen." },
+    { "type": "feat", "text": "TPS and Ping widgets can have their title and unit changed, the same way FPS already could." },
+    { "type": "feat", "text": "The mod list shows just the mod names; a mod's full description sits on its settings page and wraps onto more lines when it is long." },
+    { "type": "fix", "text": "Short Ranks now works in chat, not only in tab, the scoreboard and name tags." },
+    { "type": "fix", "text": "Player Search and Hypixel stats work on a fresh install - they no longer need a hidden setting that nothing could turn on. If stats are unavailable, the message now says why." },
+    { "type": "fix", "text": "Your cape no longer flares all the way up when you strafe from standing still, and while crouching it drapes over your back instead of sticking out like cardboard." },
+    { "type": "fix", "text": "Dropdowns, menus and resource pack previews are solid now, so nothing behind them shows through, and dropdowns stand out properly from the page." },
+    { "type": "fix", "text": "The scoreboard keeps its rounded corners in game, the same as in the HUD editor." },
+    { "type": "fix", "text": "Logo Mark shows the tick on whichever mark you pick, not only on some of them." },
+    { "type": "fix", "text": "Server and world lists scroll smoothly instead of jumping to the end." }
+  ]
+}

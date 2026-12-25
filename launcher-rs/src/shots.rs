@@ -50,6 +50,36 @@ pub struct Shots {
     by_id: Mutex<Arc<HashMap<String, Shot>>>,
     generation: Arc<AtomicU64>,
     scanner: Mutex<Option<Sender<()>>>,
+    /// When a scan was asked for and has not pushed yet: its push is on the way. Trusted for 20 s only, so a scan
+    /// that died can never stop the next request from scanning.
+    scanning: Mutex<Option<Instant>>,
+    /// The last scan's push and when it was made, kept only when it needed no thumbnails (a later thumbnail push
+    /// would otherwise be undone by sending it again). See `list_or_scan`.
+    fresh: Mutex<Option<(Instant, Value)>>,
+}
+
+/// How long a scan's answer is handed out again instead of scanning the folders once more.
+const FRESH: Duration = Duration::from_secs(10);
+
+/// Start the folder scan at process start, before the page exists, so Home has its screenshots as
+/// soon as it opens. The push waits in the PushQueue.
+pub fn prefetch(app: &AppHandle) {
+    request_scan(app);
+}
+
+/// `screenshots.list`: a scan already on its way answers it; a scan finished under `FRESH` ago is sent again;
+/// otherwise a new scan.
+fn list_or_scan(app: &AppHandle) {
+    let shots = app.state::<Shots>();
+    if shots.scanning.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_secs(20)) {
+        return;
+    }
+    let fresh = shots.fresh.lock().unwrap().clone();
+    if let Some((_, payload)) = fresh.filter(|(at, _)| at.elapsed() < FRESH) {
+        push(app, payload);
+        return;
+    }
+    request_scan(app);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -58,7 +88,7 @@ pub struct Shots {
 pub async fn handle(app: &AppHandle, action: &str, request: &Value) -> Option<Result<String, String>> {
     let answer = match action {
         "screenshots.list" => {
-            request_scan(app);
+            list_or_scan(app);
             ok()
         }
         "screenshots.addFolder" => {
@@ -90,14 +120,10 @@ pub async fn handle(app: &AppHandle, action: &str, request: &Value) -> Option<Re
                 toast(app, &format!("Could not open the folder: {e}"));
             }
         }),
-        "screenshots.copy" => with_shot(app, request, |app, shot| {
-            let app = app.clone();
-            std::thread::spawn(move || match win::copy_image(&shot.file) {
-                Ok(()) => toast(&app, &format!("Copied {} to the clipboard", shot.name)),
-                Err(Unreadable) => toast(&app, "That screenshot could not be read."),
-                Err(Failed(e)) => toast(&app, &format!("Could not copy the image: {e}")),
-            });
-        }),
+        "screenshots.copy" => match lookup(app, request) {
+            Some(shot) => handle_copy_one(app, shot),
+            None => refused("That screenshot is not there any more. Press Refresh."),
+        },
         // One action, not copy then trash from the page: the clipboard holds decoded pixels, so the
         // file can go to the Recycle Bin straight after and the paste still works.
         "screenshots.copyTrash" => with_shot(app, request, |app, shot| {
@@ -105,7 +131,7 @@ pub async fn handle(app: &AppHandle, action: &str, request: &Value) -> Option<Re
             std::thread::spawn(move || {
                 match win::copy_image(&shot.file) {
                     Ok(()) => {}
-                    Err(Unreadable) => return toast(&app, "That screenshot could not be read, so nothing was deleted."),
+                    Err(Unreadable) => return toast(&app, "That screenshot could not be read. Nothing was deleted."),
                     Err(Failed(e)) => return toast(&app, &format!("Could not copy the image, so nothing was deleted: {e}")),
                 }
                 if win::recycle(&shot.file).is_err() {
@@ -122,13 +148,60 @@ pub async fn handle(app: &AppHandle, action: &str, request: &Value) -> Option<Re
             };
             if let Err(why) = win::recycle(&shot.file) {
                 return Some(refused(&match why {
-                    RecycleError::NoBin => "This drive has no Recycle Bin Sour Client can use, so nothing was deleted.".to_string(),
+                    RecycleError::NoBin => "This drive has no Recycle Bin. Nothing was deleted.".to_string(),
                     RecycleError::Refused => format!("Windows would not move {} to the Recycle Bin.", shot.name),
                 }));
             }
             forget(app, &shot.id);
             request_scan(app);
             Ok(json!({ "ok": true, "message": format!("{} moved to the Recycle Bin", shot.name) }).to_string())
+        }
+        // Select mode, Copy: the files themselves go on the clipboard, so a paste into Explorer,
+        // Discord or a chat sends every one. One picked keeps the plain picture copy, which pastes anywhere.
+        "screenshots.copyMany" => {
+            let shots = picked(app, request);
+            if shots.is_empty() {
+                return Some(refused("Those screenshots are not there any more. Press Refresh."));
+            }
+            if shots.len() == 1 {
+                return Some(handle_copy_one(app, shots.into_iter().next().unwrap()));
+            }
+            let files: Vec<String> = shots.iter().map(|s| s.file.clone()).collect();
+            let app = app.clone();
+            std::thread::spawn(move || match win::copy_files(&files) {
+                Ok(()) => toast(&app, &format!("Copied {} screenshots. Paste them into a folder or a chat.", files.len())),
+                Err(Unreadable) => toast(&app, "Those screenshots could not be read."),
+                Err(Failed(e)) => toast(&app, &format!("Could not copy the screenshots: {e}")),
+            });
+            ok()
+        }
+        // Select mode, Save to folder: copies (never moves) the picked files into a folder the player picks. A name
+        // already there gets " (2)", " (3)"... rather than overwriting.
+        "screenshots.export" => {
+            let shots = picked(app, request);
+            if shots.is_empty() {
+                return Some(refused("Those screenshots are not there any more. Press Refresh."));
+            }
+            let app = app.clone();
+            std::thread::spawn(move || {
+                let owner = crate::shots::owner(&app);
+                let dir = match win::pick_folder_titled(owner, "Save screenshots to") {
+                    Ok(Some(d)) => d,
+                    Ok(None) => return,
+                    Err(e) => return toast(&app, &format!("Could not open the folder picker: {e}")),
+                };
+                let (mut done, mut failed) = (0usize, 0usize);
+                for s in &shots {
+                    let to = free_name(Path::new(&dir), &s.name);
+                    if std::fs::copy(&s.file, &to).is_ok() { done += 1 } else { failed += 1 }
+                }
+                let mut m = format!("Saved {done} screenshot{} to {}", if done == 1 { "" } else { "s" }, Path::new(&dir).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(dir.clone()));
+                if failed > 0 {
+                    m.push_str(&format!(". {failed} could not be copied."));
+                }
+                toast(&app, &m);
+            });
+            ok()
         }
         // Select mode on the Screenshots page: many at once, ONE rescan at the end rather than
         // one per file. Answers with the ids that really went, so the page drops only those.
@@ -172,6 +245,37 @@ use CopyError::{Failed, Unreadable};
 pub enum RecycleError {
     NoBin,
     Refused,
+}
+
+fn handle_copy_one(app: &AppHandle, shot: Shot) -> Result<String, String> {
+    let app = app.clone();
+    std::thread::spawn(move || match win::copy_image(&shot.file) {
+        Ok(()) => toast(&app, &format!("Copied {} to the clipboard", shot.name)),
+        Err(Unreadable) => toast(&app, "That screenshot could not be read."),
+        Err(Failed(e)) => toast(&app, &format!("Could not copy the image: {e}")),
+    });
+    ok()
+}
+
+/// The shots named by `ids` that are still on disk, in the order given.
+fn picked(app: &AppHandle, request: &Value) -> Vec<Shot> {
+    let index = app.state::<Shots>().by_id.lock().unwrap().clone();
+    match request.get("ids") {
+        Some(Value::Array(a)) => a.iter().filter_map(|v| index.get(&text(Some(v))).filter(|s| Path::new(&s.file).is_file()).cloned()).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// `dir/name`, or `dir/stem (2).ext`, `(3)`... when that is taken.
+pub fn free_name(dir: &Path, name: &str) -> std::path::PathBuf {
+    let first = dir.join(name);
+    if !first.exists() {
+        return first;
+    }
+    let p = Path::new(name);
+    let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| name.to_string());
+    let ext = p.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    (2..).map(|n| dir.join(format!("{stem} ({n}){ext}"))).find(|c| !c.exists()).unwrap()
 }
 
 fn ok() -> Result<String, String> {
@@ -265,6 +369,7 @@ fn add_folder(app: &AppHandle) {
 
 fn request_scan(app: &AppHandle) {
     let shots = app.state::<Shots>();
+    *shots.scanning.lock().unwrap() = Some(Instant::now());
     let mut scanner = shots.scanner.lock().unwrap();
     if let Some(tx) = scanner.as_ref() {
         if tx.send(()).is_ok() {
@@ -374,7 +479,10 @@ fn scan(app: &AppHandle) {
 
     let need: Vec<Shot> = shots.iter().filter(|s| !Path::new(&thumb_path(&cache, s)).is_file()).cloned().collect();
     *shots_state.by_id.lock().unwrap() = Arc::new(shots.iter().map(|s| (s.id.clone(), s.clone())).collect());
+    *shots_state.fresh.lock().unwrap() = need.is_empty().then(|| (Instant::now(), payload.clone()));
     push(app, payload);
+    *shots_state.scanning.lock().unwrap() = None;
+    crate::timing::line(&format!("screenshots scan pushed ({} shot(s))", shots.len()));
     slog!("[shots] {} in {} folder(s), {} thumbnail(s) to make", shots.len(), sources.len(), need.len());
     if need.is_empty() {
         prune_thumbs(&cache, &shots);
@@ -955,14 +1063,98 @@ pub(crate) mod win {
         }
     }
 
+    /// Explorer's own Save As box. Ok(None) when cancelled.
+    pub fn save_file(owner: isize, title: &str, name: &str, start_in: Option<&str>, ext: &str, label: &str) -> Result<Option<String>, String> {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let dialog: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER).map_err(|e| e.message().to_string())?;
+            let options = dialog.GetOptions().map_err(|e| e.message().to_string())?;
+            dialog.SetOptions(options | FOS_FORCEFILESYSTEM | FOS_OVERWRITEPROMPT).map_err(|e| e.message().to_string())?;
+            let _ = dialog.SetTitle(&HSTRING::from(title));
+            let pattern = HSTRING::from(format!("*.{ext}"));
+            let label = HSTRING::from(label);
+            let spec = [windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC { pszName: PCWSTR(label.as_ptr()), pszSpec: PCWSTR(pattern.as_ptr()) }];
+            let _ = dialog.SetFileTypes(&spec);
+            let _ = dialog.SetDefaultExtension(&HSTRING::from(ext));
+            let _ = dialog.SetFileName(&HSTRING::from(name));
+            if let Some(dir) = start_in {
+                if let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(dir), None) {
+                    let _ = dialog.SetFolder(&item);
+                }
+            }
+            let parent = (owner != 0).then_some(HWND(owner as *mut _));
+            if let Err(e) = dialog.Show(parent) {
+                if e.code().0 as u32 == 0x8007_04C7 {
+                    return Ok(None);
+                }
+                return Err(format!("{} ({:#010x})", e.message(), e.code().0 as u32));
+            }
+            let item = dialog.GetResult().map_err(|e| e.message().to_string())?;
+            let name = item.GetDisplayName(SIGDN_FILESYSPATH).map_err(|e| e.message().to_string())?;
+            let path = name.to_string().map_err(|e| e.to_string())?;
+            CoTaskMemFree(Some(name.0 as *const _));
+            Ok(Some(path))
+        }
+    }
+
+    /// Files on the clipboard as Explorer puts them (CF_HDROP): a paste into a folder copies them, a paste into a
+    /// chat attaches them.
+    pub fn copy_files(files: &[String]) -> Result<(), CopyError> {
+        use windows::Win32::System::Ole::CF_HDROP;
+        let head = std::mem::size_of::<DROPFILES>();
+        let mut list: Vec<u16> = Vec::new();
+        for f in files {
+            list.extend(f.encode_utf16());
+            list.push(0);
+        }
+        list.push(0);
+        let fail = |e: windows::core::Error| CopyError::Failed(e.message().to_string());
+        unsafe {
+            let memory = GlobalAlloc(GMEM_MOVEABLE, head + list.len() * 2).map_err(fail)?;
+            let base = GlobalLock(memory) as *mut u8;
+            if base.is_null() {
+                let _ = GlobalFree(Some(memory));
+                return Err(CopyError::Failed("out of memory".into()));
+            }
+            let drop = DROPFILES { pFiles: head as u32, fWide: true.into(), ..Default::default() };
+            std::ptr::copy_nonoverlapping(&drop as *const _ as *const u8, base, head);
+            std::ptr::copy_nonoverlapping(list.as_ptr() as *const u8, base.add(head), list.len() * 2);
+            let _ = GlobalUnlock(memory);
+            let mut opened = OpenClipboard(None);
+            for _ in 0..10 {
+                if opened.is_ok() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(30));
+                opened = OpenClipboard(None);
+            }
+            if let Err(e) = opened {
+                let _ = GlobalFree(Some(memory));
+                return Err(fail(e));
+            }
+            let _ = EmptyClipboard();
+            let set = SetClipboardData(CF_HDROP.0 as u32, Some(HANDLE(memory.0)));
+            let _ = CloseClipboard();
+            if let Err(e) = set {
+                let _ = GlobalFree(Some(memory));
+                return Err(fail(e));
+            }
+        }
+        Ok(())
+    }
+
     /// Explorer's own folder picker. Ok(None) when cancelled.
     pub fn pick_folder(owner: isize) -> Result<Option<String>, String> {
+        pick_folder_titled(owner, "Add a screenshots folder")
+    }
+
+    pub fn pick_folder_titled(owner: isize, title: &str) -> Result<Option<String>, String> {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).map_err(|e| e.message().to_string())?;
             let options = dialog.GetOptions().map_err(|e| e.message().to_string())?;
             dialog.SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM).map_err(|e| e.message().to_string())?;
-            let _ = dialog.SetTitle(&HSTRING::from("Add a screenshots folder"));
+            let _ = dialog.SetTitle(&HSTRING::from(title));
             let parent = (owner != 0).then_some(HWND(owner as *mut _));
             if let Err(e) = dialog.Show(parent) {
                 // HRESULT_FROM_WIN32(ERROR_CANCELLED): the player closed it. Anything else is a real failure.
@@ -983,6 +1175,18 @@ pub(crate) mod win {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saving_never_overwrites() {
+        let dir = std::env::temp_dir().join(format!("sour-freename-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(free_name(&dir, "a.png"), dir.join("a.png"));
+        std::fs::write(dir.join("a.png"), b"x").unwrap();
+        assert_eq!(free_name(&dir, "a.png"), dir.join("a (2).png"));
+        std::fs::write(dir.join("a (2).png"), b"x").unwrap();
+        assert_eq!(free_name(&dir, "a.png"), dir.join("a (3).png"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn helpers_match_java() {

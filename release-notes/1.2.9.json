@@ -1,0 +1,70 @@
+{
+  "date": "2026-12",
+  "summary": "Minemen stats and streaks, a new Through Walls option for name tags, 1.21-style sneaking, and a big round of FPS work for busy 1.8.9 lobbies.",
+  "items": [
+    {
+      "type": "feat",
+      "text": "**Minemen Utils: daily, weekly and monthly stats.** Type /daily, /weekly or /monthly in chat, or turn on the widget to keep them on screen."
+    },
+    {
+      "type": "feat",
+      "text": "**Minemen Utils: Your Streak And ELO.** A new widget with your live win streak, best streak, ELO, peak ELO and ranked wins and losses."
+    },
+    {
+      "type": "feat",
+      "text": "**Minemen Utils: pick how opponent stats look.** Compact (the default), Grid or One Line, in chat and on screen. Stats also show up earlier in the countdown now, and Minemen's Asia server (as.pvp.bar) is supported."
+    },
+    {
+      "type": "feat",
+      "text": "**Name Tags: Through Walls.** The two old wall options are now one dropdown: Vanilla, Full or Hidden. Full shows a standing player's tag at full brightness through walls."
+    },
+    {
+      "type": "feat",
+      "text": "**1.21 Sneak.** In Animations, your camera can drop the way it does in 1.21. It's off by default."
+    },
+    {
+      "type": "feat",
+      "text": "**New Markers.** New settings get a small marker until you've looked at them. You can turn this off in Settings > Interface."
+    },
+    {
+      "type": "feat",
+      "text": "**Player Search: Ratios layout.** The new default card shows just the ratios on two lines. Grid and Rows are still there if you prefer them."
+    },
+    {
+      "type": "perf",
+      "text": "**Busy Hypixel lobbies run a lot smoother.** Armour stands, item frames, maps on walls, holograms and NPC name tags are now built once and reused, so crowded lobbies cost far less every frame."
+    },
+    {
+      "type": "perf",
+      "text": "**Build Limits is cheap now.** Its block tint used to eat a big chunk of FPS on large maps, and now you'll barely notice it's on."
+    },
+    {
+      "type": "perf",
+      "text": "**End portals, signs and capes** draw much faster."
+    },
+    {
+      "type": "perf",
+      "text": "**Opening your inventory** no longer causes a stutter."
+    },
+    {
+      "type": "perf",
+      "text": "**The cosmetics page** opens and scrolls smoother."
+    },
+    {
+      "type": "perf",
+      "text": "**1.8.9 on Java 21 cleans up memory alongside your game**, which means far fewer slow frames on weaker PCs."
+    },
+    {
+      "type": "fix",
+      "text": "**F2 screenshots** no longer make the game lag for a moment afterwards."
+    },
+    {
+      "type": "fix",
+      "text": "**Hypixel stat cards** keep each row separate, and the denicker stays quiet when only the skin matches."
+    },
+    {
+      "type": "fix",
+      "text": "**Emotes:** the preview doll no longer shows your name tag or held item, the twerk looks right from the side, deleting a page asks first, and opening the tab no longer hitches."
+    }
+  ]
+}

@@ -8,6 +8,10 @@ use std::path::Path;
 use std::sync::Mutex;
 
 static FILE: Mutex<Option<File>> = Mutex::new(None);
+static PATH: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
+/// Where the shell log stood when Play was pressed (`mark`): the start of the launcher's part of that launch, which
+/// `gamelog::combine` copies into the game's latest.log once the game closes.
+static MARK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 const ROLL_BYTES: u64 = 5 * 1024 * 1024;
 
 pub fn open(home: &Path) {
@@ -21,6 +25,7 @@ pub fn open(home: &Path) {
     }
     if let Ok(file) = OpenOptions::new().create(true).append(true).open(&path) {
         *FILE.lock().unwrap() = Some(file);
+        *PATH.lock().unwrap() = Some(path.clone());
         line(&format!("---- shell start, log {}", path.display()));
     }
 }
@@ -37,4 +42,15 @@ pub fn line(text: &str) {
 #[macro_export]
 macro_rules! slog {
     ($($arg:tt)*) => { $crate::log::line(&format!($($arg)*)) };
+}
+
+/// Play was pressed: remember where this launch's lines start.
+pub fn mark() {
+    let len = FILE.lock().unwrap().as_ref().and_then(|f| f.metadata().ok()).map(|m| m.len()).unwrap_or(0);
+    MARK.store(len, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The shell log's path and the last `mark`, if the log is open.
+pub fn marked() -> Option<(std::path::PathBuf, u64)> {
+    PATH.lock().unwrap().clone().map(|p| (p, MARK.load(std::sync::atomic::Ordering::Relaxed)))
 }

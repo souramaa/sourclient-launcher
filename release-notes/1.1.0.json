@@ -1,0 +1,22 @@
+{
+  "date": "2026-10",
+  "summary": "Compasses and clocks work on the Tournament tier again, and capes no longer have a hole at the very bottom on 1.8.9 and 1.21.11.",
+  "items": [
+    {
+      "type": "fix",
+      "text": "1.8.9: the compass needle turns again, and the clock moves, when your performance tier is Tournament. That tier stops every animated texture to save time, and the compass and clock were caught in it."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: Mojang and OptiFine capes no longer have a hole along the very bottom edge. Sour cloaks were already fine and look the same."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: Mojang capes no longer have a gap along the very bottom edge."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: Sodium's per-frame chunk cache cleanup costs about a quarter of what it did."
+    }
+  ]
+}

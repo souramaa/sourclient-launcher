@@ -1,0 +1,50 @@
+{
+  "date": "2026-10",
+  "summary": "1.21.11: the HUD costs far fewer draws. 1.8.9: Own Skin while nicked. Importing from Lunar and Badlion brings much more across.",
+  "items": [
+    {
+      "type": "perf",
+      "text": "1.21.11: the hearts, hunger bar and XP level are drawn in 3 to 5 pieces instead of about 30. AppleSkin's outline and the XP number used to split the bars into a separate draw each. Helps most on older graphics cards."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: Trim HUD Cache Paste now pastes all of its boxes in one draw. It used to be one draw per box, which made it slower than leaving it off on some cards."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: with the HUD hidden (F1) and the HUD cache on, the empty HUD picture is no longer pasted over the screen every frame."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: Nick Hider has a new Own Skin option. While nicked, you see your own skin instead of the nick's (only on your screen)."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: Session Tracker: each ratio sits on its count's line (Finals / FKDR, Wins / WLR, Kills / KDR). Switch it with Ratios On Same Line."
+    },
+    {
+      "type": "feat",
+      "text": "Import from Lunar and Badlion now brings the look of HUD mods (background, colours, opacity, corners, border, text shadow, brackets, size), Lunar keybinds for zoom and waypoints, crosshair settings and drawn Lunar crosshairs, keystrokes colours, FOV, block outline, and more per-mod settings. Newer mods (3D Skin Layers, Pack Display) are matched."
+    },
+    {
+      "type": "fix",
+      "text": "Imported HUD looks now show straight away instead of after a restart."
+    },
+    {
+      "type": "feat",
+      "text": "Offline: if you had Gold the last time the launcher was online, it is still Gold for 24 hours without internet."
+    },
+    {
+      "type": "fix",
+      "text": "Custom cloaks: an animated (GIF) cloak with very large frames no longer runs the launcher out of memory, and dragging a slider on the 3D preview no longer starts a new render for every step."
+    },
+    {
+      "type": "change",
+      "text": "1.8.9: Height limits: one shared list per network (Hypixel / Minemen hostnames merged), so reports confirm each other."
+    },
+    {
+      "type": "change",
+      "text": "The New category and NEW tags are current again."
+    }
+  ]
+}

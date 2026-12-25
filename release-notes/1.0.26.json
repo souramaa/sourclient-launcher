@@ -1,0 +1,14 @@
+{
+  "date": "2026-09",
+  "summary": "Another fix for the launcher showing a blank window on some Windows PCs.",
+  "items": [
+    {
+      "type": "fix",
+      "text": "The launcher now recognises its blank grey window (not only a white one) and restarts in safe mode, which now also stops Windows display scaling from hiding the launcher's content."
+    },
+    {
+      "type": "fix",
+      "text": "The launcher records a little more detail about the screen each time it starts, so a blank window can be diagnosed quickly."
+    }
+  ]
+}

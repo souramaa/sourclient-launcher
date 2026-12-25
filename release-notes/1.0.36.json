@@ -1,0 +1,25 @@
+{
+  "date": "2026-09",
+  "summary": "A new Sounds mod, hit colour and block-hit sounds that only fire when you really do damage, thin crosshair lines, and a big batch of Hypixel and PvP fixes.",
+  "items": [
+    { "type": "feat", "text": "Sounds: a new mod for a successful block-hit, breaking a bed, a final kill and a win. Each one can be Orb, Pling or your own file - pick Your Own File and the sounds folder opens so you can drop yours in." },
+    { "type": "fix", "text": "Hit Color only flashes when your hit actually does damage. Teammates, NPCs and players who can't be hurt no longer flash. A new Flash Hitbox switch lets you tint just the model." },
+    { "type": "fix", "text": "The block-hit sound only plays when the hit did damage, not on every block." },
+    { "type": "feat", "text": "Crosshair: preset crosshairs get Thin Lines and a Line Width slider, so size and thickness are separate. Crosshairs you had already changed keep their look." },
+    { "type": "feat", "text": "Bow Hit Distance: when your arrow hits a player, chat says who and from how far. Off by default; can go to just you, party chat or all chat." },
+    { "type": "feat", "text": "Dropped items get their own render distance (Performance, Entity Render Distance)." },
+    { "type": "fix", "text": "Team colour hitboxes now colour your own hitbox in your team's colour too, not the default aqua." },
+    { "type": "feat", "text": "Vanilla Keys: the F2 screenshot key can be rebound or switched off." },
+    { "type": "feat", "text": "Right-clicking while mining stops the mining first, so eating, blocking and placing respond straight away." },
+    { "type": "feat", "text": "Name Tags hide Hypixel's random NPC names and your own health under your name in F5, both on by default." },
+    { "type": "fix", "text": "Always Show Crit Particles shows real crit stars on every hit. New: Hide Sharpness Particles." },
+    { "type": "feat", "text": "Lobby Announcer warns you when part of your party didn't make it into your game." },
+    { "type": "feat", "text": "Urchin alerts can go to party chat. /stats works however you join Hypixel." },
+    { "type": "feat", "text": "Chat: repeated messages merge even with other chat in between (Merge Window, 30 seconds by default)." },
+    { "type": "feat", "text": "Menu Scale: make Sour Client's own menus smaller or bigger, for every menu or one at a time." },
+    { "type": "fix", "text": "Turning off Menu Animations now turns off every animation. Tab stats settings apply straight away without a restart." },
+    { "type": "fix", "text": "Block outlines match the real shape of fences, walls, stairs and other odd blocks. Zoom no longer jumps after you stop sprinting." },
+    { "type": "perf", "text": "Capes draw much faster, and F2 screenshots no longer stutter the game." },
+    { "type": "fix", "text": "Popups no longer shift the screen behind them, and the screenshot popup can copy and delete in one click." }
+  ]
+}

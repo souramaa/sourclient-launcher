@@ -1,0 +1,30 @@
+{
+  "date": "2026-10",
+  "summary": "1.21.11: Skip Hidden Chunks as an opt-in experiment, fewer stutters in busy lobbies, and a round of fixes.",
+  "items": [
+    {
+      "type": "feature",
+      "text": "1.21.11: Skip Hidden Chunks - an experiment in Settings > Performance that skips drawing chunks fully hidden behind buildings or hills. Off by default and not guaranteed. Mostly helps when your graphics card is the slow part. Tell us if anything pops in late."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: much less memory churn in busy lobbies - hologram text, name tags, villagers, particles, waypoints, cosmetics and menu text stop rebuilding the same things every frame, which means fewer stutters."
+    },
+    {
+      "type": "feature",
+      "text": "1.21.11: the mods list is sorted into fewer, clearer tabs, and search forgives spaces and small typos (\"nametags\", \"hitbx\", \"nmtg\")."
+    },
+    {
+      "type": "feature",
+      "text": "1.21.11: the one-row SOUR CLIENT logo on every Sour page."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: the mods menu closes again, Hit Colour recolours the hitbox instead of drawing a second red box, Weather Changer's Snow really snows, and Unlimited History keeps your chat across a server change."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: name tag backgrounds no longer flicker at a distance, the attack cooldown indicator is centred, and scrolling past the end of a list bounces much less."
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "date": "2026-09",
+  "summary": "The cosmetics store is open, a new Skin Changer, a big chat and Hypixel batch, and more FPS in lobbies.",
+  "items": [
+    { "type": "feat", "text": "The cosmetics store is open on the website. Cloaks you buy show up in the new Owned Cosmetics tab in game and in the launcher, ready to equip, and everyone else sees them on you." },
+    { "type": "feat", "text": "Gift cloaks to another player from the website, by name or anonymously. Sour Gold members see their discounted price." },
+    { "type": "feat", "text": "Owned Cosmetics: a category dropdown and a search, a draggable scrollbar, sharper cloaks in the 3D preview, and the colour and edge options only on the Sour Gold cloaks." },
+    { "type": "feat", "text": "Skin Changer in Cosmetics, for everyone: search a player and use their skin, upload your own from the skins folder, switch Classic or Slim arms, and revert to your own skin." },
+    { "type": "fix", "text": "Store cloak edges now wrap around the cloak instead of stretching into stripes." },
+    { "type": "feat", "text": "Mods list: a New category (bold and green until you open it) and a NEW pill on new and changed mods." },
+    { "type": "feat", "text": "Chat: clearer copy/delete icons you can place where you like, Urchin tags shown as their real icon next to names (hover for details, or pick a text style), and player heads on shouts, lobby joins and bed breaks." },
+    { "type": "fix", "text": "Chat filter pills use the Minecraft font and the same slide as the mods page, the chat search fits its text, and the chat tab you pick also filters the chat while it is closed." },
+    { "type": "feat", "text": "Hypixel: auto /who when a game starts, hide chosen server messages, auto party and friend accept, auto /boop back, and stats shown on party invites and friend requests." },
+    { "type": "feat", "text": "Limbo: a timer for how long you have been there, and an optional auto-reply to DMs while you are." },
+    { "type": "fix", "text": "AutoGG works in Duels, and uses /ac on Hypixel (optionally on other servers too)." },
+    { "type": "feat", "text": "Event Timers show the events after the next one too, in Hypixel's own style. Scoreboard: pick your own date format and hide the server id." },
+    { "type": "feat", "text": "Potion Status: switch off any effect you do not want to see, and an optional reminder under the crosshair when an effect is about to run out." },
+    { "type": "feat", "text": "Spotify HUD: shows what is playing, with previous, play/pause and next icons that react to your keybinds." },
+    { "type": "feat", "text": "Player Lookup is now three mods: Stats Lookup, Lobby Announcer and Nick Detector. Your settings carry over." },
+    { "type": "fix", "text": "The Height Limit HUD always shows in the HUD editor, and it remembers a map's limit when you rejoin it." },
+    { "type": "fix", "text": "The HUD Profiles page hides the HUD like the mods page, and tooltips on the mods list are easier to read." },
+    { "type": "feat", "text": "Staff and developers can wear any standing mark at or below their own. The Developer cloak colour now matches the Developer mark." },
+    { "type": "fix", "text": "Resource pack search works inside pack folders, and shows matching packs from sub-folders too." },
+    { "type": "fix", "text": "Keybinds moved into SourClient Settings, and a key changed there is the same key the mod uses (Zoom was saving somewhere nothing read)." },
+    { "type": "fix", "text": "Searching the mods list switches to All so every match shows." },
+    { "type": "fix", "text": "Singleplayer no longer says it cannot read the saves folder when an imported profile's worlds link is broken - the launcher repairs it without touching your worlds." },
+    { "type": "feat", "text": "Client messages start with [SC] in SourClient green." },
+    { "type": "perf", "text": "More FPS in lobbies: decorative armour stands and End portals draw in far fewer calls (Duels lobby up to +16%)." }
+  ]
+}

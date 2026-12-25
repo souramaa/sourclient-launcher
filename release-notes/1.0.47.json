@@ -1,0 +1,46 @@
+{
+  "date": "2026-10",
+  "summary": "Halloween cloaks rebuilt in full detail, ten new animated accessories, two new health mods, keystroke press animations, and fixes for ghost blocks, the F5 camera in tall grass and flickering cosmetics.",
+  "items": [
+    {
+      "type": "feat",
+      "text": "Store: every Halloween cloak redrawn at full resolution - bigger pumpkins, a huge moon, bats, a haunted house, fog and candlelight."
+    },
+    {
+      "type": "feat",
+      "text": "Store: ten new animated accessories - Storm Cloud, Snow Cloud, Bat Swarm, Ghost Ring, Heart Orbit, Music Headphones, Fire Mask, Fire Bandanna and two Neon Pulse pieces. Glitch masks and bandannas now animate, and pumpkin hats flicker."
+    },
+    {
+      "type": "fix",
+      "text": "Store items cleaned up: flag caps are sharp and easy to read, flag bandannas and masks carry whole flags all the way round, bandannas curve down at the sides, the witch hat joins up, the gat is solid with an optional strap, the rain cloud falls smoothly and Rainbow bandannas really are rainbow."
+    },
+    {
+      "type": "feat",
+      "text": "New mod: Fight Health - shows how far ahead (or behind) you are on health against the player you are fighting."
+    },
+    {
+      "type": "feat",
+      "text": "New mod: Health Indicator - shows a player's health on their name tag as numbers, hearts or a percentage."
+    },
+    {
+      "type": "feat",
+      "text": "Keystrokes: optional press animations (ripple, bounce, press, pop, 3D keys, glow and more)."
+    },
+    {
+      "type": "fix",
+      "text": "Ghost blocks: on the Competitive and Tournament performance settings, placing and breaking always aim from the game tick, so the server agrees with where you clicked."
+    },
+    {
+      "type": "fix",
+      "text": "F5 camera no longer gets pulled in close by tall grass, flowers and other plants."
+    },
+    {
+      "type": "fix",
+      "text": "Flat cosmetic pieces no longer flicker when you turn."
+    },
+    {
+      "type": "fix",
+      "text": "Tab list: if you rebind it, the new key replaces TAB instead of both opening it."
+    }
+  ]
+}

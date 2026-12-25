@@ -164,8 +164,12 @@ pub fn fetch(app: &AppHandle, account: &Value) -> Option<Info> {
     if !crate::bsession::valid_name(name) {
         return None;
     }
+    let short = &uuid[..8];
     let result = (|| {
+        let t0 = std::time::Instant::now();
         let mut token = crate::bsession::bearer_for(app, account, false).map(|(_, t)| t);
+        crate::timing::took(&format!("account {short}: backend session {}", if token.is_some() { "ready" } else { "none" }), t0);
+        let t0 = std::time::Instant::now();
         let fresh = match token.clone().map(|t| me(app, &base, &t, &uuid)) {
             // A 401: the token is no good (a kept one from before a restart can be). Drop it - memory and disk -
             // and ask once more with a new handshake, so every other caller gets a working one from here on.
@@ -176,11 +180,14 @@ pub fn fetch(app: &AppHandle, account: &Value) -> Option<Info> {
             Some(r) => r.ok(),
             None => None,
         };
+        crate::timing::took(&format!("account {short}: /me {}", if fresh.is_some() { "answered" } else { "no answer" }), t0);
         match fresh {
             Some(info) => {
                 save_verified(app, &info);
                 if let Some(t) = &token {
+                    let t0 = std::time::Instant::now();
                     entitlements_once(app, &base, t, &uuid);
+                    crate::timing::took(&format!("account {short}: /entitlements"), t0);
                 }
                 Some(info)
             }
@@ -393,6 +400,7 @@ fn sweep(app: &AppHandle) {
     let mut pending = pending;
     let active_id = app.state::<crate::state::StateHub>().get(&["activeAccountId"]).and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
     pending.sort_by_key(|a| a["id"].as_str() != Some(active_id.as_str()));
+    crate::timing::line(&format!("account check started ({} account(s))", pending.len()));
     let app = app.clone();
     std::thread::Builder::new()
         .name("Sour-AccountTiers".into())

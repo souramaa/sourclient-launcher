@@ -1,0 +1,24 @@
+{
+  "date": "2026-09",
+  "summary": "Chat heads, chat tabs and chat search, help on every setting, a cape that crouches like vanilla, and a resource pack change that only freezes once.",
+  "items": [
+    { "type": "feat", "text": "Chat heads: every player's message shows their skin's face beside it - including players who aren't in your tab list, and on servers that put rank icons in front of names." },
+    { "type": "feat", "text": "Chat tabs for All, Party, Guild and private messages, and a search box on the open chat." },
+    { "type": "feat", "text": "Hover a setting's name for a short explanation of what it does. The tip fades in and out." },
+    { "type": "feat", "text": "Urchin can announce tagged players in games, in lobbies, or only when they chat." },
+    { "type": "feat", "text": "Player Search can look someone up automatically when they say your name in chat." },
+    { "type": "feat", "text": "Build Limits: Show Within hides a limit until you are close to it, and a new Block Tint style shades the blocks at the limit instead of drawing a plane." },
+    { "type": "feat", "text": "Ghost Block Fix: if the server never confirms a block you placed or broke, your client puts it back the way the server has it - no more walls that players walk straight through. On by default in Client Settings." },
+    { "type": "fix", "text": "Changing resource packs no longer freezes the game twice - it reloads once." },
+    { "type": "fix", "text": "Your cape crouches at the same angle as vanilla, bends as you crouch and stand, and no longer passes through you when you stop crouching." },
+    { "type": "fix", "text": "The Titles box in the HUD editor now sits exactly where the real title appears, at any title scale." },
+    { "type": "fix", "text": "Your first-person hand no longer bends inwards in Hypixel lobbies." },
+    { "type": "fix", "text": "Team arrows only show in real team modes." },
+    { "type": "fix", "text": "Session stats reset when you switch accounts." },
+    { "type": "fix", "text": "Dropdowns that open upwards in the HUD editor can be clicked properly." },
+    { "type": "fix", "text": "The HUD editor's mini settings panel is more compact, and its buttons match the rest of the menus." },
+    { "type": "fix", "text": "Title colours only apply when Show Title is on." },
+    { "type": "fix", "text": "The welcome tour points at the right places on the new menu header." },
+    { "type": "fix", "text": "Removed a few leftover debug and test settings." }
+  ]
+}

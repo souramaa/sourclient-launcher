@@ -1,0 +1,14 @@
+{
+  "date": "2026-10",
+  "summary": "Creator codes: use a creator's code and get 3 days of Sour Gold, starting the first time you play.",
+  "items": [
+    {
+      "type": "feat",
+      "text": "Creator codes: got a code from a creator? Enter it under Settings > Account (or on sourclient.com) and get 3 days of Sour Gold. Your days start the first time you launch the game, so nothing is wasted. For players who have never had Gold - one code per account."
+    },
+    {
+      "type": "feat",
+      "text": "Creators can see how many people used their code, right in the launcher."
+    }
+  ]
+}

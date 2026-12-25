@@ -1,0 +1,10 @@
+{
+  "date": "2026-12",
+  "summary": "Security and stability fixes.",
+  "items": [
+    {
+      "type": "fix",
+      "text": "Security and stability fixes."
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "date": "2026-12",
+  "summary": "Link your Discord account to Sour Client. A fix for 1.8.9 fullscreen launches showing you as “Player”, and launcher tweaks.",
+  "items": [
+    {
+      "type": "feature",
+      "text": "**Discord account linking.** Type `/link` and your Minecraft name in the Sour Client Discord, then click the notification in your launcher and enter the code. Your roles will sync to Discord. Unlink any time in Settings, Account, Discord."
+    },
+    {
+      "type": "change",
+      "text": "**Notifications.** Opening the bell marks everything as read, and Clear all empties it."
+    },
+    {
+      "type": "change",
+      "text": "**Profile settings** can now be opened from a profile’s right-click menu."
+    },
+    {
+      "type": "improvement",
+      "text": "**Game log search** highlights every match, in the launcher and in the pop-out log window."
+    },
+    {
+      "type": "fix",
+      "text": "**1.8.9:** Starting in fullscreen no longer shows you as “Player” on servers."
+    },
+    {
+      "type": "fix",
+      "text": "**Cosmetics previews** stay inside their card on displays scaled above 100%."
+    },
+    {
+      "type": "fix",
+      "text": "**Switching accounts in game** no longer carries unsaved accessory changes over."
+    }
+  ]
+}

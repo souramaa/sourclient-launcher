@@ -214,16 +214,73 @@ pub fn normalize(state: &mut Value, home: &Path, new_id: &dyn Fn() -> String, co
 
 /// What `StateHub::open` holds: the file as found, normalized, and written back when
 /// that changed anything (or when there was no file at all).
+/// The file parsed, or None. A read is tried three times: on Windows an antivirus scan or a second launcher
+/// (the old one still closing during an update) can hold it for a moment.
+fn read_state(file: &Path) -> Option<Value> {
+    for attempt in 0..3 {
+        if attempt > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+        }
+        let parsed = std::fs::read_to_string(file)
+            .ok()
+            .map(|t| t.trim_start_matches('\u{feff}').to_string())
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok());
+        if parsed.is_some() || !file.exists() {
+            return parsed;
+        }
+    }
+    None
+}
+
+/// A state with at least one real profile - what is worth keeping a copy of, and worth restoring.
+fn has_profiles(v: &Value) -> bool {
+    v.is_object() && v["profiles"].as_array().map(|l| l.iter().any(has_id)).unwrap_or(false)
+}
+
+fn backup_file(file: &Path) -> std::path::PathBuf {
+    file.with_file_name("state.json.bak")
+}
+
+/// Keep the file a load could not use, beside it, before anything is written over it.
+fn set_aside(file: &Path, why: &str) {
+    let aside = file.with_file_name(format!("state.json.{why}-{}", chrono::Utc::now().timestamp_millis()));
+    match std::fs::copy(file, &aside) {
+        Ok(_) => crate::slog!("[state] kept the old state.json as {}", aside.display()),
+        Err(e) => crate::slog!("[state] could not keep the old state.json ({e})"),
+    }
+}
+
 pub fn load(file: &Path, home: &Path) -> Value {
-    let found: Option<Value> = std::fs::read_to_string(file)
-        .ok()
-        .map(|t| t.trim_start_matches('\u{feff}').to_string())
-        .and_then(|t| serde_json::from_str(&t).ok());
+    let mut found = read_state(file);
     let core_defaults = || crate::registry::rows_value(&crate::registry::default_registry(crate::registry::Seed::here().replay));
     let new_id = || crate::profiles::new_uuid();
+    // PROFILES WIPED: an unreadable or profile-less state.json used to become the
+    // default state, and the next save - an import, a setting, a sign-in refresh - wrote that over the real
+    // file: every profile and account gone. Now the last good copy (state.json.bak, written on every good load)
+    // is used instead, and the bad file is kept beside it either way.
+    if found.as_ref().map(|v| !has_profiles(v)).unwrap_or(file.exists()) {
+        let why = if found.is_some() { "noprofiles" } else { "unreadable" };
+        set_aside(file, why);
+        match read_state(&backup_file(file)).filter(has_profiles) {
+            Some(good) => {
+                crate::slog!("[state] state.json {why} - restored the last good copy (state.json.bak)");
+                found = Some(good);
+                if let Ok(text) = serde_json::to_string(found.as_ref().unwrap()) {
+                    let _ = crate::state::write_atomic(file, &text);
+                }
+            }
+            None => crate::slog!("[state] state.json {why} and no good backup"),
+        }
+    }
+    if let Some(v) = found.as_ref().filter(|v| has_profiles(v)) {
+        if let Ok(text) = serde_json::to_string(v) {
+            let _ = std::fs::write(backup_file(file), text);
+        }
+    }
     let (state, write) = match found {
         None if file.exists() => {
-            // Defaults WITHOUT saving over an unreadable file.
+            // Defaults WITHOUT saving over an unreadable file (it is kept aside above, because the next save will
+            // write over it).
             crate::slog!("[state] state.json unreadable - running on defaults, leaving the file alone");
             (default_state(home, &new_id, core_defaults()), false)
         }
@@ -437,10 +494,26 @@ mod tests {
         let second = load(&file, &home);
         assert_eq!(first, second, "the same state comes back");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), written, "and nothing is rewritten");
+        let asides = || {
+            std::fs::read_dir(home.join(".sourclient")).unwrap().flatten()
+                .filter(|e| e.file_name().to_string_lossy().starts_with("state.json.unreadable-")).count()
+        };
+        // A broken file with a good backup: the backup comes back (profiles kept), the broken file is kept aside.
+        std::fs::write(&file, "{ not json").unwrap();
+        let restored = load(&file, &home);
+        assert_eq!(restored, second, "the last good state comes back");
+        assert!(serde_json::from_str::<Value>(&std::fs::read_to_string(&file).unwrap()).is_ok(), "and is written back");
+        assert_eq!(asides(), 1, "the broken file is kept beside it");
+        // A file that lost its profiles: same.
+        std::fs::write(&file, r#"{"profiles":[],"accounts":[]}"#).unwrap();
+        assert_eq!(load(&file, &home), second);
+        // No backup: defaults in memory, the file left alone (and a copy kept, since the next save writes over it).
+        std::fs::remove_file(home.join(".sourclient/state.json.bak")).unwrap();
         std::fs::write(&file, "{ not json").unwrap();
         let broken = load(&file, &home);
         assert_eq!(broken["profiles"].as_array().unwrap().len(), 2);
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ not json", "an unreadable file is not overwritten");
+        assert_eq!(asides(), 2);
         let _ = std::fs::remove_dir_all(&home);
     }
 

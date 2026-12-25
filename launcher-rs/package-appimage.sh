@@ -38,16 +38,35 @@ if [[ ! -d "$bundled" ]]; then
     exit 1
 fi
 
+# The 1.8.9 Vulkan Renderer on Linux: its library, natives/libsourvk.so, rides INSIDE the core mod jar
+# (game-side/vulkan-189/build-linux.sh --install puts it in the jar's resources), so this AppImage carries it through
+# bundled-mods with nothing of its own to copy. A core jar built without it is not an error - the setting is simply
+# not offered on Linux - but say so, because it is invisible otherwise.
+core_jar="$bundled/sour-forge-1.8.9/core/SourClient-1.8.9.jar"
+if [[ -f "$core_jar" ]]; then
+    if python3 -c 'import sys, zipfile; sys.exit(0 if "natives/libsourvk.so" in zipfile.ZipFile(sys.argv[1]).namelist() else 1)' "$core_jar"; then
+        echo "1.8.9 core jar carries natives/libsourvk.so: the Vulkan Renderer is offered on Linux"
+    else
+        echo "WARNING: $core_jar has no natives/libsourvk.so - the 1.8.9 Vulkan Renderer will NOT be offered on Linux" >&2
+        echo "         (game-side/vulkan-189/build-linux.sh <out> --install, then rebuild the mod jar)" >&2
+    fi
+fi
+
 source "$HOME/.cargo/env" 2>/dev/null || true
 if ! cargo tauri --version >/dev/null 2>&1; then
     cargo install tauri-cli --version '^2' --locked
 fi
 
+# 1.12.2 and 1.20.1 are developer-only test builds: package a copy without them.
+ship="$(mktemp -d)"
+cp -r "$bundled/." "$ship/"
+rm -rf "$ship/sour-forge-1.12.2" "$ship/sour-forge-1.20.1"
+
 # Resources are added for this build only, from wherever bundled-mods lives, so tauri.conf.json stays the
 # Windows build's untouched. The bundler copies them to usr/lib/SourClient/bundled-mods.
 extra="$(mktemp)"
 tools="$(mktemp -d)"
-trap 'rm -rf "$extra" "$tools"' EXIT
+trap 'rm -rf "$extra" "$tools" "$ship"' EXIT
 
 # What a game cannot START without ships inside (launcher-rs linuxtools.rs copies it beside the data and puts it at
 # the END of the game's PATH). Today: xrandr - LWJGL 2 (1.8.9) runs it for the screen modes and dies without it,
@@ -73,7 +92,7 @@ LD_LIBRARY_PATH="$here/../lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" exec "$here/
 WRAP
 chmod 755 "$tools/bin/xrandr" "$tools/libexec/xrandr"
 
-printf '{"bundle":{"resources":{"%s/":"bundled-mods/","%s/":"linux-tools/"}}}\n' "$bundled" "$tools" > "$extra"
+printf '{"bundle":{"resources":{"%s/":"bundled-mods/","%s/":"linux-tools/"}}}\n' "$ship" "$tools" > "$extra"
 
 cd "$here"
 # linuxdeploy is itself an AppImage; extracted, it needs no FUSE (WSL and most CI runners have none).

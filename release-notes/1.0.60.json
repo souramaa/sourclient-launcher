@@ -1,0 +1,34 @@
+{
+  "date": "2026-10",
+  "summary": "The 1.21.11 beta gets a large round of shader pack fixes, two Armor Status options, and vanilla screens that fade in as a whole.",
+  "items": [
+    {
+      "type": "fix",
+      "text": "1.21.11 beta: name tags no longer turn into lines stretched across the screen under a shader pack."
+    },
+    {
+      "type": "improvement",
+      "text": "1.21.11 beta: much higher FPS under a shader pack. Clouds were being rebuilt every frame, and capes, cosmetics, name tags and 3D skin layers were drawn a second time into the shadow pass. Wings and other cosmetics no longer cast a shadow under a pack."
+    },
+    {
+      "type": "feature",
+      "text": "1.21.11 beta: Armor Status > Durability Colors. With the hotbar slot style on, the number above each piece is green, yellow or red by durability left. Off by default."
+    },
+    {
+      "type": "feature",
+      "text": "1.21.11 beta: Armor Status > Low Durability Warning. One warning sound when a worn piece drops under 30 durability. Off by default."
+    },
+    {
+      "type": "improvement",
+      "text": "1.21.11 beta: vanilla screens such as Options, Video Settings and Key Binds now fade in as a whole instead of only their buttons."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11 beta: a custom wallpaper also shows on the Saving world screen when you leave singleplayer."
+    },
+    {
+      "type": "change",
+      "text": "1.21.11 beta, experiments, all off by default: -Dsourclient.gl.freshImmediateBuffer=pool for drivers that stall or crash on buffer uploads, -Dsourclient.skinatlas=true for crowds of players, and -Dsourclient.shadow.entityRange=N to leave far entities out of a shader pack's shadows."
+    }
+  ]
+}

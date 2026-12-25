@@ -1,0 +1,8 @@
+{
+  "date": "2026-09",
+  "summary": "A fix for the launcher opening as a blank white window on some Windows PCs.",
+  "items": [
+    { "type": "fix", "text": "On some Windows PCs - often laptops with two graphics chips - the launcher could open as a plain white window. It now notices this by itself and restarts once in a safe drawing mode, so the launcher always shows up." },
+    { "type": "fix", "text": "Safe drawing mode can also be turned on by hand: create an empty file named safe-graphics in SourClientData\\jcef. Delete the file to go back to normal." }
+  ]
+}

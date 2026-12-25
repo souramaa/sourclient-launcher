@@ -1,0 +1,18 @@
+{
+  "date": "2026-10",
+  "summary": "A second way to sign in when the Microsoft window will not finish, and a sign-in error that says what actually went wrong.",
+  "items": [
+    {
+      "type": "feat",
+      "text": "Sign-in: \"Trouble signing in? Use your browser instead\" on the first-run screen, and \"Use my browser instead\" on the Sign-in failed popup. It signs you in through your own browser with a short code instead of the launcher's Microsoft window."
+    },
+    {
+      "type": "fix",
+      "text": "Sign-in: the first-run screen now shows the real reason a sign-in failed. It used to say \"Microsoft did not complete the sign-in\" for every failure."
+    },
+    {
+      "type": "feat",
+      "text": "Website support tickets: paste a screenshot with Ctrl+V or drag files onto the message box, on new tickets, replies and appeals."
+    }
+  ]
+}

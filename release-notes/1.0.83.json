@@ -1,0 +1,34 @@
+{
+  "date": "2026-10",
+  "summary": "1.21.11: Hotbar Scale works at any size, less work per frame for the graphics driver, smoother chat with it open, and less memory churn from armour and see-through entities.",
+  "items": [
+    {
+      "type": "fix",
+      "text": "1.21.11: Hotbar Scale now does exactly what the slider says at any percent - no more nothing until 75% and then suddenly tiny. Shrunk items are drawn smoothly instead of with uneven pixels."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: the screen is cleared once per frame instead of twice when the world is drawn. Same picture; helps most on older graphics drivers."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: the depth clears before your hand and before the HUD ride on the next draw instead of costing five extra driver calls each. Same picture."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: whether your camera is in water, lava or powder snow is worked out once per frame instead of about seven times."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: with chat open, each chat line keeps its laid-out letters instead of laying them out again every frame. Links still hover and click."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: less Java garbage per frame - see-through entity layers (dropped items, enchant glint) reuse their sort lists, and armour no longer makes a fresh list for every piece drawn. Fewer clean-up hitches."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11: Beta Debug > Experiments - each new performance change gets its own switch there (on by default), so it can be turned off live to compare."
+    }
+  ]
+}

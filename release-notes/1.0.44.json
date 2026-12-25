@@ -1,0 +1,34 @@
+{
+  "date": "2026-10",
+  "summary": "Chat heads now show up on Hypixel's friend, party and guild lists, and a round of settings fixes: the page keeps its look with the Mixed or Minecraft font, Reset Setting really resets your accent colour, and changing a mod's settings switches it on.",
+  "items": [
+    {
+      "type": "feat",
+      "text": "Chat Heads: Hypixel's friend list, party list and guild list now show each player's head. On party and guild lists every name gets its own head."
+    },
+    {
+      "type": "fix",
+      "text": "Settings: switching the UI Font to Mixed or Minecraft no longer makes the setting cards disappear."
+    },
+    {
+      "type": "fix",
+      "text": "Settings: Reset Setting on the Appearance page now puts your accent colour back everywhere, not just on the colour picker."
+    },
+    {
+      "type": "fix",
+      "text": "Keybinds: pressing Esc while setting a key now sets it to None instead of closing the page."
+    },
+    {
+      "type": "feat",
+      "text": "Mods: changing any setting of a mod that is off now switches that mod on."
+    },
+    {
+      "type": "change",
+      "text": "Performance Tweaks has moved from the mod list to Settings > Performance, and Raw Input is now part of Settings > Input."
+    },
+    {
+      "type": "feat",
+      "text": "Launcher: new game versions can be opened early to testers before they are released to everyone."
+    }
+  ]
+}

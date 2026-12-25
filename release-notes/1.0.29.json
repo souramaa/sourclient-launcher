@@ -1,0 +1,14 @@
+{
+  "date": "2026-09",
+  "summary": "Fixes the launcher opening as an empty white or grey window on some PCs with display scaling, and the crouched cape clipping into armour.",
+  "items": [
+    {
+      "type": "fix",
+      "text": "On some PCs with Windows display scaling the launcher's page loaded but was never placed inside the launcher window, leaving it white or grey. The launcher now puts it in place itself."
+    },
+    {
+      "type": "fix",
+      "text": "Crouching no longer pushes your cape inside your chestplate or body - the crouched cape now sits just clear of both."
+    }
+  ]
+}

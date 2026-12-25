@@ -1,0 +1,22 @@
+{
+  "date": "2026-10",
+  "summary": "1.21.11 beta: more frames on older graphics cards, and the launcher no longer opens with blank text. This is the first small update: only the changed files download.",
+  "items": [
+    {
+      "type": "perf",
+      "text": "1.21.11 beta: Skip Empty Glow Pass is now on by default. The game cleared and copied its glowing-outline buffer over the whole screen every frame even with nothing glowing; a tester on an older card measured 330 to 390 fps from this alone. Glowing mobs and players still get their outline."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11 beta: Performance Tweaks > Trim HUD Cache Paste. The HUD cache pasted its picture over the whole screen every frame; with this on it pastes only the areas where HUD things are. Off by default while it is being tested. Your hand is drawn normally while it is on."
+    },
+    {
+      "type": "fix",
+      "text": "Launcher: text no longer stays hidden for a few seconds at startup on slower PCs. It shows at once and switches to the launcher font when that has loaded."
+    },
+    {
+      "type": "change",
+      "text": "Launcher: this update downloads only the files that changed, not the whole app."
+    }
+  ]
+}

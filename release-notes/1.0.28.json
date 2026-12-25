@@ -1,0 +1,10 @@
+{
+  "date": "2026-09",
+  "summary": "Fixes a game crash near glass panes and stairs with connected-texture resource packs.",
+  "items": [
+    {
+      "type": "fix",
+      "text": "Fixed the game crashing (\"Tesselating block model\") when a resource pack with connected glass textures drew a glass pane next to stairs at the edge of a chunk - seen in Hypixel lobbies."
+    }
+  ]
+}

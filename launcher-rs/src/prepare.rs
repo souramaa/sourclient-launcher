@@ -258,6 +258,11 @@ fn optifine(profile: &Profile, instance: &Path, data_dir: &str, ask: &Value, log
     if jjson::java_blank(manifest_url) {
         return; // NOT_CONFIGURED: silent too
     }
+    // TURNED_OFF, before the network: the player switched it off in the mods page, so it must not come back.
+    if let Some(name) = optifine_disabled(instance) {
+        log.push(format!("OptiFine is turned off in this profile ({name}); leaving it off."));
+        return;
+    }
     let mut lines = vec![];
     let outcome = optifine_fetch(version, instance, data_dir, manifest_url, &mut lines);
     log.extend(lines);
@@ -296,13 +301,60 @@ fn optifine_fetch(version: &str, instance: &Path, data_dir: &str, manifest_url: 
     let good = cached.is_file() && crate::http::sha1_file(&cached).map(|h| jjson::java_eq_ignore_case(&sha1, &h)).unwrap_or(false);
     if !good {
         log.push(format!("Fetching OptiFine for {version} (downloaded on this machine, not shipped)..."));
-        crate::gamefiles::download_plain(&client, &mut |line| log.push(line), &url, &cached, &sha1).map_err(failed)?;
+        let mut lines = vec![];
+        let got = optifine_download(
+            &url,
+            |url| crate::gamefiles::download_plain(&client, &mut |line| lines.push(line), url, &cached, &sha1),
+            || {
+                let page = client.get_text(&format!("https://optifine.net/adloadx?f={file}")).ok()?;
+                optifine_fresh_link(&page, &file).filter(|u| optifine_check(version, &file, u, &sha1).is_none())
+            },
+        );
+        log.extend(lines);
+        got.map_err(failed)?;
     }
     let mods = instance.join("mods");
     fs::create_dir_all(&mods).map_err(|e| failed(format!("{}: {e}", mods.display())))?;
     let name = file_name(&cached);
     fs::copy(&cached, mods.join(&name)).map_err(|e| failed(format!("{}: {e}", mods.join(&name).display())))?;
     Ok(format!("OptiFine {name} ready."))
+}
+
+/// Downloads the manifest's link, and once more with a new link from optifine.net when the first one had expired.
+/// optifine.net answers an expired link with 200 and a line of text, so it shows up as a wrong checksum. The
+/// manifest's link can be a few minutes old.
+fn optifine_download(url: &str, mut download: impl FnMut(&str) -> Result<(), String>, fresh: impl FnOnce() -> Option<String>) -> Result<(), String> {
+    let first = download(url);
+    match &first {
+        Err(e) if e.starts_with("SHA-1 mismatch") => match fresh() {
+            Some(link) => download(&link),
+            None => first,
+        },
+        _ => first,
+    }
+}
+
+/// The download link on optifine.net's own page for `file`.
+fn optifine_fresh_link(page: &str, file: &str) -> Option<String> {
+    let rest = page.split_once(&format!("downloadx?f={file}&"))?.1;
+    let rest = rest.strip_prefix("amp;").unwrap_or(rest).strip_prefix("x=")?;
+    let token: String = rest.chars().take_while(char::is_ascii_hexdigit).collect();
+    (!token.is_empty()).then(|| format!("https://optifine.net/downloadx?f={file}&x={token}"))
+}
+
+/// `OptiFineFetchService.disabledJar`: the OptiFine jar (any build) the mods page moved to `mods-disabled`.
+fn optifine_disabled(instance: &Path) -> Option<String> {
+    let mut names: Vec<String> = fs::read_dir(instance.join("mods-disabled")).ok()?.flatten().filter(|e| e.path().is_file()).map(|e| file_name(&e.path())).collect();
+    // Sorted ignoring case on Windows, as its file names compare.
+    if cfg!(windows) {
+        names.sort_by_key(|n| n.to_lowercase());
+    } else {
+        names.sort();
+    }
+    names.into_iter().find(|n| {
+        let lower = n.to_lowercase();
+        (lower.starts_with("optifine_") || lower.starts_with("preview_optifine_")) && lower.ends_with(".jar")
+    })
 }
 
 /// None, or why the manifest is refused.
@@ -691,6 +743,82 @@ mod tests {
         assert_eq!(file_name(&unique_target(&t, ".jar")), ".jar");
         let _ = fs::remove_dir_all(&t);
     }
+
+    /// OptiFine switched off in the mods page stays off: nothing is fetched (the manifest port is dead, so a fetch
+    /// would log a failure) and nothing lands in `mods`. Switched back on, the step fetches again.
+    #[test]
+    fn optifine_turned_off_is_not_copied_back() {
+        let t = std::env::temp_dir().join(format!("sour-prepare-ofoff-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&t);
+        let instance = t.join("instance");
+        fs::create_dir_all(instance.join("mods")).unwrap();
+        fs::create_dir_all(instance.join("mods-disabled")).unwrap();
+        let profile = Profile { modpack_id: String::new(), mod_loader: "Forge".into(), game_version: "1.8.9".into() };
+        let ask = serde_json::json!({ "accepted": true, "manifestUrl": "http://127.0.0.1:9/none" });
+        let run = || {
+            let mut log = vec![];
+            optifine(&profile, &instance, &t.join("data").to_string_lossy(), &ask, &mut log);
+            log
+        };
+        for name in ["OptiFine_1.8.9_HD_U_M5.jar", "optifine_1.8.9_hd_u_l5.JAR", "preview_OptiFine_1.8.9_HD_U_M6_pre2.jar"] {
+            let off = instance.join("mods-disabled").join(name);
+            fs::write(&off, b"x").unwrap();
+            assert_eq!(run(), [format!("OptiFine is turned off in this profile ({name}); leaving it off.")]);
+            assert_eq!(fs::read_dir(instance.join("mods")).unwrap().count(), 0);
+            fs::remove_file(off).unwrap();
+        }
+        // Some other mod switched off says nothing about OptiFine: the fetch is tried.
+        fs::write(instance.join("mods-disabled/NotOptiFine.jar"), b"x").unwrap();
+        assert!(run().last().unwrap().starts_with("OptiFine download failed"));
+        let _ = fs::remove_dir_all(&t);
+    }
+    /// An expired link (200 with text, so a wrong checksum) is asked for again once; anything else is not.
+    #[test]
+    fn optifine_expired_link_is_renewed_once() {
+        let mismatch = || Err("SHA-1 mismatch for OptiFine.jar. expected=a actual=b".to_string());
+        let run = |answers: Vec<Result<(), String>>, fresh: Option<&str>| {
+            let (mut asked, mut answers) = (vec![], answers.into_iter());
+            let got = optifine_download("old", |u| { asked.push(u.to_string()); answers.next().unwrap() }, || fresh.map(str::to_string));
+            (got.is_ok(), asked.join(" "))
+        };
+        assert_eq!(run(vec![Ok(())], Some("new")), (true, "old".into()));
+        assert_eq!(run(vec![mismatch(), Ok(())], Some("new")), (true, "old new".into()));
+        assert_eq!(run(vec![mismatch(), mismatch()], Some("new")), (false, "old new".into()));
+        assert_eq!(run(vec![mismatch()], None), (false, "old".into()));
+        assert_eq!(run(vec![Err("no network".into())], Some("new")), (false, "old".into()));
+
+        let file = "OptiFine_1.8.9_HD_U_M5.jar";
+        let link = format!("https://optifine.net/downloadx?f={file}&x=3be0");
+        assert_eq!(optifine_fresh_link(&format!("<a href='downloadx?f={file}&x=3be0' onclick='x()'>"), file), Some(link.clone()));
+        assert_eq!(optifine_fresh_link(&format!("<a href=\"downloadx?f={file}&amp;x=3be0\">"), file), Some(link));
+        assert_eq!(optifine_fresh_link("Request not found.", file), None);
+        assert_eq!(optifine_fresh_link("<a href='downloadx?f=OptiFine_1.12.2_HD_U_G5.jar&x=3be0'>", file), None);
+    }
+
+    /// The real sites, with a manifest link that is already dead: `cargo test optifine_live -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "asks optifine.net"]
+    fn optifine_live_expired_link() {
+        let t = std::env::temp_dir().join(format!("sour-prepare-oflive-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&t);
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let manifest = format!("http://{}/", server.local_addr().unwrap());
+        std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let (mut s, _) = server.accept().unwrap();
+            let _ = s.read(&mut [0; 2048]);
+            let (file, sha1) = OPTIFINE_PINNED[0];
+            let body = format!(r#"{{"fileName":"{file}","url":"https://optifine.net/downloadx?f={file}&x=00000000000000000000000000000000","sha1":"{sha1}"}}"#);
+            let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        });
+        let mut log = vec![];
+        let got = optifine_fetch("1.8.9", &t.join("instance"), &t.join("data").to_string_lossy(), &manifest, &mut log);
+        println!("{log:?} {got:?}");
+        assert_eq!(got.unwrap(), "OptiFine OptiFine_1.8.9_HD_U_M5.jar ready.");
+        assert!(t.join("instance/mods/OptiFine_1.8.9_HD_U_M5.jar").is_file());
+        let _ = fs::remove_dir_all(&t);
+    }
+
 
     /// Runs the cases in SOUR_PARITY_PREPARE=<cases.json>.
     #[test]

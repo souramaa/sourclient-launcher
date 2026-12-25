@@ -1,0 +1,18 @@
+{
+  "date": "2026-10",
+  "summary": "1.21.11: effects are no longer shown twice, and three fixes to tonight's new options.",
+  "items": [
+    {
+      "type": "feat",
+      "text": "1.21.11: Potion Status has a Hide Vanilla Effect Icons switch, on by default. With the widget on, the game's own effect icons in the corner are hidden so effects are not shown twice."
+    },
+    {
+      "type": "change",
+      "text": "1.21.11: with Hologram Text Through Walls off, a hologram behind a wall is now hidden completely. It used to leave an empty dark box."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: the 3D preview on the Cosmetics page sits in its frame at every menu size. It was off to the side, or missing, whenever the menus were not at their default size."
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "date": "2026-11",
+  "summary": "1.8.9: Urchin only asks about real player accounts, so Hypixel NPCs and nicked players stop using up your key, and players in lobbies get their tags again.",
+  "items": [
+    {
+      "type": "fix",
+      "text": "1.8.9: Urchin skips Hypixel NPCs and nicked players and only looks up real accounts. Asking about them was wasted calls that could get your Urchin key flagged."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: Urchin looks players up in lobbies again, as well as in games."
+    }
+  ]
+}

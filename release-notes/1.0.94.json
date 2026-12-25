@@ -1,0 +1,26 @@
+{
+  "date": "2026-10",
+  "summary": "1.21.11: floating blocks on modern servers draw much faster, a tidier Performance Tweaks page, a centred crosshair at every thickness, and capes no longer sink into you when you crouch.",
+  "items": [
+    {
+      "type": "perf",
+      "text": "1.21.11: floating blocks (display entities, used by modern servers for holograms, lobby decorations and whole maps) are built once and reused while they stay still. About 24% more FPS in a scene full of them."
+    },
+    {
+      "type": "feature",
+      "text": "1.21.11: Performance Tweaks is split into HUD, World, Players and Advanced. Four tweaks that draw exactly the same picture with less work are now always on and off the list: Skip Skin Sorting, Trim Glow Outlines, Skip RenderScale Copy and Skip Empty Glow Pass."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: the crosshair is centred at every thickness, in game and in the settings preview. Odd thicknesses used to sit one pixel right and down."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: your cape no longer sinks into your back when you crouch quickly."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: sign text is only drawn on the side you can see, and never on an empty side."
+    }
+  ]
+}

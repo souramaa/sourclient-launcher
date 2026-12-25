@@ -482,6 +482,78 @@ pub fn clear_runtime_files(instance: &Path) -> Result<(), String> {
     std::fs::write(dir.join("cloak.properties"), crate::imports::properties_store(&props, "Sour Client cloak runtime config")).map_err(|e| e.to_string())
 }
 
+const ACCOUNT_ART: [&str; 2] = ["current-cloak.png", "current-cloak.gif"];
+
+fn selection(dir: &Path) -> OMap {
+    std::fs::read(dir.join("selection.properties")).map(|b| crate::exports::properties_load(&b)).unwrap_or_default()
+}
+
+fn prop(props: &OMap, key: &str) -> String {
+    props.0.iter().find(|(k, _)| k == key).map(|(_, v)| crate::jjson::java_trim(v).to_string()).unwrap_or_default()
+}
+
+/// Whose pick the shared folder holds; blank for one written before accounts were recorded.
+pub fn owner(data: &Path) -> String {
+    prop(&selection(&processed_dir(data)), "account")
+}
+
+/// The account never picked a cloak on this PC: nothing is known, which is not the same as "cloak off".
+pub fn unset(data: &Path) -> bool {
+    prop(&selection(&processed_dir(data)), "unset") == "true"
+}
+
+/// Make the processed folder hold `uuid`'s cloak (dashless lower-case hex): the current owner's files go away under
+/// `accounts/<owner>/` and `uuid`'s come back. A selection with no owner becomes `uuid`'s. True = the files changed
+/// hands. The game does the same in `CloakAccounts.java`: keep the two in step.
+pub fn claim(data: &Path, uuid: &str, now_ms: i64) -> std::io::Result<bool> {
+    let dir = processed_dir(data);
+    let file = dir.join("selection.properties");
+    if crate::bsession::normalize_uuid(uuid).as_deref() != Some(uuid) || !file.is_file() {
+        return Ok(false);
+    }
+    let save = |props: &OMap| std::fs::write(&file, crate::imports::properties_store(props, "Sour Client durable cloak selection"));
+    let mut now = selection(&dir);
+    let owner = prop(&now, "account");
+    if owner == uuid {
+        return Ok(false);
+    }
+    if crate::bsession::normalize_uuid(&owner).as_deref() != Some(owner.as_str()) {
+        now.put("account", uuid.to_string());
+        save(&now)?;
+        return Ok(false);
+    }
+    let away = dir.join("accounts").join(&owner);
+    let back = dir.join("accounts").join(uuid);
+    std::fs::create_dir_all(&away)?;
+    let copy_or_delete = |from: PathBuf, to: PathBuf| -> std::io::Result<()> {
+        if from.is_file() {
+            std::fs::copy(from, to).map(|_| ())
+        } else if to.is_file() {
+            std::fs::remove_file(to)
+        } else {
+            Ok(())
+        }
+    };
+    for art in ACCOUNT_ART {
+        copy_or_delete(dir.join(art), away.join(art))?;
+    }
+    std::fs::copy(&file, away.join("selection.properties"))?;
+    for art in ACCOUNT_ART {
+        copy_or_delete(back.join(art), dir.join(art))?;
+    }
+    // The selection goes last: until it names the new owner, nobody treats these files as theirs.
+    let mut next = selection(&back);
+    if next.0.is_empty() {
+        next.put("enabled", "false".into());
+        next.put("storedPath", String::new());
+        next.put("unset", "true".into());
+    }
+    next.put("account", uuid.to_string());
+    next.put("updatedAt", now_ms.to_string());
+    save(&next)?;
+    Ok(true)
+}
+
 /// The durable, side-agnostic record of the latest pick. The in-game picker writes the same file; whoever
 /// wrote last wins at launch. Best-effort.
 pub fn write_durable_selection(data: &Path, enabled: bool, stored: &str, now_ms: i64) {
@@ -489,7 +561,11 @@ pub fn write_durable_selection(data: &Path, enabled: bool, stored: &str, now_ms:
     if std::fs::create_dir_all(&dir).is_err() {
         return;
     }
+    let account = owner(data);
     let mut props = OMap::default();
+    if !account.is_empty() {
+        props.put("account", account);
+    }
     props.put("enabled", enabled.to_string());
     props.put("storedPath", stored.to_string());
     props.put("cloakFormat", if stored.to_lowercase().ends_with(".gif") || is_store(stored) { "gif" } else { "png" }.to_string());
@@ -512,9 +588,18 @@ pub fn adopt_durable_selection(cos: &mut Value, data: &Path) -> bool {
     } else {
         !blank(&stored) && Path::new(&stored).is_file()
     };
+    // A pick framed in game carries its own zoom; without these it was uploaded at the last cloak's.
+    let framing: Vec<(&str, i64)> = [("cloakZoomPercent", "zoomPercent"), ("cloakOffsetX", "offsetX"), ("cloakOffsetY", "offsetY")]
+        .into_iter()
+        .filter_map(|(field, key)| get(key, "").trim().parse().ok().map(|n| (field, n)))
+        .collect();
+    let same_framing = framing.iter().all(|(field, n)| cos[*field].as_i64() == Some(*n));
     if enabled && !blank(&stored) && exists {
-        if flag(cos, "customCloakEnabled") && crate::jjson::java_eq_ignore_case(&stored, &text(cos, "customCloakStoredPath")) {
+        if flag(cos, "customCloakEnabled") && crate::jjson::java_eq_ignore_case(&stored, &text(cos, "customCloakStoredPath")) && same_framing {
             return false;
+        }
+        for (field, n) in framing {
+            set(cos, field, json!(n));
         }
         set(cos, "customCloakEnabled", json!(true));
         set(cos, "customCloakStoredPath", json!(stored));
@@ -741,6 +826,36 @@ mod tests {
         assert_eq!(std::fs::read(&png).unwrap(), pic(64, 32, 3).png(), "a Gold sheet is copied as it is");
         let mut store = json!({ "customCloakStoredPath": "store:cloak_missing" });
         assert_eq!(process_and_persist(&mut store, &data).unwrap_err(), "Store cloak art is not downloaded: store:cloak_missing");
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// The worn cloak was one setting for every account, so a switch showed or uploaded the wrong one.
+    #[test]
+    fn each_account_keeps_its_own_cloak() {
+        let data = temp("accounts");
+        let (a, b) = ("a".repeat(32), "b".repeat(32));
+        let png = processed_dir(&data).join("current-cloak.png");
+        assert!(!claim(&data, &a, 1).unwrap(), "nothing to claim yet");
+        write_durable_selection(&data, true, "gold:classic:rose:wrap", 1);
+        std::fs::write(&png, b"A").unwrap();
+        assert!(!claim(&data, &a, 2).unwrap());
+        assert_eq!(owner(&data), a, "an old selection belongs to whoever is active");
+
+        let mut cos = json!({});
+        assert!(claim(&data, &b, 3).unwrap());
+        assert!(!png.exists() && unset(&data) && owner(&data) == b);
+        assert!(!adopt_durable_selection(&mut cos, &data), "B starts with no cloak");
+        write_durable_selection(&data, true, "store:cloak_x", 4);
+        std::fs::write(&png, b"B").unwrap();
+        assert!(!unset(&data) && owner(&data) == b, "a real pick keeps its owner");
+
+        assert!(claim(&data, &a, 5).unwrap());
+        assert_eq!(std::fs::read(&png).unwrap(), b"A");
+        assert!(adopt_durable_selection(&mut cos, &data));
+        assert_eq!(text(&cos, "customCloakStoredPath"), "gold:classic:rose:wrap");
+        assert!(claim(&data, &b, 6).unwrap());
+        assert_eq!(std::fs::read(&png).unwrap(), b"B");
+        assert!(!claim(&data, "not-a-uuid", 7).unwrap());
         let _ = std::fs::remove_dir_all(&data);
     }
 

@@ -1,0 +1,42 @@
+{
+  "date": "2026-10",
+  "summary": "1.21.11: More Culling's leaf culling finally works with Sodium, far-away leaves drawn solid, Model Gap Fix that really runs, and server scoreboards in the right order.",
+  "items": [
+    {
+      "type": "perf",
+      "text": "1.21.11: More Culling's leaf modes (Depth, Check and the others) now actually apply. Under Sodium 0.8 they never ran, so every hidden leaf face was still drawn. A dense block of leaves up close now draws about 80% fewer triangles."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: Performance Tweaks > Far Leaves Solid (on by default) draws leaves past a distance as solid blocks, where the see-through holes are about a pixel anyway. Far Leaves Distance sets where that starts, and the line follows your FOV and window size."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: Performance Tweaks > Hide Foliage and Hide Fences work again - with Sodium they never did. Both on cut a busy lobby's terrain by about 40% of its triangles."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: Model Gap Fix now works with Sodium (in 1.0.86 Sodium skipped it), and also closes the cracks at the corners of held items."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: server scoreboards that use per-line display text (PvPHQ and others) show the right lines in the right order, with the hidden numbers kept hidden."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: no more per-frame profiler screenshot when Minecraft's built-in Tracy profiler is loaded (0.25 ms a frame on slower graphics cards)."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: player heads on NPC stands and skull blocks draw together with player skins (half the entity draws in a Hypixel lobby), and lighter chunk meshing."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: More Culling's leaves Depth setting now reaches installs that had More Culling before 17 October."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11: Beta Debug - the Copy Report key now also copies your video settings and checks that More Culling and FerriteCore are really working; the GPU Timer splits terrain into solid, see-through and translucent with triangles and pixels, and lists the blocks costing the most faces."
+    }
+  ]
+}

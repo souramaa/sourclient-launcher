@@ -1,0 +1,10 @@
+{
+  "date": "2026-12",
+  "summary": "Ping now reads correctly in singleplayer.",
+  "items": [
+    {
+      "type": "fix",
+      "text": "**Ping in singleplayer** shows your own world's ping. After playing on a server it used to keep showing that server's ping, sometimes in the hundreds."
+    }
+  ]
+}

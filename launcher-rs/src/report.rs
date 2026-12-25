@@ -72,11 +72,11 @@ pub fn outcome(code: u32, body: &str, target: &str) -> Result<String, String> {
     crate::slog!("[report] -> {code}");
     Err(match code {
         404 if body.contains("no_such_player") => format!("No Minecraft account called \"{target}\"."),
-        404 => "This server cannot take reports yet. Nothing is wrong with the name you typed.".into(),
+        404 => "Reports are not available right now. Try again later.".into(),
         429 => "You have sent a lot of reports recently. Try again later.".into(),
-        401 | 403 => "Your session is not valid any more. Sign in again and retry.".into(),
+        401 | 403 => "Your session has expired. Sign in and try again.".into(),
         400 if body.contains("cannot_report_self") => "You cannot report yourself.".into(),
-        400 if body.contains("bad_category") => "That reason is not one this server accepts.".into(),
+        400 if body.contains("bad_category") => "That reason can’t be used. Pick another one.".into(),
         400 if body.contains("bad_target") => "That is not a valid Minecraft username.".into(),
         _ => format!("The report server refused it ({code})."),
     })
@@ -91,9 +91,9 @@ mod tests {
         assert_eq!(outcome(200, "{\"ok\":true}", "Bob"), Ok("Report sent. Thank you.".into()));
         assert_eq!(outcome(200, "{\"duplicate\":true}", "Bob"), Ok("You have already reported Bob for that. It is on file.".into()));
         assert_eq!(outcome(404, "{\"error\":\"no_such_player\"}", "Bob"), Err("No Minecraft account called \"Bob\".".into()));
-        assert_eq!(outcome(404, "Cannot POST /reports", "Bob"), Err("This server cannot take reports yet. Nothing is wrong with the name you typed.".into()));
+        assert_eq!(outcome(404, "Cannot POST /reports", "Bob"), Err("Reports are not available right now. Try again later.".into()));
         assert_eq!(outcome(400, "{\"error\":\"cannot_report_self\"}", "Bob"), Err("You cannot report yourself.".into()));
-        assert_eq!(outcome(403, "", "Bob"), Err("Your session is not valid any more. Sign in again and retry.".into()));
+        assert_eq!(outcome(403, "", "Bob"), Err("Your session has expired. Sign in and try again.".into()));
         assert_eq!(outcome(500, "", "Bob"), Err("The report server refused it (500).".into()));
     }
 }

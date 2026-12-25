@@ -1,0 +1,18 @@
+{
+  "date": "2026-10",
+  "summary": "A new loading screen for 1.8.9, the TNT Tag timer now counts down between rounds, and the Inventory Logo shows on every container.",
+  "items": [
+    {
+      "type": "feature",
+      "text": "1.8.9: a new loading screen - dark to match the launcher, a soft green glow behind the logo, and a thicker, smoother progress bar in the Sour Client green."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: TNT Tag timer - the countdown between rounds now shows. After the TNT goes off it reads Next Round In and counts down to the next round."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: Inventory Logo now shows on every container (chests, furnaces, crafting tables, anvils and modded ones), not just your inventory. When there is no room above a big chest it sits beside it instead of disappearing."
+    }
+  ]
+}

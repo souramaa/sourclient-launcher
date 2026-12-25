@@ -359,7 +359,7 @@ impl Mojang<'_> {
     /// Wear a texture Mojang already hosts: a copied player's, the other arm width, a revert.
     pub fn wear_url(&self, token: &str, slim: bool, url: &str) -> Result<(), Refused> {
         if !mojang_texture(url) {
-            return Err(no("That skin is not one Mojang hosts, so it cannot be copied."));
+            return Err(no("That skin isn’t hosted by Mojang and can’t be copied."));
         }
         let body = json!({ "variant": if slim { "slim" } else { "classic" }, "url": url }).to_string();
         let skins = format!("{PROFILE}/skins");
@@ -381,7 +381,7 @@ fn ok(status: u32) -> bool {
 }
 
 pub fn active_skin(profile_json: &str) -> Result<Wearing, Refused> {
-    let parsed: Value = serde_json::from_str(profile_json).map_err(|_| no("Mojang sent a profile this launcher could not read. Try again in a minute."))?;
+    let parsed: Value = serde_json::from_str(profile_json).map_err(|_| no("Could not read the profile from Mojang. Try again in a minute."))?;
     for skin in parsed["skins"].as_array().into_iter().flatten() {
         if text(&skin["state"]) == "ACTIVE" {
             if let Some(url) = skin["url"].as_str().filter(|u| !blank(u)) {
@@ -442,7 +442,7 @@ pub fn refused(status: u32, what: &str) -> Refused {
     let message = match status {
         401 | 403 => format!("Mojang refused this sign-in ({status}). Sign out of the account and back in, then try again."),
         429 => "Mojang says that is too many skin changes. Wait a minute and try again.".into(),
-        400 => "Mojang did not accept that skin (400). Check it is a normal 64x64 PNG.".into(),
+        400 => "Mojang rejected that skin (400). Make sure it’s a 64x64 PNG.".into(),
         _ => format!("Mojang answered {status} to the {what}. Try again in a minute."),
     };
     (message, status)
@@ -480,7 +480,7 @@ pub fn mojang_reason(body: &[u8], token: &str) -> String {
 /// Why this picture cannot be a skin, in words for the page - or None when it can. Mojang takes 64x64 and the
 /// old 64x32 and nothing else.
 pub fn problem_with(image: Option<&Image>) -> Option<String> {
-    let Some(image) = image else { return Some("That file is not a picture this launcher can read. A skin is a PNG.".into()) };
+    let Some(image) = image else { return Some("That file can’t be read. Skins must be PNG files.".into()) };
     (image.w != 64 || (image.h != 64 && image.h != 32)).then(|| format!("That picture is {}x{}. A Minecraft skin is 64x64 (or the old 64x32).", image.w, image.h))
 }
 
@@ -743,7 +743,7 @@ pub fn apply(lib: &Path, mojang: &Mojang, signed: &Signed, held: Option<&FoundSk
         if remember_original(&originals, &signed.uuid, &before) {
             Ok(())
         } else {
-            Err(no("Could not save your current skin for Revert, so nothing was changed."))
+            Err(no("Could not back up your current skin. Nothing was changed."))
         }
     };
     let (png, said) = match source {
@@ -960,7 +960,7 @@ mod tests {
     #[test]
     fn pictures_are_judged_like_java() {
         let img = |w, h, slim| crate::exports::decode_like_imageio(&skin_png(w, h, slim));
-        assert_eq!(problem_with(None).unwrap(), "That file is not a picture this launcher can read. A skin is a PNG.");
+        assert_eq!(problem_with(None).unwrap(), "That file can’t be read. Skins must be PNG files.");
         assert_eq!(problem_with(img(128, 128, false).as_ref()).unwrap(), "That picture is 128x128. A Minecraft skin is 64x64 (or the old 64x32).");
         assert!(problem_with(img(64, 64, false).as_ref()).is_none());
         assert!(problem_with(img(64, 32, false).as_ref()).is_none());
@@ -974,7 +974,7 @@ mod tests {
         let worn = active_skin(&format!(r#"{{"skins":[{{"state":"INACTIVE","url":"x"}},{{"state":"ACTIVE","url":"{TEX}","variant":"SLIM"}}]}}"#)).unwrap();
         assert_eq!(worn, Wearing { url: Some(TEX.into()), slim: true });
         assert_eq!(active_skin(r#"{"skins":[]}"#).unwrap(), Wearing { url: None, slim: false });
-        assert_eq!(active_skin("nope").unwrap_err().0, "Mojang sent a profile this launcher could not read. Try again in a minute.");
+        assert_eq!(active_skin("nope").unwrap_err().0, "Could not read the profile from Mojang. Try again in a minute.");
         assert_eq!(textures_of(&String::from_utf8(session_profile(TEX, true)).unwrap()).unwrap(), Wearing { url: Some(TEX.into()), slim: true });
         assert_eq!(textures_of(r#"{"properties":[]}"#).unwrap(), Wearing { url: None, slim: false });
         assert!(textures_of(r#"{"properties":[{"name":"textures","value":"!!"}]}"#).is_err());
@@ -989,7 +989,7 @@ mod tests {
     fn refusals_say_what_java_says() {
         assert_eq!(refused(403, "upload").0, "Mojang refused this sign-in (403). Sign out of the account and back in, then try again.");
         assert_eq!(refused(429, "upload").0, "Mojang says that is too many skin changes. Wait a minute and try again.");
-        assert_eq!(refused(400, "upload").0, "Mojang did not accept that skin (400). Check it is a normal 64x64 PNG.");
+        assert_eq!(refused(400, "upload").0, "Mojang rejected that skin (400). Make sure it’s a 64x64 PNG.");
         assert_eq!(refused(500, "upload").0, "Mojang answered 500 to the upload. Try again in a minute.");
         let why = refused_why(403, "change", br#"{"errorMessage":"Forbidden: profile is suspended"}"#, "tok");
         assert_eq!(why.0, "Mojang refused this sign-in (403) - Forbidden: profile is suspended. Sign out of the account and back in, then try again.");
@@ -1028,7 +1028,7 @@ mod tests {
         assert_eq!(add(&lib, "First.png", &b64(&skin_png(64, 64, false)), true).unwrap(), "First (2).png");
         assert_eq!(add(&lib, "x.png", "!!!", false).unwrap_err(), "That file could not be read.");
         assert_eq!(add(&lib, "x.png", "", false).unwrap_err(), "That file is too big to be a skin. A skin is a small 64x64 PNG.");
-        assert_eq!(add(&lib, "x.png", &b64(b"hello"), false).unwrap_err(), "That file is not a picture this launcher can read. A skin is a PNG.");
+        assert_eq!(add(&lib, "x.png", &b64(b"hello"), false).unwrap_err(), "That file can’t be read. Skins must be PNG files.");
         assert!(add(&lib, "x.png", &b64(&skin_png(32, 32, false)), false).unwrap_err().starts_with("That picture is 32x32."));
         std::fs::write(lib.join("notes.txt"), "x").unwrap();
         std::fs::write(lib.join("screenshot.png"), skin_png(32, 16, false)).unwrap();

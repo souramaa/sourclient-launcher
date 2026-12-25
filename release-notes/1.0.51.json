@@ -1,0 +1,34 @@
+{
+  "date": "2026-10",
+  "summary": "Fixes Hypixel's scoreboard and coloured names in tab going missing, plus Owned Cosmetics now lists your accessories with fit sliders, a size setting for Health Indicator, the sword staying in your hand when you crouch and block, and Fast Render no longer turning the world white.",
+  "items": [
+    {
+      "type": "fix",
+      "text": "Hypixel: the scoreboard lines, coloured names and ranks in tab, and LevelHead are back. Since 1.0.46 some of the server's team updates were being thrown away on arrival."
+    },
+    {
+      "type": "feat",
+      "text": "Cosmetics: everything you own is on Owned Cosmetics, sorted into Cloaks, Hats, Bandannas, Glasses, Necklaces, Watches, Wrist chains and Wings, with a category picker and search. Accessories show a 3D picture of the item."
+    },
+    {
+      "type": "feat",
+      "text": "Cosmetics: the preview has Store, 2D / 3D and Reset along the top, and the adjustments for the item you picked along the bottom - Gold cloak colours and edges, or sliders for an accessory's size and position."
+    },
+    {
+      "type": "fix",
+      "text": "Cosmetics: what you are wearing has a tick before its name and the name turns green."
+    },
+    {
+      "type": "feat",
+      "text": "Health Indicator: a Scale setting for the health shown over players' heads."
+    },
+    {
+      "type": "fix",
+      "text": "Crouching while you block no longer slides your sword out of your hand in third person."
+    },
+    {
+      "type": "fix",
+      "text": "Fast Render no longer turns the world white behind menus when GUI Blur is on with its strength at 0."
+    }
+  ]
+}

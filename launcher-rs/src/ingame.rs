@@ -177,6 +177,10 @@ struct Poller {
     marker_stamp: Option<String>,
     /// `cloak_stamp` of what was last offered; None until the first sample (the launch publish covered it).
     cape_stamp: Option<String>,
+    /// ETag of the catalog.json this poller last wrote. Sent as If-None-Match so an unchanged catalogue is a 304
+    /// with no body: the 20 s entitlements poll used to download the whole 2.5 MB catalogue every time
+    /// (WinHTTP asks for no gzip, so that was ~450 MB an hour of play).
+    catalog_etag: Option<String>,
     log: Vec<String>,
 }
 
@@ -302,16 +306,38 @@ impl Poller {
     /// The public catalogue beside the entitlements.
     fn sync_catalog(&mut self, base: &str) {
         let Some(client) = self.client() else { return };
-        match client.exchange("GET", &format!("{base}/cosmetics/catalog"), None, None) {
-            Ok((200, body)) => {
-                let target = self.sourclient("catalog.json");
+        let target = self.sourclient("catalog.json");
+        // Only a catalogue that is still on disk may be answered with 304. The tag is kept beside it
+        // (catalog.etag), so a new game starts with it too and an unchanged catalogue is never downloaded again.
+        let tag_file = self.sourclient("catalog.etag");
+        if self.catalog_etag.is_none() {
+            self.catalog_etag = std::fs::read_to_string(&tag_file).ok().map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
+        }
+        let etag = self.catalog_etag.clone().filter(|_| target.is_file());
+        let header = etag.as_ref().map(|e| format!("If-None-Match: {e}"));
+        match client.exchange_full("GET", &format!("{base}/cosmetics/catalog"), header.as_deref(), None, crate::http::ReqOpts::default()) {
+            Ok((304, _, _)) => {}
+            Ok((200, headers, body)) => {
+                let body = String::from_utf8_lossy(&body).into_owned();
                 match write_if_changed(&target, &body) {
                     Ok(true) => self.log.push(format!("catalog synced -> {}", target.display())),
                     Ok(false) => {}
-                    Err(e) => self.log.push(format!("catalog sync failed: {e}")),
+                    Err(e) => {
+                        self.log.push(format!("catalog sync failed: {e}"));
+                        return;
+                    }
+                }
+                self.catalog_etag = headers.into_iter().find(|(k, _)| k.eq_ignore_ascii_case("etag")).map(|(_, v)| v.trim().to_string()).filter(|v| !v.is_empty());
+                match &self.catalog_etag {
+                    Some(tag) => {
+                        let _ = write_if_changed(&tag_file, tag);
+                    }
+                    None => {
+                        let _ = std::fs::remove_file(&tag_file);
+                    }
                 }
             }
-            Ok((status, _)) => self.log.push(format!("catalog fetch -> {status} (keeping existing file)")),
+            Ok((status, _, _)) => self.log.push(format!("catalog fetch -> {status} (keeping existing file)")),
             Err(e) => self.log.push(format!("catalog sync failed: {e}")),
         }
     }
@@ -491,8 +517,9 @@ impl Poller {
             return; // baseline: the launch sync publishes what was on disk at launch
         }
         let who = self.player();
-        if !valid_name(&who.name) {
-            return;
+        let owner = crate::cloakfiles::owner(Path::new(&self.data_dir));
+        if !valid_name(&who.name) || (!owner.is_empty() && owner != who.uuid) {
+            return; // mid-switch: the files still belong to the account that left
         }
         crate::cloak::adopt_in_game_pick_blocking(&self.app);
         let Some(token) = self.bearer(&base, &who) else { return };
@@ -567,7 +594,7 @@ pub fn launch_sync(app: &AppHandle, instance: PathBuf, account: &Value) {
     let app = app.clone();
     let account = account.clone();
     let spawned = std::thread::Builder::new().name("sour-backend-sync".into()).spawn(move || {
-        let mut p = Poller { app: app.clone(), instance, data_dir, launch: launch.clone(), marker_stamp: None, cape_stamp: None, log: Vec::new() };
+        let mut p = Poller { app: app.clone(), instance, data_dir, launch: launch.clone(), marker_stamp: None, cape_stamp: None, catalog_etag: None, log: Vec::new() };
         let Some(token) = p.bearer(&base, &launch) else {
             p.flush();
             return;
@@ -599,7 +626,7 @@ pub fn start(app: &AppHandle, pid: u32, instance: PathBuf, launch_id: String, al
     let data_dir = hub.get(&["settings", "dataDirectory"]).map(|v| text(&v)).unwrap_or_default();
     let app = app.clone();
     let spawned = std::thread::Builder::new().name(format!("sour-ingame-{pid}")).spawn(move || {
-        let mut p = Poller { app, instance, data_dir, launch, marker_stamp: None, cape_stamp: None, log: Vec::new() };
+        let mut p = Poller { app, instance, data_dir, launch, marker_stamp: None, cape_stamp: None, catalog_etag: None, log: Vec::new() };
         crate::slog!("[ingame] game {pid}: in-game sync running");
         let mut t: u64 = 0;
         loop {

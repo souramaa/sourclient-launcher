@@ -1,0 +1,34 @@
+{
+  "date": "2026-10",
+  "summary": "Launcher hands its memory back while you play, and a big 1.21.11 beta round: a new look for its menus, Sour's own HUD cache, and faster crowds.",
+  "items": [
+    {
+      "type": "perf",
+      "text": "Launcher: while you play with the launcher minimised or in the tray it hands its memory back to Windows (about 720 MB down to about 60 MB)."
+    },
+    {
+      "type": "fix",
+      "text": "Launcher: profile pictures show as soon as the launcher opens, not only after visiting the Profiles page."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: on CPUs with 4 threads or fewer, C2ME and ScalableLux are switched off once (they only add background threads). You can turn them back on."
+    },
+    {
+      "type": "feature",
+      "text": "1.21.11: a large menu pass - title screen, Reconnect on the disconnected screen, world and server lists, chat page, HUD editor, resource packs with folders, cosmetics page, an Escape menu editor and icon-only buttons."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: Sour's own HUD cache replaces Gnetum and is on by default, with a HUD Refresh Rate setting (Auto follows FPS mode and never goes above your screen's refresh rate). The HUD stays cached while chat is open."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: faster crowds - shadows of entities that stand still are kept between frames, skins with no see-through pixels skip sorting, and repeated texture settings are no longer re-sent to the graphics driver. Same picture."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: items on still armour stands and item frames are built once and reused."
+    }
+  ]
+}

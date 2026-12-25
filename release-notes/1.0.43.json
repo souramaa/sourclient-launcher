@@ -1,0 +1,46 @@
+{
+  "date": "2026-10",
+  "summary": "Keystrokes has been rebuilt with four looks and a lot more options, tab stats should load more reliably in games, and Urchin tags line up properly in chat and on nametags. Plus new sound sliders for withers and ender dragons, and a few things that now leave your own party alone.",
+  "items": [
+    {
+      "type": "feat",
+      "text": "Keystrokes: rebuilt. Four looks (Sour, Classic, Outline, or your own colours), key size, gap and corner radius, a fade when you let go of a key, arrows instead of letters, a line or the word for the space bar, CPS under or in place of the mouse labels, and extra keys such as Shift and Ctrl. If you had custom keystroke colours, pick the Custom style to get them back."
+    },
+    {
+      "type": "fix",
+      "text": "Keystrokes: a quick tap now always lights its key. Key presses were only being read 20 times a second."
+    },
+    {
+      "type": "fix",
+      "text": "Tab stats: lobbies no longer use up the stats allowance before your game starts, so stats in games should load more often and sooner. In a Hypixel lobby, stats now fill in for the players nearest you rather than everyone."
+    },
+    {
+      "type": "fix",
+      "text": "Tab stats: a lookup that was waiting its turn could be dropped and never sent. Fixed."
+    },
+    {
+      "type": "fix",
+      "text": "Urchin: the tag icon in chat no longer runs into the text after it."
+    },
+    {
+      "type": "fix",
+      "text": "Urchin: the tag icon on nametags now sits level with the name."
+    },
+    {
+      "type": "feat",
+      "text": "Urchin: new Skip My Party option. Tagged players in your own party are no longer announced. On by default."
+    },
+    {
+      "type": "feat",
+      "text": "Player Search: Pre-Game Chat Stats now leaves out your own party when they type. On by default, with a switch to turn it off."
+    },
+    {
+      "type": "feat",
+      "text": "Sound Volumes: new sliders for Withers and Ender Dragons. Drag to 0 to mute them."
+    },
+    {
+      "type": "feat",
+      "text": "HUD editor: the scoreboard and title placeholders are now the size of real ones, so you can place them properly from the main menu."
+    }
+  ]
+}

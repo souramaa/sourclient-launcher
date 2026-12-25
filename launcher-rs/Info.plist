@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Merged into the app's Info.plist by Tauri (the file name is the contract). -->
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Sour Client shows the song Spotify is playing on your HUD and can pause or skip it.</string>
+</dict>
+</plist>

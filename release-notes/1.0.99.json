@@ -1,0 +1,18 @@
+{
+  "date": "2026-10",
+  "summary": "1.8.9 fixes: items in chests and your inventory draw properly again, no more flash when opening a menu, and the Inventory Logo moved to Settings.",
+  "items": [
+    {
+      "type": "fix",
+      "text": "1.8.9: blocks in your inventory and chests no longer look see-through or broken, and the slot highlight is no longer solid white. The Inventory Logo was leaving the drawing in the wrong state."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: no more flash of the old menu when you open your inventory or another screen. A menu fade that was cut short could come back on the next screen you opened."
+    },
+    {
+      "type": "change",
+      "text": "1.8.9: the Inventory Logo is now in Settings > Appearance instead of the mods list. Your position and size carry over."
+    }
+  ]
+}

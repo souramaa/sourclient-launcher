@@ -1,0 +1,24 @@
+{
+  "date": "2026-09",
+  "summary": "A whole new launcher, and a much faster game - a Bed Wars lobby runs around 50% faster on a fresh install than it did last week.",
+  "items": [
+    { "type": "feat", "text": "The launcher has been rebuilt from the ground up: a cleaner Home with stories and your week of playtime, simpler Profiles and Settings, and one big Play button that shows the version you're about to launch." },
+    { "type": "feat", "text": "The 3D cape preview is now your own skin wearing your cape, and it's as sharp as the cape looks in game." },
+    { "type": "feat", "text": "The Custom Cloak editor shows your whole picture, with a frame marking exactly what ends up on your back. Drag the frame to move it - it stops at the edge of your picture unless you zoom out." },
+    { "type": "feat", "text": "If your Sour Gold starts or ends, the launcher updates within half a minute and tells you why - bought, gifted, a payment that didn't go through, a plan that ran out, or removed by the team." },
+    { "type": "feat", "text": "The loading box before the launcher opens now glides smoothly, and keeps you company while it works. It may or may not be checking your FKDR." },
+    { "type": "feat", "text": "One Hit Registration module: a click into the air no longer eats your next clicks (on by default), and your click now hits where your crosshair is, not where your head was a tick ago." },
+    { "type": "feat", "text": "New installs start on fast game settings, and Smooth FPS is switched off once on every profile - it was quietly costing frames." },
+    { "type": "feat", "text": "UI scale and Reduced motion now actually work, and picking a file opens the normal Windows file picker." },
+    { "type": "perf", "text": "Nametags and holograms are much cheaper to draw - a Bed Wars lobby full of them is about 14% faster from that alone, with more on top from drawing them in batches." },
+    { "type": "perf", "text": "Particles are cheaper to light and to draw, so big fights and particle-heavy lobbies hold their frame rate better." },
+    { "type": "perf", "text": "The tab list, chat, scoreboard, hearts and hunger bars are drawn in far fewer steps - holding Tab in a full lobby costs about a tenth of what it did." },
+    { "type": "perf", "text": "Joining a server through Direct Connect no longer slows every frame down." },
+    { "type": "fix", "text": "Instant Clicks is gone - anti-cheats flagged it. Mouse Delay Fix is now off by default and warns you before you turn it on, for the same reason." },
+    { "type": "fix", "text": "The game no longer hangs when you quit if Discord never answered." },
+    { "type": "fix", "text": "Cancelling a launch no longer says it failed." },
+    { "type": "fix", "text": "Icons and rounded corners in game are sharp again." },
+    { "type": "fix", "text": "Another cause of the coloured 'panes' over capes is fixed." },
+    { "type": "fix", "text": "Free accounts show their name in green, as they should." }
+  ]
+}

@@ -13,6 +13,20 @@
   const call = (action, body) => (window.sour ? window.sour.call(action, body || {}) : Promise.reject(new Error('no bridge')));
   const on = (type, fn) => { if (window.sour) window.sour.on(type, fn); };
   const soft = (p) => p.catch((e) => { console.error(e); return null; });
+  // Start-up milestones for the shell log's `[startup]` lines (timing.rs): each name once per page load.
+  const marked = {};
+  const mark = (name) => { if (marked[name] || !window.sour) return; marked[name] = 1; window.sour.call('page.mark', { name: name + ' (page ' + Math.round(performance.now()) + 'ms)' }).catch(() => {}); };
+
+  // Script errors go to launcher-shell.log as "[page] ..." (the shell's page.error), at most 20 a session: a click
+  // that dies in a script otherwise leaves no trace anywhere a player can send us.
+  let pageErrors = 0;
+  const reportError = (text) => {
+    if (pageErrors++ >= 20 || !window.sour) return;
+    window.sour.call('page.error', { text: String(text).slice(0, 600) }).catch(() => {});
+  };
+  window.addEventListener('error', (e) => reportError((e.message || 'error') + ' @ ' + (e.filename || '?').split('/').pop() + ':' + e.lineno + ':' + e.colno
+    + (e.error && e.error.stack ? ' | ' + e.error.stack : '')));
+  window.addEventListener('unhandledrejection', (e) => reportError('unhandled rejection: ' + (e.reason && (e.reason.stack || e.reason.message) || e.reason)));
 
   // A profile with no picture of its own shows one of the prototype's scenes, the same one every time.
   // The picture follows the profile's version. 1.12.2 keeps the old set until its own arrive.
@@ -33,6 +47,7 @@
   };
 
   function start() {
+    mark('script start');
     const V = window.V2;
     if (!V) { console.error('v2: app.js did not start'); return; }
     const { S, D, ACT, HOOK, render, toast, openDlg } = V;
@@ -89,9 +104,11 @@
         const ok = saved.widgets.filter((k, i, a) => typeof k === 'string' && V.WDEF[k] && a.indexOf(k) === i);
         if (ok.length || saved.widgets.length === 0) S.widgets = ok;
         if (saved.wsize && typeof saved.wsize === 'object') Object.keys(saved.wsize).forEach((k) => { if (['s', 't', 'w'].includes(saved.wsize[k])) S.wsize[k] = saved.wsize[k]; });
+        // the home grid: each moved widget's [col, row]; anything else is dropped
+        if (saved.wcell && typeof saved.wcell === 'object') { const p = {}; Object.keys(saved.wcell).forEach((k) => { const v = saved.wcell[k]; if (V.WDEF[k] && Array.isArray(v) && v.length === 2 && v.every((n) => Number.isInteger(n) && n > -40 && n < 40)) p[k] = v; }); S.wcell = p; S.wcellOld = saved.wv !== 2; }
       }
-      let last = JSON.stringify({ widgets: S.widgets, wsize: S.wsize });
-      setInterval(() => { const now = JSON.stringify({ widgets: S.widgets, wsize: S.wsize }); if (now !== last) { last = now; store.set('home', JSON.parse(now)); } }, 1000);
+      let last = JSON.stringify({ widgets: S.widgets, wsize: S.wsize, wcell: S.wcell, wv: 2 });
+      setInterval(() => { const now = JSON.stringify({ widgets: S.widgets, wsize: S.wsize, wcell: S.wcell, wv: 2 }); if (now !== last) { last = now; store.set('home', JSON.parse(now)); } }, 1000);
     })();
 
     /* ---------------- account ---------------- */
@@ -102,6 +119,7 @@
       const memo = store.get('tier', {});
       if (acc.tier && !acc.resolving) { memo[acc.name] = acc.tier; store.set('tier', memo); }
       const tier = (acc.tier && !acc.resolving) ? acc.tier : (memo[acc.name] || acc.tier || 'free');
+      mark(acc.resolving ? 'account shown, plan from memory' : 'account plan answered: ' + (acc.tier || 'free'));
       const known = (D.accounts || []).find((a) => a.n === acc.name);
       const prev = D.me && D.me.n === acc.name ? D.me.head : null;
       D.me = { n: acc.name, head: acc.head || (known && known.head) || prev || null, gold: isGold(tier), tier };
@@ -114,7 +132,7 @@
     function applyRoster(r) {
       const memo = store.get('tier', {});
       D.accounts = ((r && r.accounts) || []).map((a) => { const t = a.tier || memo[a.name] || '';
-        return { id: a.id, n: a.name, uuid: String(a.uuid || '').replace(/-/g, '').toLowerCase(), head: a.head || null, gold: isGold(t), sub: tierLine(t), active: !!a.active }; });
+        return { id: a.id, n: a.name, uuid: String(a.uuid || '').replace(/-/g, '').toLowerCase(), head: a.head || null, gold: isGold(t), tier: t, sub: tierLine(t), active: !!a.active }; });
       // name marks/colours for our own accounts (top bar + account menu) ride the friends.badges push
       const us = D.accounts.map((a) => a.uuid).filter(Boolean);
       if (us.length) soft(call('friends.badgesFor', { uuids: us }));
@@ -132,7 +150,12 @@
       const old = Object.fromEntries((D.profiles || []).map((p) => [p.id, p]));
       D.profiles = (list || []).map((p) => {
         const prev = old[p.id] || {};
-        return Object.assign({ mods: prev.mods || 0, packs: prev.packs || 0, last: prev.last || '', hours: prev.hours || '', mem: prev.mem || 4 }, {
+        // The detail page's fields (Run on Java 21, Start in fullscreen, Java arguments, GC cap) come from profiles.select
+        // (adoptSelected), not from this list - so they are carried over. Dropping them made Save look like it switched
+        // "Run on Java 21" straight back off: the list refresh after Save handed the page a fresh
+        // object with no jnew, and the switch drew as off although the saved profile was on.
+        return Object.assign({ mods: prev.mods || 0, packs: prev.packs || 0, last: prev.last || '', hours: prev.hours || '', mem: prev.mem || 4,
+          full: prev.full, jnew: prev.jnew, args: prev.args, ownMods: prev.ownMods, gcCap: prev.gcCap, vers: prev.vers }, {
           id: p.id, name: p.name, ver: p.version || '1.8.9', loader: loaderName(p.loader, p.version),
           pic: sceneFor(p.id, p.version || '1.8.9'), icon: p.icon || prev.icon || null,
         });
@@ -146,6 +169,7 @@
     }
     const origPin = ACT.pin;
     ACT.pin = (v, el, e) => { const r = origPin(v, el, e); store.set('pins', S.pins); return r; };
+    HOOK.pinsChanged = () => store.set('pins', S.pins);
     ACT.pick = (v) => {
       S.sel = v; S.menu = null;
       if (v === active) return;
@@ -188,14 +212,14 @@
       if (S.runs[id]) return;
       // No Gold: say so straight away (otherwise the "Run both" dialog opens for a free account, and its
       // Always allow toggle cannot turn on, because Rust stores the setting as off without Gold).
-      if (running().length && !force && !V.gold()) { openDlg('goldUpsell', { why: 'Running more than one game at once needs Sour Gold' }); render(); return; }
+      if (running().length && !force && !V.gold()) { openDlg('goldUpsell', { why: 'Running more than one game is part of Sour Gold' }); render(); return; }
       if (running().length && !S.prefs.multi && !force) { openDlg('another', { x: id, others: running(), srv: server }); render(); return; }
       launching = id;
       S.runs[id] = { i: 0, p: 0, pct: 0, steps, label: 'Preparing…' }; S.popHidden[id] = false; render();
       const go = id === active ? Promise.resolve() : call('home.setProfile', { id }).then(() => { active = id; });
       go.then(() => call('launch.start', server ? { server } : {})).then((r) => {
-        if (!r || !r.started) { delete S.runs[id]; launching = null; render(); toast((r && r.error) || 'The launch did not start.'); }
-      }).catch((e) => { delete S.runs[id]; launching = null; render(); toast('The launch did not start. ' + (e.message || '')); });
+        if (!r || !r.started) { delete S.runs[id]; launching = null; render(); toast((r && r.error) || 'The game could not be launched.'); }
+      }).catch((e) => { delete S.runs[id]; launching = null; render(); toast('The game could not be launched. ' + (e.message || '')); });
     };
     // A running game stops on its own (the other keeps going); a launch still starting is cancelled.
     HOOK.stopRun = (id) => {
@@ -213,7 +237,7 @@
     on('launch.progress', (p) => {
       const id = launching; const L = id && S.runs[id];
       if (!L || L === 'run') return;
-      if (p.error) { delete S.runs[id]; launching = null; render(); toast(p.status || 'The launch failed.'); return; }
+      if (p.error) { delete S.runs[id]; launching = null; render(); toast(p.status || 'The launch failed.', true, { a: 'launchlog', v: '', sub: 'Click to open the log', ico: 'note' }); return; }
       if (p.busy === false) return; // "Launch cancelled": launch.done settles it
       if (p.stage) { const i = stageIds.indexOf(p.stage); if (i >= 0) L.i = i; }
       if (typeof p.progress === 'number') L.pct = Math.max(L.pct || 0, Math.min(100, p.progress * 100));
@@ -284,6 +308,8 @@
       const sum = (a, b) => ptParts.filter((p) => p.t >= a && p.t < b).reduce((x, p) => x + p.m, 0);
       D.week = [];
       for (let i = 6; i >= 0; i--) { const d0 = dayAt(i); D.week.push([WD[new Date(d0).getDay()][0], sum(d0, dayAt(i - 1))]); }
+      // minutes per day for the last 28, oldest first (the Streak widget's day grid)
+      D.days = []; for (let i = 27; i >= 0; i--) D.days.push(sum(dayAt(i), dayAt(i - 1)));
       const now = sum(dayAt(6), dayAt(-1)), before = sum(dayAt(13), dayAt(6)), diff = now - before;
       const bySrv = {}, byProf = {};
       rows.forEach((r) => {
@@ -316,9 +342,10 @@
         const m = byProf[p.name] || 0, last = rows.find((r) => r.prof === p.name);
         p.hours = Math.round(m / 60) + 'h';
         p.last = last ? when(last.t).replace(/, \d\d:\d\d$/, '') : 'Never';
+        p.mins = m; p.lastT = last ? last.t : 0;   // the Profiles page sorts by these
       });
     }
-    /* The Playtime page for one range ('7', '30', 'all'): wire_app15 reads every number on it from here. */
+    /* The Playtime page for one range ('7', '30', 'all'): every number on it comes from here. */
     let ptRows = [], ptParts = [];
     const FULLDAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     const FULLMO = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -431,13 +458,13 @@
 
     let lastShots = null;
     function applyShots(p) {
-      lastShots = p;
+      lastShots = p; D.shotsLoading = false;
       const hidden = new Set(store.get('shotHidden', []));
       const srcs = (p.sources || []).filter((x) => !hidden.has(x.key));
       const src = Object.fromEntries(srcs.map((x) => [x.key, x.label || x.name || 'Folder']));
       D.shotSrc = Object.fromEntries(srcs.map((x) => [x.label || x.name || 'Folder', { key: x.key, custom: !!x.custom, path: x.customPath || x.path || '' }]));
       const items = (p.items || []).filter((it) => !hidden.has(it.src)).sort((a, b) => (b.t || 0) - (a.t || 0));
-      D.shots = items.map((it) => { const d = new Date(it.t || 0); return [it.id, src[it.src] || 'Screenshots', `${d.getDate()} ${MO[d.getMonth()]}, ${clock(d)}`, it.thumb || it.url, it.url]; });
+      D.shots = items.map((it) => { const d = new Date(it.t || 0); return [it.id, src[it.src] || 'Screenshots', `${d.getDate()} ${MO[d.getMonth()]}, ${clock(d)}`, it.thumb || it.url, it.url, it.t || 0]; });
       D.shotFolders = ['All', ...new Set(D.shots.map((s) => s[1]))];
       if (!D.shotFolders.includes(S.shotF)) S.shotF = 'All';
     }
@@ -455,6 +482,13 @@
       });
     };
     on('screenshots', (p) => { applyShots(p); render(); });
+    // The list was only read at start, so a shot taken while the launcher was open never showed up on Home. Read it
+    // again when the window comes back to the front and whenever a game is running (every 20 s), at most every 5 s.
+    let shotsAt = Date.now();
+    const shotsAgain = () => { if (Date.now() - shotsAt < 5000) return; shotsAt = Date.now(); soft(call('screenshots.list')); };
+    window.addEventListener('focus', shotsAgain);
+    setInterval(() => { if (Object.keys(S.runs).length) shotsAgain(); }, 20000);
+    on('launch.done', () => setTimeout(shotsAgain, 1500));
     /* ---------------- Report a cape (report.rs: report.submit, category "cape") ----------------
        Chat reports are friends.report and come with the Friends and chat section. */
     let rpBusy = false;
@@ -465,7 +499,7 @@
       if (rpBusy) return false;
       rpBusy = true;
       call('report.submit', { name, category: 'cape', notes: ((notes && notes.value) || '').trim() }).then((r) => {
-        if (r && r.ok === false) { toast(r.error || 'The report did not go through.'); return; } // dialog stays open to fix the name
+        if (r && r.ok === false) { toast(r.error || 'The report could not be sent.'); return; } // dialog stays open to fix the name
         V.closeDlg(() => toast((r && r.message) || 'Report sent. Thank you.'));
       }, (e) => toast(String((e && e.message) || e).replace(/^\d{3}: /, ''))).finally(() => { rpBusy = false; });
       return false;
@@ -552,7 +586,7 @@
     /* ---- Notifications (notifs.rs: notifs.get / notifs.act answer by a `notifs` push, the friends stream adds rows
        as `notifs.new`; notifs.badge draws the count on the taskbar icon). Every change is applied here first. */
     let ntItems = [], ntError = false, ntPrefs = {}, ntBadge = -1;
-    const NT_ICON = { creator: 'star', friend_request: 'users', friend: 'users', announcement: 'bell', moderation: 'flag' };
+    const NT_ICON = { creator: 'star', friend_request: 'users', friend: 'users', announcement: 'bell', moderation: 'flag', discord: 'chat' };
     const ntAgo = (at) => {
       const sec = Math.max(0, (Date.now() - (at || 0)) / 1000);
       if (sec < 60) return 'Just now';
@@ -562,12 +596,25 @@
       try { return new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); } catch (e) { return ''; }
     };
     const ntUnread = () => ntItems.filter((n) => !n.read).length;
-    const ntSync = () => { const n = ntUnread(); if (n !== ntBadge) { ntBadge = n; soft(call('notifs.badge', { n })); } render(); };
+    // An open menu has been seen, so nothing in it stays unread: on opening, and for rows that arrive while it is open.
+    const ntSee = () => { if (!(S.menu && S.menu.type === 'notifs') || !ntUnread()) return; ntItems.forEach((n) => { n.read = true; }); ntAct('read', null); };
+    const ntSync = () => { ntSee(); const n = ntUnread(); if (n !== ntBadge) { ntBadge = n; soft(call('notifs.badge', { n })); } render(); };
     window.LIVE_NT = () => ({
       unread: ntUnread(), error: ntError && !ntItems.length,
       items: ntItems.map((n) => ({ id: n.id, title: n.title || '', body: n.body || '', link: n.link || '', read: !!n.read, type: n.type, icon: NT_ICON[n.type] || 'bell', ago: ntAgo(n.at) })),
     });
-    on('notifs', (p) => { ntItems = Array.isArray(p.items) ? p.items : []; ntPrefs = p.prefs || {}; ntError = false; ntRetries = 0; ntSync(); });
+    on('notifs', (p) => {
+      ntItems = Array.isArray(p.items) ? p.items : []; ntPrefs = p.prefs || {}; ntError = false; ntRetries = 0;
+      const fs = window.LIVE_FRSNAP && window.LIVE_FRSNAP(); if (fs && fs.snap && window.LIVE_NT_SYNC) window.LIVE_NT_SYNC(fs.snap, fs.at);
+      // A link request that came while this launcher was closed or offline still waits: its card shows now.
+      const w = ntItems.find((n) => n.type === 'discord' && !n.read && !dcCarded.has(n.id)); if (w) ntCard(w);
+      // An open link popup whose row is gone may have been answered on another device while this one was offline.
+      const d = dcDlg(); if (d && d.phase === 'ask' && !d.busy && !ntItems.some((n) => n.link === 'sour:link-' + d.id)) soft(call('discord.link.request', { id: d.id }));
+      ntSync();
+    });
+    // Back on the live connection (sleep, a dropped network, a backend restart): whatever came meanwhile was not pushed.
+    let ntUp = false;
+    on('friends.status', (p) => { const up = !!(p && p.connected); if (up && !ntUp) soft(call('notifs.get')); ntUp = up; });
     // The first ask can beat the account's backend session at start ("offline"): ask again, 3 s apart, a few times.
     let ntRetries = 0;
     on('notifs.error', () => { ntError = true; render(); if (ntRetries < 5) { ntRetries++; setTimeout(() => soft(call('notifs.get')), 3000 * ntRetries); } });
@@ -576,7 +623,25 @@
       const it = p && p.item; if (!it || !it.id) return;
       ntItems = [it].concat(ntItems.filter((n) => n.id !== it.id));
       // a card while the launcher is open, unless the player switched cards off (Settings > Notifications)
-      if (ntPrefs.cards !== false && !(S.menu && S.menu.type === 'notifs')) toast(it.title || 'New notification');
+      ntCard(it);
+      ntSync();
+    });
+    const dcCarded = new Set(); // link requests whose card has shown, so a reload of the list does not show it again
+    const ntCard = (it) => {
+      if (it.type === 'discord') dcCarded.add(it.id);
+      if (ntPrefs.cards === false || (S.menu && S.menu.type === 'notifs')) return;
+      // a Discord link request waits on an answer, so its card can be clicked, like its row in the bell
+      toast(it.title || 'New notification', 0, it.type === 'discord' ? { a: 'ntread', v: it.id, sub: 'Click to enter your code', ico: 'chat' } : null);
+    };
+    // What it asked for is over, here or on another device: the row and its card go, and an open popup says so. A popup
+    // that has just sent its own code waits for that answer instead.
+    on('notifs.gone', (p) => {
+      if (!p) return;
+      ntItems = ntItems.filter((n) => n.id !== p.id);
+      if (S.toast && S.toast.act && S.toast.act.v === p.id) S.toast = null;
+      const d = p.request ? dcDlg(p.request) : null;
+      if (d && !d.busy && d.phase !== 'gone') dcFail(d, { error: p.reason });
+      if (p.reason === 'handled') soft(call('discord.link.status'));
       ntSync();
     });
     const ntAct = (op, ids) => soft(call('notifs.act', ids ? { op, ids } : { op }));
@@ -584,6 +649,7 @@
     const ntFollow = (link) => {
       if (/^https:\/\//.test(link)) { call('shell.open', { url: link }).catch(() => {}); return; }
       const page = String(link).replace(/^sour:/, '');
+      if (/^link-[0-9a-f]{12}$/.test(page)) { dcOpen(page.slice(5)); return; }
       if (page === 'friends') { S.drawer = 'friends'; S.chatWith = null; return; }
       if (page === 'notifications') { V.go('settings:notifications'); return; }
       if (['home', 'profiles', 'cosmetics', 'playtime', 'screenshots', 'settings'].includes(page)) V.go(page);
@@ -591,10 +657,86 @@
     ACT.ntread = (id) => {
       const n = ntItems.find((x) => x.id === id); if (!n) return false;
       if (!n.read) { n.read = true; ntAct('read', [id]); }
-      if (n.link) { S.menu = null; ntFollow(n.link); }
+      if (n.link) { S.menu = null; if (S.toast && S.toast.act) S.toast = null; ntFollow(n.link); }
       ntSync(); return false;
     };
-    ACT.ntreadall = () => { ntItems.forEach((n) => { n.read = true; }); ntAct('read', null); ntSync(); return false; };
+    /* One thing, one place to answer it: a friend request accepted or declined in Friends - or
+       in game, or on another PC - left its notification unread in the bell and on the taskbar. Every friends
+       snapshot settles them: a friend_request whose sender is no longer waiting on you is read. Rows from a
+       backend that sends `about` (the sender's uuid) match by uuid; older rows by the name in their title.
+       A row newer than the snapshot is left alone - the snapshot may be from before it.
+       An answered request is CLEARED, not just read. Read rows count too, so a request read earlier and answered now still goes. */
+    const REQ_T = / sent you a friend request$/;
+    window.LIVE_NT_SYNC = (snap, at) => {
+      if (!snap || !ntItems.length) return;
+      const byU = new Set((snap.incoming || []).map((x) => String(x.uuid || '').replace(/-/g, '').toLowerCase()));
+      const byN = new Set((snap.incoming || []).map((x) => String(x.name || '').toLowerCase()));
+      const ids = [];
+      ntItems.forEach((n) => {
+        if (n.type !== 'friend_request' || (n.at || 0) > (at || Date.now()) - 5000) return;
+        const who = n.about ? null : String(n.title || '').replace(REQ_T, '');
+        if (!n.about && (!who || who === n.title)) return;
+        const waiting = n.about ? byU.has(String(n.about).replace(/-/g, '').toLowerCase()) : byN.has(who.toLowerCase());
+        if (!waiting) ids.push(n.id);
+      });
+      if (ids.length) { ntItems = ntItems.filter((n) => !ids.includes(n.id)); ntAct('delete', ids); ntSync(); }
+    };
+    // Opening Friends shows who accepted you, so "X accepted your friend request" has been seen there.
+    window.LIVE_NT_SEEN = (type) => {
+      const ids = ntItems.filter((n) => !n.read && n.type === type).map((n) => n.id);
+      if (!ids.length) return;
+      ntItems.forEach((n) => { if (ids.includes(n.id)) n.read = true; });
+      ntAct('read', ids); ntSync();
+    };
+    /* ---- Link Discord. /link in the Discord puts a `sour:link-<id>` notification here; it
+       opens the dclink popup (app.js), and the code the bot gave that person is typed there. Nothing about linking
+       shows before that, apart from Settings > Account once an account is linked (LIVE_DC). */
+    const DC = { linked: false, name: null, user: null };
+    window.LIVE_DC = DC;
+    const dcDlg = (id) => (S.dialog && S.dialog.type === 'dclink' && !S.closing && (!id || S.dialog.id === id) ? S.dialog : null);
+    // The request is over: its row goes too, so it cannot be clicked again.
+    const dcDone = (id) => { const ids = ntItems.filter((n) => n.link === 'sour:link-' + id).map((n) => n.id); if (ids.length) { ntItems = ntItems.filter((n) => !ids.includes(n.id)); ntAct('delete', ids); ntSync(); } };
+    const DC_GONE = {
+      expired: ['Link request expired', 'Use /link in Discord to get a new code.'],
+      handled: ['Link request closed', 'This request was answered on another device.'],
+      replaced: ['Link request replaced', 'Use the code from your latest request.'],
+      too_many_tries: ['Too many attempts', 'Use /link in Discord to get a new code.'],
+      banned: ['Account can’t be linked', 'This account is banned from Sour Client.'],
+    };
+    const DC_ERR = { offline: 'Could not connect to Sour Client. Check your connection and try again.' };
+    const dcFail = (d, p) => {
+      const g = DC_GONE[p.error];
+      d.busy = false;
+      if (g) { d.phase = 'gone'; d.title = g[0]; d.msg = g[1]; dcDone(d.id); return; }
+      if (p.error === 'wrong_code') { d.err = `Incorrect code. ${p.left} ${p.left === 1 ? 'attempt' : 'attempts'} left.`; return; }
+      const msg = DC_ERR[p.error] || 'Something went wrong. Try again.';
+      if (d.phase === 'ask') d.err = msg; else { d.phase = 'gone'; d.title = 'Could not load request'; d.msg = msg; }
+    };
+    const dcOpen = (id) => { V.openDlg('dclink', { id, phase: 'load' }); call('discord.link.request', { id }).catch(() => { const d = dcDlg(id); if (d) { dcFail(d, { error: 'offline' }); render(); } }); };
+    on('discord.link.request', (p) => { const d = dcDlg(p && p.id); if (!d || d.phase === 'gone' || d.busy) return; if (d.phase === 'ask') { if (!p.ok && DC_GONE[p.error]) { dcFail(d, p); render(); } return; } if (p.ok) { d.phase = 'ask'; d.name = p.discordName; d.user = p.discordUser; } else dcFail(d, p); render(); });
+    on('discord.link.confirm', (p) => {
+      if (!p) return;
+      if (p.ok) { DC.linked = true; DC.name = p.discordName; DC.user = p.discordUser; dcDone(p.id); const done = () => say('Discord account linked'); if (dcDlg(p.id)) V.closeDlg(done); else done(); return; }
+      const d = dcDlg(p.id); if (d) { dcFail(d, p); render(); }
+    });
+    on('discord.link', (p) => { if (!p) return; if (!p.ok) { if (DC.busy) { DC.busy = false; say('Could not unlink Discord. Try again.'); } return; }
+      const was = DC.busy; DC.busy = false; DC.linked = !!p.linked; DC.name = p.discordName; DC.user = p.discordUser; if (was && !DC.linked) say('Discord account unlinked'); else render(); });
+    ACT.dcconfirm = () => {
+      const d = dcDlg(); if (!d || d.busy || d.phase !== 'ask') return;
+      const el = document.getElementById('dccode'), code = el ? el.value.trim() : '';
+      if (code.replace(/[^a-z0-9]/gi, '').length !== 8) { d.err = 'Enter the full 8-character code.'; return; }
+      d.err = null; d.busy = true;
+      call('discord.link.confirm', { id: d.id, code }).catch(() => { dcFail(d, { error: 'offline' }); render(); });
+    };
+    ACT.dcnotme = () => { const d = dcDlg(); if (!d) return false; soft(call('discord.link.dismiss', { id: d.id })); dcDone(d.id); V.closeDlg(() => toast('Link request declined')); return false; };
+    ACT.dcunlinkok = () => { DC.busy = true; V.closeDlg(() => call('discord.link.remove').catch(() => { DC.busy = false; say('Could not unlink Discord. Try again.'); })); return false; };
+    // A link and a request belong to one Minecraft account: switching drops both before the new status loads.
+    on('account', () => { DC.linked = false; DC.name = DC.user = null; if (dcDlg()) V.closeDlg(); soft(call('discord.link.status')); });
+    soft(call('discord.link.status'));
+    // One row cleared on its own. The click stops here, so it never also follows the row's link.
+    ACT.ntdel = (id, el, e) => { if (e) e.stopPropagation(); ntItems = ntItems.filter((n) => n.id !== id); ntAct('delete', [id]); ntSync(); return false; };
+    const ntMenu0 = ACT.menu;
+    ACT.menu = (v, el) => { const r = ntMenu0(v, el); if (v === 'notifs') ntSync(); return r; };
     // Clear all clears at once. The menu stays open, showing it empty.
     ACT.ntclearnow = () => { ntItems = []; ntAct('clear', null); ntSync(); };
     ACT.ntclearok = () => { V.closeDlg(() => { ntItems = []; ntAct('clear', null); ntSync(); }); return false; };
@@ -614,7 +756,7 @@
       if (S.ob != null && window.LIVE_OB_SIGNIN) { window.LIVE_OB_SIGNIN(p); return; }
       if (p.phase === 'cancelled') {
         window.LIVE_SI = { phase: 'opening' };
-        if (S.dialog && S.dialog.type === 'signin') V.closeDlg(() => { toast('Sign-in cancelled. Nothing changed.'); render(); });
+        if (S.dialog && S.dialog.type === 'signin') V.closeDlg(() => { toast('Sign-in cancelled.'); render(); });
         return;
       }
       window.LIVE_SI = { phase: p.phase, code: p.code || window.LIVE_SI.code, url: p.url || window.LIVE_SI.url, name: p.name || '', head: p.head || '', already: !!p.alreadyAdded, detail: p.detail || '' };
@@ -649,7 +791,7 @@
     ACT.signoutok = (name) => {
       const a = D.accounts.find((x) => x.n === name);
       V.closeDlg(() => {
-        if (!a) { toast('That account is not on this PC any more.'); render(); return; }
+        if (!a) { toast('That account has been removed from this PC.'); render(); return; }
         call('account.remove', { id: a.id }).then(() => { toast('Signed out of ' + name); refresh(); soft(call('shell.boot')).then((b) => { if (b) applyAccount(b.account); render(); }); },
           (e) => { toast(String((e && e.message) || e).replace(/^\d{3}: /, '')); render(); });
       });
@@ -751,10 +893,10 @@
     const CC_ERR = {
       no_such_code: (c) => 'There is no creator code called ' + c + '. Check the spelling with the creator.',
       already_redeemed: () => 'This account has already used a creator code.',
-      had_gold: () => 'Creator codes are for accounts that have never had Sour Gold.',
-      own_code: () => 'That is your own code.',
-      code_full: () => 'That code has been used as many times as it can be.',
-      rate_limited: () => 'Too many tries. Wait a while, then try again.',
+      had_gold: () => 'Creator codes are for new Sour Gold accounts only.',
+      own_code: () => 'You can’t redeem your own code.',
+      code_full: () => 'This code has reached its limit.',
+      rate_limited: () => 'Too many attempts. Try again later.',
       signed_out: () => 'Sign in first.',
       unreachable: () => 'Could not reach Sour Client. Try again.',
     };
@@ -815,7 +957,7 @@
     on('creators.redeem', (p) => {
       CC = p; ccBusy = false;
       if (p.ok) { S.ccode = { st: 'done', code: p.code, by: p.creator || p.code, err: '' }; S.ccIn = ''; }
-      else { const c = String(p.error || 'unreachable'); S.ccode.err = (CC_ERR[c] || (() => 'That did not work (' + c.replace(/_/g, ' ') + ').'))(p.code || S.ccIn.trim().toUpperCase()); }
+      else { const c = String(p.error || 'unreachable'); S.ccode.err = (CC_ERR[c] || (() => 'Something went wrong (' + c.replace(/_/g, ' ') + ').'))(p.code || S.ccIn.trim().toUpperCase()); }
       render();
     });
     ACT.ccredeem = () => {
@@ -824,7 +966,7 @@
       if (!/^[A-Z0-9_]{2,20}$/.test(c)) { S.ccode.err = 'Creator codes are 2 to 20 letters, numbers or underscores.'; return; }
       if (ccBusy) return false;
       ccBusy = true; S.ccode.err = '';
-      call('creators.redeem', { code: c }).then((r) => { if (r && r.ok === false) { ccBusy = false; S.ccode.err = r.error || 'That did not work.'; render(); } }, () => { ccBusy = false; S.ccode.err = CC_ERR.unreachable(); render(); });
+      call('creators.redeem', { code: c }).then((r) => { if (r && r.ok === false) { ccBusy = false; S.ccode.err = r.error || 'Something went wrong.'; render(); } }, () => { ccBusy = false; S.ccode.err = CC_ERR.unreachable(); render(); });
     };
     ACT.cccopy = (v) => { try { navigator.clipboard.writeText(v).then(() => say('Copied ' + v), () => say('Could not copy')); } catch (e) { say('Could not copy'); } return false; };
     window.LIVE_CC = () => {
@@ -838,7 +980,7 @@
       else if (red) b = `<div class="ccrow2">${chip(red.code)}<span class="ccst">${red.startedAt ? '<i></i>Gold started ' + day(red.startedAt) : '<i class="wait"></i>Waiting for your first launch'}</span></div><span class="ccfoot">Redeemed ${day(red.redeemedAt)} · one creator code per account.</span>`;
       else if (me.eligible) b = `<p class="ccp">Got a code from a creator? Enter it for ${me.days || 3} days of Sour Gold, starting the next time you launch the game. One code per account.</p>
         <div class="ccrow"><input class="field ccin" data-in="ccIn" maxlength="20" placeholder="CODE" value="${esc(S.ccIn)}" autocomplete="off"><button class="btn gold" data-a="ccredeem" ${ccBusy ? 'disabled' : ''}>${ccBusy ? 'Redeeming…' : 'Redeem'}</button></div>${S.ccode.err ? `<span class="ccerr">${ic('alert', 14, 2.2)}${esc(S.ccode.err)}</span>` : ''}`;
-      else b = `<p class="ccp">Creator codes give ${me.days || 3} days of Sour Gold to accounts that have never had it. This account already has, so there is nothing to redeem.</p>`;
+      else b = `<p class="ccp">This account has already had Sour Gold. Creator codes are for new Sour Gold accounts only.</p>`;
       const own = mine.map((c) => { const cap = c.cap || 0, pct = cap ? Math.min(100, (c.redeemed / cap) * 100) : 0;
         return `<div class="sbox frost"><div class="sbox-h"><h3>Your creator code</h3></div><div class="ccbox">
           <div class="ccrow2">${chip(c.code)}<span class="pill ${c.active ? 'z' : ''}" style="height:20px">${c.active ? 'Live' : 'Paused'}</span><span style="font-size:12.5px;color:var(--faint);margin-left:auto">${c.days || 3} days of Gold per player</span><button class="ibtn" data-a="cccopy" data-v="${esc(c.code)}" title="Copy code">${ic('copy', 16)}</button></div>
@@ -848,16 +990,23 @@
       return `<div class="${own ? 'cc2' : ''}"><div class="sbox frost"><div class="sbox-h"><h3>Creator code</h3></div><div class="ccbox">${b}</div></div>${own}</div>`;
     };
 
-    /* ---- The Creator page, for members of the Creator Program. Only people in the
-       Creator Program get the tab; `program` is what the backend shows a member of themselves (/creators/program/me). */
+    /* ---- The Creator page. Only people in the Creator Program get the tab; `program` is
+       what the backend shows a member of themselves (/creators/program/me, memberView): the month, the code, Gold,
+       and for a Sour Creator every sale with its share, the payouts and whether payouts are set up. */
     const pm = () => (CC && !CC.hidden && D.me && CC.name === D.me.n && CC.program && CC.program.status === 'active' ? CC.program : null);
-    const monthOf = (k) => { const p = String(k || '').split('-'); return new Date(+p[0], +p[1] - 1, 1).toLocaleDateString('en-GB', { month: 'long' }); };
-    const cash = (c, cur) => (String(cur).toUpperCase() === 'NZD' ? 'NZ$' : '$') + ((c || 0) / 100).toFixed(2);
+    const monthOf = (k) => { const p = String(k || '').split('-'); return p.length < 2 ? '' : new Date(+p[0], +p[1] - 1, 1).toLocaleDateString('en-GB', { month: 'long' }); };
+    const monthYr = (k) => { const p = String(k || '').split('-'); return p.length < 2 ? esc(String(k || '')) : new Date(+p[0], +p[1] - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }); };
+    const cash = (c, cur) => (String(cur).toUpperCase() === 'NZD' ? 'NZ$' : String(cur).toUpperCase() === 'EUR' ? '€' : String(cur).toUpperCase() === 'GBP' ? '£' : '$') + ((c || 0) / 100).toFixed(2);
     const CP = '#6C63FF';
     const bar = (n, of) => `<div class="track" style="width:100%;height:8px;border-radius:4px"><i style="width:${Math.min(100, (n / Math.max(1, of)) * 100).toFixed(1)}%;background:${CP};border-radius:4px"></i></div>`;
     const card = (h, b, side) => `<section class="pt-card frost" style="gap:12px"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px"><h3 style="margin:0">${h}</h3>${side ? `<span style="font-size:12.5px;color:var(--faint)">${side}</span>` : ''}</div>${b}</section>`;
     const para = (t) => `<p class="anote" style="margin:0">${t}</p>`;
-    const site = (t, url) => `<button class="btn" data-a="openurl" data-v="${url}">${t} ${ic('ext', 14)}</button>`;
+    const site = (t, url, cls) => `<button class="btn ${cls || ''}" data-a="openurl" data-v="${url}">${t} ${ic('ext', 14)}</button>`;
+    const SALE_ST = { held: ['On hold', 'var(--faint)'], payable: ['In next payout', 'var(--zest-hi)'], paid: ['Paid', 'var(--zest)'], refunded: ['Refunded', 'var(--danger)'],
+      pending_amounts: ['Processing', 'var(--faint)'], disputed: ['Disputed', 'var(--danger)'] };
+    const itemName = (id) => { const it = V.BY && V.BY[id]; return esc((it && (it.n || it.name)) || String(id || 'Item').replace(/_/g, ' ')); };
+    S.crTab = S.crTab || 'overview';
+    ACT.crtab = (v) => { S.crTab = v; };
     window.LIVE_CREATOR = {
       on: () => !!pm(),
       page: (once) => {
@@ -867,28 +1016,408 @@
         const isC = m.tier === 'creator', tm = m.thisMonth || {}, lm = m.lastMonth || {}, cs = m.code_stats || {}, need = tm.need || 10, n = tm.qualifying || 0;
         const left = Math.max(0, need - n), guide = m.creatorGuide || 25, l90 = m.last90 || 0, link = 'https://sourclient.com/c/' + encodeURIComponent(m.code);
         const gold = m.goldUntil === 'lifetime' ? 'Lifetime' : m.goldUntil ? 'Until ' + day(m.goldUntil) : 'Not right now';
-        const stats = [[`${n} of ${need}`, 'New players in ' + monthOf(tm.month)], [cs.redeemed || 0, 'Code used'], [cs.started || 0, 'Trials started']];
-        const tot = m.totals || {}, curs = Object.keys(tot);
+        const tot = m.totals || {}, curs = Object.keys(tot), sales = m.sales || [], pays = (m.payouts || []).slice().reverse();
+        const tab = isC ? S.crTab : (S.crTab === 'money' ? 'overview' : S.crTab);
+        const tabs = [['overview', 'Overview'], isC ? ['money', 'Sales and payouts'] : null, ['account', 'Program']].filter(Boolean);
+        const cn = m.connect;
+        const payoutSetup = !isC || !cn ? '' : cn.ready ? para(`${ic('check', 13, 2.6)} Payouts are set up${cn.country ? ' (' + esc(cn.country) + ')' : ''}. They are sent around the 5th of each month.`)
+          : `${para(cn.onboarded ? 'Stripe needs more details before it can send payouts.' + (cn.due ? ' Due ' + day(cn.due) + '.' : '') : 'Set up payouts to receive your share of cloak sales.')}<div>${site(cn.onboarded ? 'Finish payout setup' : 'Set up payouts', 'https://sourclient.com/creators', 'pri')}</div>`;
+        let body = '';
+        if (tab === 'money') {
+          body = `<div class="pt"><div style="display:flex;flex-direction:column;gap:16px;min-width:0">
+            ${card('Your cloak sales', sales.length ? `<table class="atbl crtbl"><thead><tr><th>Date</th><th>Item</th><th>Status</th><th class="num">Your share</th></tr></thead><tbody>${sales.map((x) => { const st = SALE_ST[x.status] || [esc(x.status || ''), 'var(--faint)'];
+                return `<tr><td>${day(x.at)}</td><td>${itemName(x.itemId)}</td><td><span style="color:${st[1]};font-weight:700">${st[0]}</span>${x.status === 'held' && x.payableAt ? `<span class="crsub">until ${day(x.payableAt)}</span>` : ''}</td><td class="num">${x.status === 'refunded' ? '–' : cash(x.shareCents, x.currency)}</td></tr>`; }).join('')}</tbody></table>`
+                : para('No sales yet.'), sales.length ? sales.length + (sales.length === 1 ? ' sale' : ' sales') + (sales.length >= 100 ? ', newest 100' : '') : '')}
+          </div><div style="display:flex;flex-direction:column;gap:16px">
+            ${card('Totals', curs.length ? curs.map((c) => `<div class="ycs">${[[cash(tot[c].held, c), 'On hold (' + (m.holdDays || 30) + ' days)'], [cash(tot[c].payable, c), 'Next payout'], [cash(tot[c].paid, c), 'Paid out']].map(([v, l]) => `<div><b class="num">${v}</b><span>${l}</span></div>`).join('')}</div>`).join('') : para('No sales yet.'),
+              m.sharePct ? m.sharePct + '% share' : '')}
+            ${card('Payouts', pays.length ? `<div class="crlist">${pays.map((p) => `<div><span>${monthYr(p.month)}</span><b class="num">${cash(p.cents, p.currency)}</b></div>`).join('')}</div>` : para('No payouts yet. A sale is paid out on the 5th after its hold period ends.'))}
+            ${payoutSetup ? card('Payout setup', payoutSetup) : ''}
+          </div></div>`;
+        } else if (tab === 'account') {
+          const ag = m.agreement || {}, gl = (m.gold || []).slice().reverse();
+          body = `<div class="pt"><div style="display:flex;flex-direction:column;gap:16px;min-width:0">
+            ${card('Your details', `<div class="crlist">${[['Level', isC ? 'Sour Creator' : 'Sour Partner'], ['Joined', day(m.joinedAt)], isC && m.creatorSince ? ['Sour Creator since', day(m.creatorSince)] : null, ['Code', esc(m.code)]].filter(Boolean).map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('')}</div>`)}
+            ${card('Creator Agreement', ag.needsAccept ? para('The agreement has been updated. Accept the new version to keep Sour Gold and your place in the program.') + `<div>${site('Read and accept', 'https://sourclient.com/creators', 'pri')}</div>`
+              : para(`Latest version accepted${ag.accepted ? ' (' + esc(ag.accepted) + ')' : ''}.`) + `<div>${site('Read agreement', 'https://sourclient.com/creator-agreement')}</div>`)}
+          </div><div style="display:flex;flex-direction:column;gap:16px">
+            ${card('Sour Gold history', gl.length ? `<div class="crlist">${gl.map((g) => `<div><span>${g.label === 'join' ? 'Joined' : monthYr(g.label)}</span><b>${g.skipped ? 'Skipped' : 'Until ' + day(g.until)}</b></div>`).join('')}</div>` : para('Your first month is added when you accept the agreement.'))}
+            ${card('Support', para('Contact us on Discord or open a ticket on the website.') + `<div style="display:flex;gap:8px">${site('Open a ticket', 'https://sourclient.com/support')}</div>`)}
+          </div></div>`;
+        } else {
+          /* The dashboard (a standing card with the
+             tier and the way to tier 2, this month's goal, charts over time, the funnel, and earnings only at tier 2).
+             `history` (six months, oldest first) and `funnel` (this month) come from memberView; a card whose data
+             is missing is left out instead of drawn empty. */
+          const H = (m.history || []).slice(-6), F = m.funnel || null;
+          const mShort = (k) => { const q = String(k || '').split('-'); return q.length < 2 ? '' : new Date(+q[0], +q[1] - 1, 1).toLocaleDateString('en-GB', { month: 'short' }); };
+          // Plain HTML, not an SVG: a viewBox stretched to the card scaled its 11px labels up to ~15px on a wide window.
+          const chart = (val, goal, fmt, tint) => {
+            const vals = H.map(val), top = Math.max(goal || 0, ...vals, 1), max = top * 1.18, pct = (v) => (v / max * 100).toFixed(2) + '%';
+            const grid = [0, .5, 1].map((f) => { const v = Math.round(top * f); return `<i style="bottom:${pct(v)}"><span>${fmt(v)}</span></i>`; }).join('');
+            const bars = H.map((h, i) => `<div class="${i === H.length - 1 ? 'now' : ''}"><b>${fmt(vals[i])}</b><s style="height:${pct(vals[i])};background:${tint}"></s></div>`).join('');
+            const gl = goal ? `<i class="crc-goal" style="bottom:${pct(goal)};border-color:${tint}"><span>Goal ${goal}</span></i>` : '';
+            const xs = H.map((h, i) => `<span>${mShort(h.month)}${i === H.length - 1 ? ' so far' : ''}</span>`).join('');
+            return `<div class="crchart"><div class="crc-plot">${grid}<div class="crc-bars">${bars}</div>${gl}</div><div class="crc-x">${xs}</div></div>`;
+          };
+          const ring = (v, of) => { const r = 38, c = 2 * Math.PI * r, f = Math.min(1, v / Math.max(1, of));
+            return `<svg class="crring" viewBox="0 0 96 96"><circle cx="48" cy="48" r="${r}" stroke="rgba(255,255,255,.08)"/><circle cx="48" cy="48" r="${r}" stroke="${CP}" stroke-dasharray="${(c * f).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 48 48)"/><text x="48" y="50">${v}</text><text x="48" y="66" class="of">of ${of}</text></svg>`; };
+          const pctOf = (a, b) => (b ? Math.round(a / b * 100) + '%' : '–');
+          const standing = isC
+            ? `<div class="crst-tier">Sour Creator</div><div class="crst-steps"><span class="on">Partner</span><i style="--f:100%"></i><span class="on">Creator</span></div>`
+              + para(`Your cloak is in the store. You receive ${m.sharePct || 30}% of each sale.${m.creatorSince ? ' Creator since ' + day(m.creatorSince) + '.' : ''}`)
+            : `<div class="crst-tier">Sour Partner</div><div class="crst-steps"><span class="on">Partner</span><i style="--f:${Math.min(100, l90 / guide * 100).toFixed(1)}%"></i><span>Creator</span></div>`
+              + para(l90 >= guide ? `${l90} new players in the last 90 days. We will contact you about Sour Creator.`
+                : `${l90} of ${guide} new players in the last 90 days. At ${guide}, your account is considered for Sour Creator, which adds your own cloak to the store.`);
+          const funnel = F ? (() => { const st = [['Redeemed code', F.redeemed || 0], ['Started Gold trial', F.started || 0], ['Launched Sour Client', F.qualifying || 0]], top = Math.max(1, st[0][1]);
+            return `<div class="crfun">${st.map(([l, v], i) => `${i ? `<div class="crfun-x">${pctOf(v, st[i - 1][1])}</div>` : ''}<div class="crfun-r"><span>${l}</span><div class="crfun-b"><i style="width:${Math.max(3, v / top * 100).toFixed(1)}%;opacity:${[1, .8, .62][i]}"></i></div><b class="num">${v}</b></div>`).join('')}</div>`
+              + para('Players count toward your monthly goal once they launch Sour Client.'); })() : '';
+          const earned = isC && H.length ? H.reduce((t, h) => t + (h.cents || 0), 0) : 0;
+          body = `<div class="crd">
+            ${m.agreement && m.agreement.needsAccept ? card('Creator Agreement updated', para('Accept the new version to keep Sour Gold and your place in the program.') + `<div>${site('Read and accept', 'https://sourclient.com/creators', 'pri')}</div>`) : ''}
+            <div class="crd-a">
+              ${card('Level', standing)}
+              ${card(monthOf(tm.month), `<div class="crgoal">${ring(n, need)}<div style="display:flex;flex-direction:column;gap:6px"><b class="crgoal-n">${left ? left + ' left' : 'Goal reached'}</b>${para(left ? 'A player counts when they first launch Sour Client with your code.' : `${n} players this month.`)}</div></div>`
+                + (tm.goodStanding === false ? para('This month is skipped for the goal. Contact us if this looks wrong.') : ''), `Last month: ${lm.qualifying || 0}`)}
+              ${card('Sour Gold', `<b style="font-size:20px;color:var(--gold-hi);font-family:var(--display)">${gold}</b>` + para(m.goldOn === false ? 'Paused. Contact us if this looks wrong.' : m.goldUntil === 'lifetime' ? 'No end date.' : 'Renewed on the 1st of each month while you are in the program.'))}
+            </div>
+            <div class="crd-b">
+              ${H.length ? card('New players', chart((h) => h.qualifying || 0, need, (v) => v, CP), 'Last 6 months') : ''}
+              ${funnel ? card('Code funnel', funnel, 'This month') : ''}
+            </div>
+            <div class="crd-b">
+              ${isC ? card('Earnings', (H.length ? chart((h) => Math.round((h.cents || 0) / 100), 0, (v) => '$' + v, 'var(--zest)') : '')
+                  + (curs.length ? curs.map((c) => `<div class="ycs">${[[cash(tot[c].held, c), 'On hold (' + (m.holdDays || 30) + ' days)'], [cash(tot[c].payable, c), 'Next payout'], [cash(tot[c].paid, c), 'Paid out']].map(([v, l]) => `<div><b class="num">${v}</b><span>${l}</span></div>`).join('')}</div>`).join('') : para('No sales yet.'))
+                  + para(`${sales.length ? `<button class="linkb" data-a="crtab" data-v="money">All sales</button> · ` : ''}Payouts are sent around the 5th of each month.`), earned ? cash(earned, 'usd') + ' in the last 6 months' : '')
+                : card('Code redemptions', H.length ? chart((h) => h.redeemed || 0, 0, (v) => v, 'rgba(108,99,255,.5)') + para('Every player who entered your code.') : para('No redemptions yet.'), 'Last 6 months')}
+              <div style="display:flex;flex-direction:column;gap:16px">
+                ${card('Your code', `<div class="ccrow2"><span class="ccchip">${esc(m.code)}</span><div class="sp" style="flex:1"></div><button class="btn sm" data-a="cccopy" data-v="${esc(m.code)}">${ic('copy', 14)}Copy code</button></div>
+                  <div class="ccrow2"><span style="font-size:13px;color:var(--mute)">sourclient.com/c/${esc(m.code)}</span><div class="sp" style="flex:1"></div><button class="btn sm" data-a="cccopy" data-v="${esc(link)}">${ic('copy', 14)}Copy link</button></div>` + para('New players who use your code get 3 days of Sour Gold.'))}
+                ${payoutSetup && !(cn && cn.ready) ? card('Payout setup', payoutSetup) : ''}
+                ${card('Tips', para('Add your code to stream titles and video descriptions, and pin your link in chat and on Discord.'))}
+              </div>
+            </div>
+          </div>`;
+        }
         return `<div data-key="pg-creator" class="page ${once('pg-creator', 'enter')}"><div class="scroll" data-sk="creator" style="height:100%">
-          <div class="phead"><h1>Creator</h1><span class="pill c">${isC ? 'Sour Creator' : 'Sour Partner'}</span><div class="sp"></div>${site('Open on the website', 'https://sourclient.com/creators')}</div>
-          <div class="pt">
-            <div style="display:flex;flex-direction:column;gap:16px;min-width:0">
-              ${m.agreement && m.agreement.needsAccept ? card('Read and accept the Creator Agreement', para('Your Sour Gold and your place in the program need it.') + `<div>${site('Read and accept', 'https://sourclient.com/creators')}</div>`) : ''}
-              <div class="stat3" style="grid-template-columns:repeat(3,1fr)">${stats.map(([v, l]) => `<div class="frost"><span>${l}</span><b class="num">${v}</b></div>`).join('')}</div>
-              ${card(monthOf(tm.month), bar(n, need) + para(left ? `${left} more new ${left === 1 ? 'player' : 'players'} to reach this month's goal. A player counts when they launch Sour Client for the first time with your code.` : `You hit this month's goal of ${need}. Nice work.`)
-                + (tm.goodStanding === false ? para('We marked this month as not counting. Get in touch if that is a mistake.') : ''), `${monthOf(lm.month)}: ${lm.qualifying || 0} of ${need}`)}
-              ${isC ? card('Your cloak', curs.length ? curs.map((c) => `<div class="ycs">${[[cash(tot[c].held, c), 'In the 30 day hold'], [cash(tot[c].payable, c), 'Paid next'], [cash(tot[c].paid, c), 'Paid so far']].map(([v, l]) => `<div><b class="num">${v}</b><span>${l}</span></div>`).join('')}</div>`).join('') + para('Payouts go out around the 5th of each month.') : para('No sales yet. They show here as they happen.'), 'Your share of sales')
-                : card('Becoming a Sour Creator', bar(l90, guide) + para(`Sour Creators get their own cloak in the store and a share of every one sold. We invite Partners who bring about ${guide} new players in 90 days.`), `${l90} of ${guide} in 90 days`)}
-            </div>
-            <div style="display:flex;flex-direction:column;gap:16px">
-              ${card('Your code', `<div class="ccrow2"><span class="ccchip">${esc(m.code)}</span><div class="sp" style="flex:1"></div><button class="btn sm" data-a="cccopy" data-v="${esc(m.code)}">${ic('copy', 14)}Copy code</button></div>
-                <div class="ccrow2"><span style="font-size:13px;color:var(--mute)">sourclient.com/c/${esc(m.code)}</span><div class="sp" style="flex:1"></div><button class="btn sm" data-a="cccopy" data-v="${esc(link)}">${ic('copy', 14)}Copy link</button></div>` + para('Gives a new player 3 days of Sour Gold.'))}
-              ${card('Your Sour Gold', `<b style="font-size:20px;color:var(--gold-hi);font-family:var(--display)">${gold}</b>` + para(m.goldOn === false ? 'Switched off for now. Get in touch if that is a mistake.' : m.goldUntil === 'lifetime' ? 'Yours for good.' : 'Added again on the 1st of every month while you are in the program.'))}
-              ${card('What brings players in', para('Put your code in your stream title and video descriptions.') + para('Say it once in every video, early on.') + para('Pin your link in your chat or Discord.'))}
-            </div>
-          </div></div></div>`;
+          <div class="phead"><h1>Creator</h1><span class="pill c">${isC ? 'Sour Creator' : 'Sour Partner'}</span><div class="sp"></div>
+            <div class="seg crtabs">${tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-a="crtab" data-v="${k}">${l}</button>`).join('')}</div>
+            ${site('Open website', 'https://sourclient.com/creators')}</div>
+          ${body}</div></div>`;
       },
     };
+
+    /* ---- Game log page. Every game the
+       launcher starts is announced by gamelog.rs (`gamelog.started {pid, profile, log}`) and this page follows its log
+       the same way the separate window (gamelog.js) does: `gamelog.read {pid, from}` returns what was written since
+       `from`. Each log lives in its own element (data-inj, so morph() never touches it) and is moved into the page
+       after a render.
+       The newest log is the one large view and a sidebar lists the earlier ones (games this launcher
+       ran, and every `launcher-*.log` still in a profile's logs folder: `gamelog.history`, read with `gamelog.file`);
+       level filters All / Info / Warnings / Errors beside Search; starting a game no longer opens this page, and when
+       a game closes while it is open the launcher goes back to Home. The Log button beside Play reaches it. */
+    const GL = { games: [], hist: [], files: {}, asked: false, histAt: 0 };
+    const GL_MAX = 20000;
+    // A line's level: log4j's "[time] [thread/LEVEL]" first, then the words; a line with neither (a stack frame, a
+    // wrapped message) keeps the level of the line before it.
+    const GL_LV = { INFO: 'i', DEBUG: 'i', TRACE: 'i', WARN: 'w', WARNING: 'w', ERROR: 'e', FATAL: 'e', SEVERE: 'e' };
+    function glLevel(l, prev) {
+      const m = /^\[[^\]]*\] \[[^\]]*\/([A-Z]+)\]/.exec(l);
+      if (m && GL_LV[m[1]]) return GL_LV[m[1]];
+      if (/^\s+at |^\s*\.\.\. \d+ more|^Caused by:/.test(l)) return prev === 'w' ? 'w' : 'e';
+      if (/\b(ERROR|FATAL|SEVERE)\b|Exception\b/.test(l)) return 'e';
+      if (/\bWARN(ING)?\b/.test(l)) return 'w';
+      if (/^\s/.test(l) && prev) return prev;
+      return 'i';
+    }
+    const glQuery = () => String(S.glQ || '').trim().toLowerCase();
+    const glMatch = (l) => { const q = glQuery(); return !q || l.toLowerCase().indexOf(q) >= 0; };
+    // The search highlights what it found: every case-insensitive hit of the query in a shown line is
+    // wrapped in <mark>. Text nodes only - a log line is never HTML. d.sourLine keeps the plain line to repaint from.
+    const glPaint = (d, l) => {
+      const q = glQuery(), low = l.toLowerCase();
+      d.textContent = '';
+      if (!q || low.length !== l.length || low.indexOf(q) < 0) { d.textContent = l; return; }
+      let at = 0, i;
+      while ((i = low.indexOf(q, at)) >= 0) {
+        if (i > at) d.appendChild(document.createTextNode(l.slice(at, i)));
+        const m = document.createElement('mark'); m.className = 'glm'; m.textContent = l.slice(i, i + q.length); d.appendChild(m);
+        at = i + q.length;
+      }
+      if (at < l.length) d.appendChild(document.createTextNode(l.slice(at)));
+    };
+    const glBottom = (g) => { g.box.scrollTop = g.box.scrollHeight; };
+    const glLvClass = () => (S.glLv && S.glLv !== 'all' ? ' f-' + S.glLv : '');
+    // "launcher-20261218-143205.log" -> its start time; the file's own time otherwise.
+    const glWhen = (path, at) => {
+      const m = /launcher-(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)/.exec(String(path || ''));
+      return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime() : (at || 0);
+    };
+    const glWhenText = (t) => {
+      if (!t) return '';
+      const d = new Date(t), now = new Date(), day = 86400000;
+      const hm = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const d0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+      if (t >= d0) return 'Today, ' + hm;
+      if (t >= d0 - day) return 'Yesterday, ' + hm;
+      return d.toLocaleDateString([], { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' }) + ', ' + hm;
+    };
+    function glNew(o) {
+      const el = document.createElement('div'); el.className = 'glbox'; el.setAttribute('data-inj', '');
+      const box = document.createElement('div'); box.className = 'gllines' + glLvClass(); el.appendChild(box);
+      const g = Object.assign({ from: 0, tail: '', el, box, got: false, stopped: false, gone: false, err: '', follow: true, lv: '', n: { i: 0, w: 0, e: 0 } }, o);
+      // Scrolled to the bottom (within a line) = following; scrolled up = holding still.
+      box.addEventListener('scroll', () => { g.follow = box.scrollTop + box.clientHeight >= box.scrollHeight - 18; });
+      return g;
+    }
+    function glCounts(g) {
+      if (glSel() !== g || S.page !== 'gamelog') return;
+      ['i', 'w', 'e'].forEach((k) => { const c = document.getElementById('glc-' + k); if (c) c.textContent = g.n[k] ? g.n[k].toLocaleString() : ''; });
+    }
+    function glAdd(g, lines) {
+      if (!lines.length) return;
+      const frag = document.createDocumentFragment();
+      lines.forEach((l) => {
+        const lv = glLevel(l, g.lv); g.lv = lv; g.n[lv]++;
+        const d = document.createElement('div'), hit = glMatch(l); d.sourLine = l; d.className = 'lv-' + lv + (hit ? '' : ' glh');
+        if (hit && glQuery()) glPaint(d, l); else d.textContent = l;
+        frag.appendChild(d);
+      });
+      g.box.appendChild(frag);
+      while (g.box.childNodes.length > GL_MAX) { const f = g.box.firstChild; const k = f.className.charAt(3); if (g.n[k]) g.n[k]--; g.box.removeChild(f); }
+      if (!g.got) { g.got = true; if (S.page === 'gamelog') render(); }
+      glCounts(g);
+      if (g.follow && g.el.isConnected) glBottom(g);
+    }
+    function glTick(g) {
+      if (g.stopped || g.gone) return;
+      call('gamelog.read', { pid: g.pid, from: g.from }).then((r) => {
+        if (g.gone) return;
+        if (!r || r.ok === false) { if (r && r.error) g.err = r.error; setTimeout(() => glTick(g), 2000); return; }
+        const more = r.next > g.from && r.text.length > 0;
+        g.from = r.next;
+        const parts = (g.tail + r.text).split(/\r?\n/);
+        g.tail = parts.pop();
+        glAdd(g, parts);
+        if (!r.alive && !more) {
+          if (g.tail) { glAdd(g, [g.tail]); g.tail = ''; }
+          g.alive = false; g.stopped = true;
+          // When the game closes, go to Home rather than staying on the log. The log stays first in
+          // the list for anyone who opens it again.
+          if (S.page === 'gamelog' && !S.dialog) ACT.go('home');
+          glHist(true);
+          render(); return;
+        }
+        // Fast while the page is open, slow behind it: the log still fills in, so opening the page shows it all.
+        setTimeout(() => glTick(g), more ? 50 : S.page === 'gamelog' ? 400 : 2000);
+      }, () => setTimeout(() => glTick(g), 2000));
+    }
+    function glTrack(pid, profile, alive, log) {
+      let g = GL.games.find((x) => x.pid === pid);
+      if (g) return g;
+      g = glNew({ key: 'p' + pid, pid, profile: profile || 'Minecraft', alive: alive !== false, path: log || '', at: glWhen(log, Date.now()) });
+      GL.games.push(g);
+      glTick(g);
+      return g;
+    }
+    // An earlier log from disk: read once (a big one from its last 2 MB, gamelog.rs TAIL), then it stays as it is.
+    function glFileTick(g) {
+      if (g.gone) return;
+      call('gamelog.file', g.started ? { path: g.path, from: g.from } : { path: g.path }).then((r) => {
+        if (!r || r.ok === false) { g.err = (r && r.error) || 'That log could not be read.'; g.stopped = true; if (S.page === 'gamelog') render(); return; }
+        if (!g.started) { g.started = true; g.cut = r.start > 0; }
+        const more = r.next > g.from && r.text.length > 0;
+        g.from = r.next;
+        const parts = (g.tail + r.text).split(/\r?\n/);
+        g.tail = parts.pop();
+        glAdd(g, parts);
+        if (more) { setTimeout(() => glFileTick(g), 20); return; }
+        if (g.tail) { glAdd(g, [g.tail]); g.tail = ''; }
+        g.stopped = true;
+        if (!g.got) { g.got = true; g.err = 'This log is empty.'; }
+        if (S.page === 'gamelog') render();
+      }, (e) => { g.err = String((e && e.message) || e); g.stopped = true; if (S.page === 'gamelog') render(); });
+    }
+    function glFile(h) {
+      let g = GL.files[h.path];
+      if (g) return g;
+      g = GL.files[h.path] = glNew({ key: 'f:' + h.path, path: h.path, profile: h.profile || 'Minecraft', alive: false, file: true, at: glWhen(h.path, h.at), started: false, cut: false });
+      glFileTick(g);
+      return g;
+    }
+    function glHist(force) {
+      if (!force && Date.now() - GL.histAt < 30000) return;
+      GL.histAt = Date.now();
+      call('gamelog.history').then((r) => {
+        GL.hist = ((r && r.logs) || []).map((h) => ({ path: h.path, profile: h.profile, at: glWhen(h.path, h.at), size: h.size || 0 }));
+        render();
+      }, () => {});
+    }
+    // The sidebar's rows: running games first, then every other log newest first (a game this launcher ran and its
+    // file on disk are one row).
+    function glRows() {
+      const seen = new Set(GL.games.map((g) => g.path).filter(Boolean));
+      const rows = GL.games.map((g) => ({ key: g.key, profile: g.profile, at: g.at, alive: g.alive, g }))
+        .concat(GL.hist.filter((h) => !seen.has(h.path)).map((h) => ({ key: 'f:' + h.path, profile: h.profile, at: h.at, alive: false, h })));
+      return rows.sort((a, b) => (b.alive - a.alive) || (b.at - a.at));
+    }
+    function glSel() {
+      const rows = glRows();
+      const row = rows.find((r) => r.key === S.glSel) || rows[0];
+      if (!row) return null;
+      return row.g || glFile(row.h);
+    }
+    on('gamelog.started', (p) => {
+      if (!p || !p.pid) return;
+      const g = glTrack(p.pid, p.profile, true, p.log); g.follow = true;
+      S.glSel = null; // the newest running game is the one shown
+      render();
+    });
+    setTimeout(() => {
+      if (GL.asked) return; GL.asked = true;
+      call('gamelog.list').then((r) => { ((r && r.games) || []).forEach((x) => glTrack(x.pid, x.profile, x.alive, x.log)); if (GL.games.length) render(); }, () => {});
+      glHist(true);
+    }, 1500);
+    const glOf = (v) => GL.games.find((x) => x.key === v) || Object.values(GL.files).find((x) => x.key === v);
+    const glWho = (g) => (g.pid != null && !g.file ? { pid: g.pid } : { path: g.path });
+    ACT.glpick = (v) => { S.glSel = v; const g = glSel(); if (g) g.follow = true; };
+    ACT.gllv = (v) => {
+      S.glLv = v;
+      const all = GL.games.concat(Object.values(GL.files));
+      all.forEach((g) => { g.box.className = 'gllines' + glLvClass(); if (g.follow) glBottom(g); });
+    };
+    ACT.glclear = (v) => { const g = glOf(v); if (g) { g.box.textContent = ''; g.n = { i: 0, w: 0, e: 0 }; g.follow = true; } };
+    ACT.glsave = (v) => {
+      const g = glOf(v); if (!g) return false;
+      call('gamelog.save', glWho(g)).then((r) => { if (r && r.ok === false) V.toast(r.error || 'Could not save the log', true); else if (r && r.path) V.toast('Log saved'); }, (e) => V.toast(String(e.message || e), true));
+      return false;
+    };
+    ACT.glfolder = (v) => {
+      const g = glOf(v); if (!g) return false;
+      call('gamelog.folder', glWho(g)).then((r) => { if (r && r.ok === false) V.toast(r.error || 'Could not open the folder', true); }, (e) => V.toast(String(e.message || e), true));
+      return false;
+    };
+    const prevAfterGl = V.HOOK.afterRender;
+    V.HOOK.afterRender = () => {
+      if (prevAfterGl) prevAfterGl();
+      const host = S.page === 'gamelog' ? document.getElementById('glhost') : null;
+      const sel = host ? glSel() : null;
+      GL.games.concat(Object.values(GL.files)).forEach((g) => {
+        if (g === sel) { if (g.el.parentNode !== host) { host.appendChild(g.el); if (g.follow) glBottom(g); } }
+        else if (g.el.isConnected) g.el.remove();
+      });
+    };
+    window.__gl = { GL, glTrack, glAdd, glFile, glHist }; // test hook (cdp): shots of the page without starting a game
+    window.LIVE_GLOG = {
+      on: () => GL.games.length > 0 || GL.hist.length > 0,
+      running: () => GL.games.some((g) => g.alive),
+      filter: () => GL.games.concat(Object.values(GL.files)).forEach((g) => { const kids = g.box.childNodes, q = glQuery(); for (let i = 0; i < kids.length; i++) { const d = kids[i], l = d.sourLine != null ? d.sourLine : d.textContent, hit = glMatch(l); d.classList.toggle('glh', !hit); if ((hit && q) || d.firstElementChild) glPaint(d, l); } if (g.follow) glBottom(g); }),
+      page: (once) => {
+        glHist(false);
+        const back = `<button class="back" data-a="go" data-v="home">${ic('left', 16, 2.2)}Home</button>`;
+        const rows = glRows();
+        if (!rows.length) return `<div data-key="pg-gamelog" class="page glpage"><div class="phead">${back}<h1>Game logs</h1></div><p class="anote" style="padding:0 28px">No game logs yet. A log appears here once you start a game.</p></div>`;
+        const g = glSel();
+        const lv = S.glLv || 'all';
+        const chip = (k, label) => `<button class="${lv === k ? 'on' : ''}" data-a="gllv" data-v="${k}">${label}${k === 'all' ? '' : `<span class="glcount" id="glc-${k}">${g && g.n[k] ? g.n[k].toLocaleString() : ''}</span>`}</button>`;
+        const anyAlive = rows.some((r) => r.alive);
+        let prevHead = false;
+        const side = rows.map((r) => {
+          const head = !r.alive && !prevHead && anyAlive ? '<div class="glside-h">Previous logs</div>' : '';
+          if (!r.alive) prevHead = true;
+          return `${head}<button class="glrow ${g && g.key === r.key ? 'on' : ''}" data-a="glpick" data-v="${esc(r.key)}"><i class="glst-dot ${r.alive ? '' : 'off'}"></i><span class="t"><b>${esc(r.profile)}</b><span>${r.alive ? 'Running' : esc(glWhenText(r.at))}</span></span></button>`;
+        }).join('');
+        const sub = !g ? '' : g.alive ? 'Running' : g.file ? glWhenText(g.at) : 'Closed · ' + glWhenText(g.at);
+        const empty = g && !g.got ? `<div class="glempty">${esc(g.err || (g.file ? 'Loading the log.' : 'Waiting for game output.'))}</div>` : '';
+        return `<div data-key="pg-gamelog" class="page glpage ${once('pg-gamelog', 'enter')}">
+          <div class="phead">${back}<h1>Game logs</h1><div class="sp"></div>
+            <div class="seg gllv" role="group" aria-label="Show">${chip('all', 'All')}${chip('i', 'Info')}${chip('w', 'Warnings')}${chip('e', 'Errors')}</div>
+            <input class="field glfind" data-in="glQ" type="search" placeholder="Search" spellcheck="false" autocomplete="off" value="${esc(S.glQ || '')}"></div>
+          <div class="glbody">
+            <div class="glside frost"><div class="glside-list">${side}</div></div>
+            ${g ? `<div class="glpane frost">
+              <div class="glph"><i class="glst-dot ${g.alive ? '' : 'off'}"></i><b>${esc(g.profile)}</b><span>${esc(sub)}${g.cut ? ' · showing the last 2 MB' : ''}</span><div style="flex:1"></div>
+                ${g.alive ? `<button class="btn sm ghost" data-a="glclear" data-v="${esc(g.key)}" title="Clears the lines shown. New lines still appear.">${ic('x', 13, 2.2)}Clear</button>` : ''}
+                <button class="btn sm ghost" data-a="glsave" data-v="${esc(g.key)}" title="Save the whole log as a text file">${ic('download', 14)}Download</button>
+                <button class="btn sm ghost" data-a="glfolder" data-v="${esc(g.key)}" title="Open the folder with this profile's logs">${ic('folder', 14)}Open folder</button></div>
+              <div class="glwrap">${empty}<div id="glhost" class="glhost"></div></div></div>` : ''}
+          </div>
+        </div>`;
+      },
+    };
+
+    /* ---- Changelog page and What's new. Every `release-notes/<version>.json` is built into the
+       launcher as v2/release-notes.js (launcher-rs/build.rs), newest first, so both work offline and always match the
+       build. The Changelog page lists every version on the left and shows one on the right; What's new shows the
+       running version's notes once, the first time the launcher opens after an update. */
+    const CL_ALL = (window.SOUR_RELEASE_NOTES || []).filter((r) => r && r.version && r.notes && Array.isArray(r.notes.items));
+    // Kinds in the order a reader wants them. Old notes say feat/perf, newer ones feature/improvement/change.
+    const CL_KIND = [['new', 'New', ['feat', 'feature']], ['perf', 'Faster', ['perf']], ['imp', 'Improved', ['improvement']], ['chg', 'Changed', ['change']], ['fix', 'Fixed', ['fix']]];
+    const clKindOf = (t) => (CL_KIND.find((k) => k[2].includes(t)) || CL_KIND[4])[0];
+    // Notes write a lead in **bold**; everything else is plain text.
+    const clText = (t) => esc(String(t || '')).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+    const clMonth = (d) => { const m = /^(\d{4})-(\d{2})/.exec(String(d || '')); return m ? new Date(+m[1], m[2] - 1, 1).toLocaleDateString([], { month: 'long', year: 'numeric' }) : esc(d || ''); };
+    const clFind = (v) => CL_ALL.find((r) => r.version === v);
+    // With a search (q, lower case), only the matching lines are shown, the match marked; the summary is kept.
+    const clMark = (h, q) => (q ? h.replace(/(<[^>]*>)|([^<]+)/g, (m, tag, txt) => tag || txt.replace(new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), 'gi'), (x) => `<mark>${x}</mark>`)) : h);
+    function clBody(r, q) {
+      const items = (r.notes.items || []).filter((i) => !q || String(i.text || '').toLowerCase().indexOf(q) >= 0);
+      const secs = CL_KIND.map(([k, label]) => {
+        const its = items.filter((i) => clKindOf(i.type) === k);
+        if (!its.length) return '';
+        return `<section class="clsec"><h3>${label}<span>${its.length}</span></h3><ul>${its.map((i) => `<li>${clMark(clText(i.text), q)}</li>`).join('')}</ul></section>`;
+      }).join('');
+      return `${r.notes.summary ? `<p class="clsum">${clMark(clText(r.notes.summary), q)}</p>` : ''}${secs || (q ? '' : '<p class="anote">No notes for this version.</p>')}`;
+    }
+    const clHay = (r) => r._hay || (r._hay = (r.version + ' ' + (r.notes.summary || '') + ' ' + (r.notes.items || []).map((i) => i.text).join(' ')).toLowerCase());
+    ACT.clpick = (v) => { S.clSel = v; const b = document.querySelector('.clmain'); if (b) b.scrollTop = 0; };
+    ACT.changelog = (v) => { if (S.dialog) { V.closeDlg(() => { S.clSel = v || null; V.go('changelog'); }); return false; } S.clSel = v || null; V.go('changelog'); return false; };
+    window.LIVE_CL = {
+      has: () => CL_ALL.length > 0,
+      page: (once) => {
+        const back = `<button class="back" data-a="go" data-v="home">${ic('left', 16, 2.2)}Home</button>`;
+        if (!CL_ALL.length) return `<div data-key="pg-changelog" class="page clpage"><div class="phead">${back}<h1>Changelog</h1></div><p class="anote" style="padding:0 28px">The notes could not be loaded.</p></div>`;
+        const q = String(S.clQ || '').trim().toLowerCase();
+        const rows = q ? CL_ALL.filter((r) => clHay(r).indexOf(q) >= 0) : CL_ALL;
+        const cur = window.LIVE_UPD && window.LIVE_UPD.ver;
+        const r = rows.find((x) => x.version === S.clSel) || rows[0];
+        const side = rows.map((x) => `<button class="glrow ${r && r.version === x.version ? 'on' : ''}" data-a="clpick" data-v="${esc(x.version)}"><span class="t"><b>${esc(x.version)}${x.version === cur ? '<span class="clyours">Installed</span>' : ''}</b><span>${clMonth(x.notes.date)}</span></span></button>`).join('');
+        return `<div data-key="pg-changelog" class="page clpage ${once('pg-changelog', 'enter')}">
+          <div class="phead">${back}<h1>Changelog</h1><div class="sp"></div>
+            <input class="field glfind" data-in="clQ" type="search" placeholder="Search all versions" spellcheck="false" autocomplete="off" value="${esc(S.clQ || '')}"></div>
+          <div class="glbody">
+            <div class="glside frost"><div class="glside-list">${side || '<p class="anote" style="padding:10px">Nothing matches.</p>'}</div></div>
+            <div class="glpane frost">${r ? `<div class="clmain"><div class="clhead"><h2>Sour Client ${esc(r.version)}</h2><span>${clMonth(r.notes.date)}</span></div>${clBody(r, q)}</div>` : ''}</div>
+          </div>
+        </div>`;
+      },
+      dlg: (d, dlgFrame, B) => {
+        if (d.type !== 'whatsnew') return null;
+        const r = clFind(d.version);
+        if (!r) return null;
+        return dlgFrame(`<h2>What's new in ${esc(r.version)}</h2><div class="clpop scroll">${clBody(r)}</div>`,
+          B('ghost', 'All versions', 'changelog', esc(r.version)) + B('pri', 'Done', 'dlgclose'), 600);
+      },
+    };
+    // What's new: once per version. A new install (first-run showing) only records the version; someone who used
+    // the launcher before this existed has no record yet and sees it once.
+    (() => {
+      let tries = 0;
+      const t = setInterval(() => {
+        tries += 1;
+        const ver = window.LIVE_UPD && window.LIVE_UPD.ver;
+        if (tries > 200) { clearInterval(t); return; }
+        if (!ver || tries < 3 || !window.sour) return;
+        const seen = store.get('notesSeen', null);
+        if (seen === ver || !clFind(ver)) { clearInterval(t); return; }
+        if (S.ob != null) { store.set('notesSeen', ver); clearInterval(t); return; }
+        if (S.dialog || S.page === 'changelog') return; // wait for a free moment
+        clearInterval(t);
+        store.set('notesSeen', ver);
+        V.openDlg('whatsnew', { version: ver }); render();
+      }, 1500);
+    })();
+    window.__cl = { CL_ALL, show: (v) => { V.openDlg('whatsnew', { version: v || CL_ALL[0].version }); render(); } }; // test hook (cdp)
 
     /* the mods folder, from the mod menu (profiles.openModsFolder acts on the active profile) */
     ACT.modsfolder = () => { S.menu = null; const id = S.detail; const go = id ? call('home.setProfile', { id }) : Promise.resolve(); go.then(() => call('profiles.openModsFolder')).catch((e) => toast(String(e.message || e))); };
@@ -900,7 +1429,7 @@
     /* ---- Friends and chat (friends.rs). friends.get answers with the snapshot; the stream pushes `friends` (a new
        snapshot), friends.message / read / seen / gseen / group / groupGone; the page actions answer at once and
        push friends.result {op}, friends.history, friends.sent. Chats are keyed by the other player's uuid, or
-       'g:<id>' for a group. app.js (wire_app26) draws the drawer; this fills S.grps, S.frReqs, S.blocked, S.frSet
+       'g:<id>' for a group. app.js draws the drawer; this fills S.grps, S.frReqs, S.blocked, S.frSet
        and S.chats[name] from real data and turns the drawer's buttons into calls. */
     const { esc } = V;
     const FR = { snap: null, meU: null, byUuid: {}, hist: {}, theirRead: {}, reads: {}, asked: {}, badges: {}, up: true };
@@ -913,26 +1442,26 @@
       requests_closed: (n) => (n || 'They') + ' is not taking friend requests',
       you_blocked_them: (n) => 'You blocked ' + (n || 'them') + '. Unblock them in Friends settings first',
       friends_full: () => 'Your friends list is full',
-      too_many_pending: () => 'You have too many requests waiting. Cancel some first',
-      rate_limited: () => 'Slow down a little, then try again',
+      too_many_pending: () => 'Too many pending requests. Cancel some and try again',
+      rate_limited: () => 'Too many attempts. Try again in a moment',
       cannot_friend_self: () => 'That is you',
       cannot_block_self: () => 'That is you',
-      bad_name: () => 'That is not a Minecraft name',
+      bad_name: () => 'That isn’t a valid Minecraft name',
       social_muted: () => 'Your account cannot send friend requests or messages right now',
       not_friends: () => 'You can only message friends',
       bad_message: () => 'Messages are 1 to ' + ((FR.snap && FR.snap.limits && FR.snap.limits.maxMessage) || 256) + ' characters',
-      no_conversation: () => 'There is nothing in this chat to report',
-      no_request: () => 'That request is not there any more',
+      no_conversation: () => 'This chat has no messages to report',
+      no_request: () => 'That request no longer exists',
       not_blocked: () => 'They are not blocked',
       offline: () => 'Cannot reach Sour Client. Check your connection',
-      group_full: () => 'Groups are 10 people at most',
-      groups_full: () => 'That is too many groups. Leave one first',
-      their_groups_full: () => 'They are in too many groups already',
-      no_group: () => 'You are not in that group any more',
-      not_owner: () => 'Only the person who made the group can do that',
+      group_full: () => 'Groups can have up to 10 people',
+      groups_full: () => 'You’re in too many groups. Leave one and try again',
+      their_groups_full: () => 'They’re in too many groups',
+      no_group: () => 'You’re no longer in that group',
+      not_owner: () => 'Only the group owner can do that',
       no_members: () => 'Pick at least one friend',
     };
-    const frErr = (code, n) => { const c = String(code || 'offline'); return FR_ERR[c] ? FR_ERR[c](n) : 'That did not work (' + c.replace(/_/g, ' ') + ')'; };
+    const frErr = (code, n) => { const c = String(code || 'offline'); return FR_ERR[c] ? FR_ERR[c](n) : 'Something went wrong (' + c.replace(/_/g, ' ') + ')'; };
     const DAYF = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
     const dayLabel = (t) => { const d = new Date(t), n = new Date(); const k = (x) => x.getFullYear() + '-' + x.getMonth() + '-' + x.getDate(); if (k(d) === k(n)) return 'Today'; n.setDate(n.getDate() - 1); if (k(d) === k(n)) return 'Yesterday'; return DAYF.format(d); };
     const hhmm = (t) => { const d = new Date(t); return d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); };
@@ -946,6 +1475,8 @@
       ['friends', 'incoming', 'outgoing', 'blocked', 'chats'].forEach((k) => (snap[k] || []).forEach((x) => put(x.uuid, x.name)));
       (snap.groups || []).forEach((g) => (g.members || []).forEach((m) => put(m.uuid, m.name)));
       S.frReqs = (snap.incoming || []).map((x) => x.name);
+      // a request answered anywhere settles its notification
+      FR.snapAt = Date.now(); if (window.LIVE_NT_SYNC) window.LIVE_NT_SYNC(snap, FR.snapAt);
       S.blocked = (snap.blocked || []).map((x) => x.name);
       S.frSet = Object.assign({}, S.frSet, snap.settings || {});
       const old = {}; (S.grps || []).forEach((g) => { old[g.id] = g; });
@@ -993,6 +1524,10 @@
       redraw(key);
       if (!FR.asked[key]) { FR.asked[key] = true; soft(call('friends.history', { uuid: key })); }
       soft(call('friends.read', { uuid: key }));
+      // the page's copy of the snapshot too: a chat with someone not on the list counts from it (strangerUnread)
+      const s = FR.snap;
+      if (s && !key.startsWith('g:')) ['friends', 'chats'].forEach((k) => (s[k] || []).forEach((r) => { if (r.uuid === key) r.unread = 0; }));
+      if (s && key.startsWith('g:')) (s.groups || []).forEach((g) => { if (g.id === key.slice(2)) g.unread = 0; });
     };
     on('friends.history', (p) => {
       if (!p || !p.uuid) return;
@@ -1025,6 +1560,10 @@
     on('friends.seen', (p) => { if (p && p.with && p.at && (FR.theirRead[p.with] || 0) < p.at) { FR.theirRead[p.with] = p.at; redraw(p.with); render(); } });
     // each friend's logo mark and name colour, uuid -> {mark, color}
     on('friends.badges', (p) => { if (p && p.badges) { Object.assign(FR.badges, p.badges); render(); } });
+    window.LIVE_FRSNAP = () => ({ snap: FR.snap, at: FR.snapAt || 0 });
+    // Opening Friends: "X accepted your friend request" is read - they are right there in the list
+    const drawer0 = ACT.drawer;
+    ACT.drawer = (v, el, e) => { const r = drawer0(v, el, e); if (S.drawer === 'friends' && window.LIVE_NT_SEEN) window.LIVE_NT_SEEN('friend'); return r; };
     window.LIVE_FRBADGE = (n) => {
       const acct = (D.accounts || []).find((a) => a.n === n && a.uuid);
       const u = uuidOf(n) || (acct && acct.uuid);
@@ -1045,7 +1584,7 @@
     ACT.grpopen = (v, el, e) => { const r = grpopen0(v, el, e); loadChat('g:' + v); return r; };
     ACT.chatsend = () => {
       const t = V.emoExpand(S.chatDraft.trim()); if (!t) return false;
-      const key = openKey(); if (!key) { say('This chat is not there any more'); return false; }
+      const key = openKey(); if (!key) { say('This chat no longer exists'); return false; }
       const max = (FR.snap && FR.snap.limits && FR.snap.limits.maxMessage) || 256;
       if (t.length > max) { say('Messages are 1 to ' + max + ' characters'); return false; }
       const nonce = 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -1096,7 +1635,9 @@
     };
     ACT.frreq = (v, el) => { const u = (FR.snap.incoming || []).find((x) => x.name === v); if (!u) return; S.frReqs = S.frReqs.filter((n) => n !== v); act(el.dataset.x ? 'accept' : 'decline', u.uuid); };
     ACT.frcancel = (v) => { const u = (FR.snap.outgoing || []).find((x) => x.name === v); if (u) act('cancel', u.uuid); return false; };
-    ACT.dofr = () => { const { k, x } = S.dialog, u = uuidOf(x); V.closeDlg(() => { S.chatWith = null; render(); }); if (u) act(k === 'block' ? 'block' : 'remove', u); return false; };
+    ACT.dofr = () => { const { k, x } = S.dialog, u = uuidOf(x); V.closeDlg(() => { S.chatWith = null; render(); }); if (u) act(k === 'block' ? 'block' : k === 'close' ? 'close' : 'remove', u); return false; };
+    results.close = (p) => { say(p.ok ? 'Chat deleted' : frErr(p.error)); refreshSnap(); };
+    ACT.frreqto = (v) => { S.menu = null; S.chatMenu = false; call('friends.request', { name: v }).then((r) => { if (r && r.ok === false) say(frErr(r.error, v)); }, () => say(frErr('offline'))); };
     ACT.unblock = (v) => { const u = (FR.snap.blocked || []).find((x) => x.name === v); if (u) act('unblock', u.uuid); return false; };
 
     /* friends settings */
@@ -1120,12 +1661,14 @@
       if (!p.ok) { wantOpen = false; say(frErr(p.error)); refreshSnap(); return; }
       if (p.groupOp === 'create' && p.group && wantOpen) { wantOpen = false; refreshSnap().then(() => { if (groupOf(p.group.id)) { ACT.grpopen(p.group.id); render(); } }); return; }
       if (p.groupOp === 'leave') say('You left the group');
+      else if (p.groupOp === 'delete') say('Group deleted');
       else if (p.groupOp === 'rename') say('Group renamed');
       else if (p.groupOp === 'icon') say('Group icon updated');
       refreshSnap();
     };
     ACT.dogrprename = () => { const g = groupOf(S.dialog.x), n = ((document.getElementById('grpren') || {}).value || '').trim(); if (V.grpRenameErr(g, n) !== null) return false; V.closeDlg(); group({ op: 'rename', group: 'g:' + g.id, name: n }); return false; };
     V.HOOK.grpIcon = (g, icon) => group({ op: 'icon', group: 'g:' + g.id, icon });
+    ACT.dogrpdel = () => { const g = groupOf(S.dialog.x); V.closeDlg(() => { S.chatGroup = null; render(); }); if (g) group({ op: 'delete', group: 'g:' + g.id }); return false; };
     ACT.dogrpleave = () => { const g = groupOf(S.dialog.x); V.closeDlg(() => { S.chatGroup = null; render(); }); if (g) group({ op: 'leave', group: 'g:' + g.id }); return false; };
 
     /* reporting a chat (the drawer's Report chat… and the top bar's Report a chat) */
@@ -1143,13 +1686,14 @@
     };
     results.report = (p) => {
       if (!p.ok) { say(frErr(p.error)); return; }
-      say(p.duplicate ? 'You already reported this chat. Staff have it' : p.blocked ? 'Report sent · ' + nameOf(p.uuid) + ' is blocked' : 'Report sent · staff will reply in your ticket centre');
+      say(p.duplicate ? 'You’ve already reported this chat' : p.blocked ? 'Report sent · ' + nameOf(p.uuid) + ' is blocked' : 'Report sent. Staff will reply in your ticket centre.');
       refreshSnap();
     };
 
     /* what app.js asks for */
     window.LIVE_FR = {
       dev: () => !!(FR.snap && FR.snap.canMessageAnyone),
+      pending: (n) => (FR.snap && FR.snap.outgoing || []).some((x) => x.name === n),
       peer: (n) => { const u = uuidOf(n); return u ? { n, uuid: u, st: (FR.snap.blocked || []).some((x) => x.uuid === u) ? 'Blocked' : 'Not on your friends list', on: 0 } : null; },
       dmSeen: (n) => { const u = uuidOf(n), at = u ? lastMineAt(u) : 0; if (!at) return 'Sending…'; return (FR.theirRead[u] || 0) >= at ? 'Seen' : 'Sent ' + hhmm(at); },
       blockedLine: (n) => { const u = (FR.snap && FR.snap.blocked || []).find((x) => x.name === n); return u && (u.at || u.since) ? 'Blocked ' + ago(u.at || u.since).toLowerCase() : 'Blocked'; },
@@ -1165,7 +1709,7 @@
         const friendU = new Set((s.friends || []).map((f) => f.uuid));
         const chats = (s.chats || []).filter((c) => !friendU.has(c.uuid));
         const out = s.outgoing || [];
-        return (chats.length ? sec('Chats', chats.length) + chats.map((c) => `<button class="fr" data-a="chat" data-v="${esc(c.name)}">${V.head(c.name)}<span class="t"><b>${esc(c.name)}</b><span>${c.lastMessageAt ? 'Last message ' + esc(ago(c.lastMessageAt).toLowerCase()) : 'Direct messages'}</span></span>${c.unread ? `<span class="ubadge">${c.unread}</span>` : V.ic('chat', 16)}</button>`).join('') : '')
+        return (chats.length ? sec('Chats', chats.length) + chats.map((c) => `<button class="fr" data-a="chat" data-v="${esc(c.name)}" data-ctx="frrow" data-id="n:${esc(c.name)}">${V.head(c.name)}<span class="t"><b>${esc(c.name)}</b><span>${c.lastMessageAt ? 'Last message ' + esc(ago(c.lastMessageAt).toLowerCase()) : 'Direct messages'}</span></span>${c.unread ? `<span class="ubadge">${c.unread}</span>` : V.ic('chat', 16)}</button>`).join('') : '')
           + (out.length ? sec('Sent requests', out.length) + out.map((x) => `<div class="fr" style="cursor:default">${V.head(x.name)}<span class="t"><b>${esc(x.name)}</b><span>Waiting for them to accept</span></span><button class="btn sm ghost" data-a="frcancel" data-v="${esc(x.name)}">Cancel</button></div>`).join('') : '');
       },
     };
@@ -1179,10 +1723,10 @@
        HTML to LIVE_SET[sec] and draws what comes back. Every row has a Rust reader; a row with no function is
        hidden, never inert. The look (background, glass sliders, accent) is this UI's own and is kept in storage. */
     const { esc, ic } = V;
-    const SD = { data: null, pol: null, priv: null, nt: null, look: null };
+    const SD = { data: null, pol: null, priv: null, nt: null, look: null, perf: null };
     let setAsked = 0;
     const SITE = 'https://sourclient.com/';
-    const fail = (e) => String((e && e.message) || e || 'That did not work').replace(/^\d{3}: /, '');
+    const fail = (e) => String((e && e.message) || e || 'Something went wrong').replace(/^\d{3}: /, '');
     const togOf = (key) => (SD.data && Array.isArray(SD.data.toggles) ? SD.data.toggles.find((t) => t.key === key) : null);
     const syncPrefs = () => { const m = togOf('multiInstance'); if (m) S.prefs.multi = !!m.on; };
     const loadSet = () => {
@@ -1190,17 +1734,43 @@
       call('settings.data').then((r) => { SD.data = r || {}; syncPrefs(); render(); }, (e) => { SD.data = { error: fail(e) }; render(); });
       call('mods.policy.get').then((r) => { SD.pol = r || {}; render(); }, () => { SD.pol = { error: 1 }; render(); });
       soft(call('privacy.get'));
+      perfLoad();
       soft(call('notifs.get'));
+      soft(call('discord.link.status'));
       call('appearance.data').then((r) => { SD.look = r || {}; render(); }, () => {});
     };
     on('privacy', (p) => {
       if (!p || (p.call && p.call !== 'privacy.get' && p.call !== 'privacy.save')) return;
-      if (p.ok === false || p.error) { if (p.call === 'privacy.save') say(p.error || 'Your profile settings did not save'); SD.priv = SD.priv || { error: p.error || 'Could not read your profile settings' }; render(); return; }
+      if (p.ok === false || p.error) { if (p.call === 'privacy.save') say(p.error || 'Could not save your profile settings'); SD.priv = SD.priv || { error: p.error || 'Could not read your profile settings' }; render(); return; }
       if (p.hidden === undefined) return;
       SD.priv = { on: !p.hidden, playtime: p.showPlaytime !== false, plan: p.showPlan !== false, cosmetics: p.showCosmetics !== false, joined: p.showJoined !== false };
       if (S.ob == null) S.pub = Object.assign({}, SD.priv);
       render();
     });
+    /* Performance data (perfshare.rs perf.get / perf.set). The popup saves "no" as it OPENS, so closing it any way but
+       Share leaves sharing off and it is not asked again. It waits for an existing player's Home with nothing else up:
+       never during setup or the tour, over another dialog, or while a game starts or runs. */
+    const perfLoad = () => call('perf.get').then((r) => { SD.perf = r || {}; render(); return r; }, (e) => { SD.perf = { error: fail(e) }; render(); });
+    const perfSet = (want) => call('perf.set', { on: want }).then(() => { SD.perf = Object.assign({}, SD.perf, { ask: false, on: want }); });
+    ACT.perfshare = () => {
+      perfSet(true).then(() => V.closeDlg(() => toast('Performance data enabled')), (e) => say('Could not save: ' + fail(e)));
+      return false;
+    };
+    ACT.perftog = () => {
+      if (!SD.perf || SD.perf.error) return false;
+      const want = !SD.perf.on; SD.perf.on = want;
+      perfSet(want).then(() => say(want ? 'Performance data enabled' : 'Performance data disabled'), (e) => { SD.perf.on = !want; say('Could not save: ' + fail(e)); });
+    };
+    const perfWhen = (t) => { const d = new Date(t), at = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase(); return (d.toDateString() === new Date().toDateString() ? 'today' : 'on ' + d.toLocaleDateString([], { day: 'numeric', month: 'long' })) + ' at ' + at; };
+    ACT.perflast = () => { const l = SD.perf && SD.perf.last; if (!l) return false; openDlg('perfRep', { last: l.reports, sent: perfWhen(l.at) }); };
+    let perfNew = false, perfT = null;
+    const perfAsk = () => {
+      if (S.ob != null || S.tour != null) { perfNew = true; return; }
+      if (perfNew || S.page !== 'home' || S.dialog || Object.keys(S.runs || {}).length) return;
+      clearInterval(perfT);
+      perfSet(false).then(() => { openDlg('perfAsk'); render(); }, () => {});
+    };
+    window.V2_READY.then(perfLoad).then((r) => { if (r && r.ask) perfT = setInterval(perfAsk, 5000); });
     on('notifs', (p) => { if (p && p.prefs) { SD.nt = Object.assign({}, p.prefs); render(); } });
     // settings.selectJava answers by push once the picker closes
     on('settings', (p) => { if (p && Array.isArray(p.toggles)) { const b = Object.assign({}, p); delete b.type; SD.data = b; render(); } });
@@ -1214,16 +1784,16 @@
     document.addEventListener('change', (e) => {
       const t = e.target; if (!t || !t.dataset || t.dataset.set !== 'uiScale') return;
       const v = t.value; applyScale(v);
-      call('appearance.set', { key: 'uiScale', value: v }).then((r) => { if (r && r.uiScale) { SD.look = Object.assign({}, SD.look, r); applyScale(r.uiScale); } render(); }, (er) => say('That did not save: ' + fail(er)));
+      call('appearance.set', { key: 'uiScale', value: v }).then((r) => { if (r && r.uiScale) { SD.look = Object.assign({}, SD.look, r); applyScale(r.uiScale); } render(); }, (er) => say('Could not save: ' + fail(er)));
     });
     ACT.dorestoreall = () => {
       V.closeDlg(() => Promise.all([call('settings.reset'), call('appearance.reset')]).then(() => {
-        applyScale(100); loadSet(); ACT.dorestore(); toast('Settings restored to how Sour Client ships');
-      }, (e) => say('That did not restore: ' + fail(e))));
+        applyScale(100); loadSet(); ACT.dorestore(); toast('Settings restored to default');
+      }, (e) => say('Could not restore: ' + fail(e))));
       return false;
     };
     ACT.setjava = () => { soft(call('settings.selectJava')); return false; };
-    ACT.setjavaauto = () => { if (SD.data) SD.data.javaPath = 'java'; setData('javaPath', 'java').then(() => tell('Sour Client picks Java again')); return false; };
+    ACT.setjavaauto = () => { if (SD.data) SD.data.javaPath = 'java'; setData('javaPath', 'java').then(() => tell('Java is set to automatic')); return false; };
     on('appearance', (p) => {
       const b = Object.assign({}, p); delete b.type; SD.look = b;
       if (b.backgroundPath) { S.bg = 'custom'; S.bgUrl = assetUrl(b.backgroundPath); saveLook(); say('Background added'); }
@@ -1234,7 +1804,7 @@
     const LOOK = ['bg', 'frost', 'fblur', 'tint', 'vig', 'dim', 'bgblur', 'accent', 'bgUrl'];
     const assetUrl = (path) => 'http://asset.localhost/' + encodeURIComponent(path);
     const saveLook = () => { const o = {}; LOOK.forEach((k) => { o[k] = S[k]; }); if (wantCustomBg) { o.bg = 'custom'; o.bgUrl = null; } store.set('look', o); };
-    (() => { const o = store.get('look', null); if (o) LOOK.forEach((k) => { if (o[k] !== undefined) S[k] = o[k]; }); if (S.bg !== 'custom') S.bgUrl = null; })();
+    (() => { const o = store.get('look', null); if (o) LOOK.forEach((k) => { if (o[k] !== undefined) S[k] = o[k]; }); if (S.bg !== 'custom') S.bgUrl = null; if (String(S.accent).toUpperCase() === '#2FC24A') S.accent = '#087815'; })();
     // appearance.data is what lets the page read the picture's folder (asset scope), so ask it at start too
     // A saved custom background is only shown once the launcher knows the player is Gold - and at start it does NOT know yet
     // (the Gold check lands a moment after the page). This used to fall back to Autumn AND SAVE it on that first
@@ -1265,7 +1835,7 @@
     V.HOOK.setMulti = (want) => call('settings.set', { key: 'multiInstance', value: !!want }).then((r) => {
       if (r && Array.isArray(r.toggles)) { SD.data = r; syncPrefs(); } else S.prefs.multi = !!want;
       if (want && !S.prefs.multi) throw 'Running more than one game is part of Sour Gold';
-    }, (e) => { throw 'That did not save: ' + fail(e); });
+    }, (e) => { throw 'Could not save: ' + fail(e); });
     ACT.settog = (key) => {
       const t = togOf(key); if (!t) return false;
       if (t.locked) { openDlg('goldUpsell', { why: 'Running more than one game is part of Sour Gold' }); return; }
@@ -1273,17 +1843,17 @@
       call('settings.set', { key, value: want }).then((r) => {
         if (r && Array.isArray(r.toggles)) { SD.data = r; syncPrefs(); }
         const now = togOf(key);
-        if (key === 'startOnBoot' && now && now.on !== want) say('Windows did not take that. Try again.');
+        if (key === 'startOnBoot' && now && now.on !== want) say('Windows could not apply that setting. Try again.');
         render();
-      }, (e) => { t.on = !want; say('That did not save: ' + fail(e)); });
+      }, (e) => { t.on = !want; say('Could not save: ' + fail(e)); });
     };
     const tell = (m) => { toast(m); render(); };
-    const setData = (key, value) => call('settings.set', { key, value }).then((r) => { if (r && Array.isArray(r.toggles)) SD.data = r; render(); }, (e) => { tell('That did not save: ' + fail(e)); render(); });
+    const setData = (key, value) => call('settings.set', { key, value }).then((r) => { if (r && Array.isArray(r.toggles)) SD.data = r; render(); }, (e) => { tell('Could not save: ' + fail(e)); render(); });
     ACT.setlog = () => { if (!SD.data || SD.data.error) return false; SD.data.showGameLog = !SD.data.showGameLog; setData('showGameLogConsole', SD.data.showGameLog); };
     ACT.setrepair = (v) => {
       if (!SD.data || SD.data.error) return false;
       const on = v === '1'; SD.data.repairNext = on;
-      setData('repairNext', on).then(() => tell(on ? 'Your next launch repairs the game files' : 'Repair cancelled'));
+      setData('repairNext', on).then(() => tell(on ? 'Game files will be repaired on your next launch' : 'Repair cancelled'));
     };
     document.addEventListener('change', (e) => {
       if (e.target && e.target.id === 'dmem') { const gb = Number(e.target.value) || 4; if (SD.data) SD.data.defaultRamMb = gb * 1024; setData('defaultRamMb', gb * 1024).then(() => tell('New profiles start with ' + gb + ' GB')); return; }
@@ -1291,9 +1861,9 @@
     document.addEventListener('change', (e) => {
       const t = e.target; if (!t || !t.dataset || t.dataset.set !== 'launchAction') return;
       const v = t.value; if (SD.data) SD.data.launchAction = v;
-      call('settings.set', { key: 'launchAction', value: v }).then((r) => { if (r && r.toggles) SD.data = r; render(); }, (er) => say('That did not save: ' + fail(er)));
+      call('settings.set', { key: 'launchAction', value: v }).then((r) => { if (r && r.toggles) SD.data = r; render(); }, (er) => say('Could not save: ' + fail(er)));
     });
-    const setPolicy = (body) => call('mods.policy.set', body).then((r) => { if (r) SD.pol = r; render(); }, (e) => { say('That did not save: ' + fail(e)); call('mods.policy.get').then((r) => { SD.pol = r; render(); }, () => {}); });
+    const setPolicy = (body) => call('mods.policy.set', body).then((r) => { if (r) SD.pol = r; render(); }, (e) => { say('Could not save: ' + fail(e)); call('mods.policy.get').then((r) => { SD.pol = r; render(); }, () => {}); });
     ACT.modupd = (v) => { if (!SD.pol || SD.pol.error) return false; SD.pol.updates = v; S.prefs.modUpd = v; setPolicy({ updates: v }); };
     ACT.setpol = (k) => { if (!SD.pol || SD.pol.error) return false; SD.pol[k] = !SD.pol[k]; setPolicy({ [k]: SD.pol[k] }); };
     ACT.setpub = (k) => {
@@ -1305,7 +1875,7 @@
     ACT.setnt = (k) => {
       if (!SD.nt) return false;
       SD.nt[k] = SD.nt[k] === false;
-      call('notifs.prefs', { prefs: { [k]: SD.nt[k] } }).catch((e) => { SD.nt[k] = !SD.nt[k]; say('That did not save: ' + fail(e)); });
+      call('notifs.prefs', { prefs: { [k]: SD.nt[k] } }).catch((e) => { SD.nt[k] = !SD.nt[k]; say('Could not save: ' + fail(e)); });
     };
 
     /* drawing */
@@ -1322,11 +1892,12 @@
         const me = D.me && D.me.n, acc = D.accounts || [];
         return box('Accounts on this PC', 'Switch from the account menu at the top right.', `${acc.map((a) => `<div class="kv"><span style="display:flex;align-items:center;gap:12px">${V.head(a.n, 'acc-h')}<span class="t"><b>${esc(a.n)}${a.n === me ? ' <span class="pill z" style="height:18px">Playing as</span>' : ''}</b><span style="${a.gold ? 'color:var(--gold)' : ''}">${esc(a.sub)}</span></span></span><button class="btn sm ghost" data-a="dlg" data-v="signout" data-x="${esc(a.n)}">Sign out</button></div>`).join('') || '<div class="kv"><span class="t"><span>No Microsoft account on this PC yet.</span></span></div>'}
           <div style="padding:12px 18px 16px"><button class="btn" data-a="dlg" data-v="signin" data-x="add">${ic('plus', 15, 2.3)}Add account</button></div>`)
-          + (me ? box('Your sourclient.com account', `Linked to ${esc(me)}. Cosmetics, friends and playtime follow this account to any PC.`, `<div style="padding:8px 18px 16px;display:flex;gap:8px"><button class="btn" data-a="setopen" data-v="${SITE}account.html">Account page ${ic('ext', 14)}</button></div>`) : '');
+          + (me ? box('Your sourclient.com account', `Linked to ${esc(me)}. Cosmetics, friends and playtime are saved to this account.`, `<div style="padding:8px 18px 16px;display:flex;gap:8px"><button class="btn" data-a="setopen" data-v="${SITE}account.html">Account page ${ic('ext', 14)}</button></div>`) : '')
+          + (me && window.LIVE_DC && window.LIVE_DC.linked ? box('Discord', 'Syncs your roles to Discord.', row(esc(window.LIVE_DC.name || window.LIVE_DC.user || 'Linked'), window.LIVE_DC.user ? '@' + esc(window.LIVE_DC.user) : '', '<button class="btn sm ghost" data-a="dlg" data-v="dcunlink">Unlink</button>')) : '');
       },
       gold: (main) => {
         let h = main.replace(/data-a="toast" data-v="Opens your plan on sourclient\.com"/, `data-a="setopen" data-v="${SITE}account.html"`);
-        if (!isLifetime()) h = h.replace('Sour Gold, lifetime', 'Sour Gold').replace('Your plan never runs out.', 'Renewal and billing are on your sourclient.com account page.');
+        if (!isLifetime()) h = h.replace('Sour Gold, lifetime', 'Sour Gold').replace('Your plan has no end date.', 'Renewal and billing are on your sourclient.com account page.');
         return h;
       },
       appearance: (main) => {
@@ -1342,38 +1913,42 @@
         return box('Launcher', '', `${stog('startOnBoot', 'Start with Windows', 'Open Sour Client when you sign in to Windows')}
           ${row('While you play', 'What the launcher does once the game opens', `<select class="sel-in" data-set="launchAction">${(d.launchActions || []).map((o) => `<option ${d.launchAction === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`)}
           ${stog('autoUpdateLauncher', 'Update automatically', 'Install new launcher builds when Sour Client starts')}${stog('discordRpc', 'Discord status', 'Show your server and profile on Discord')}
-          ${row('Launcher size', 'Makes everything in the launcher bigger or smaller', `<select class="sel-in" data-set="uiScale">${((SD.look && SD.look.uiScales) || ['90%', '100%', '110%', '125%', '140%']).map((o) => `<option ${((SD.look && SD.look.uiScale) || '100%') === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`)}${verRow}
-          ${row('Restore every setting', 'Launcher, game and look settings go back to how Sour Client ships', `<button class="btn sm ghost" data-a="dlg" data-v="restoreAll">${ic('reset', 14)}Restore</button>`)}`);
+          ${V.railRow()}${V.discRows()}
+          ${row('Launcher size', 'Makes everything in the launcher bigger or smaller', `<select class="sel-in" data-set="uiScale">${((SD.look && SD.look.uiScales) || ['90%', '100%', '110%', '125%', '140%']).map((o) => `<option ${((SD.look && SD.look.uiScale) || '100%') === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`)}${verRow}${window.LIVE_CL && window.LIVE_CL.has() ? row('Changelog', 'What changed in every version', `<button class="btn sm" data-a="changelog">${ic('list', 14)}Open</button>`) : ''}
+          ${row('Restore every setting', 'Resets launcher, game and appearance settings to default', `<button class="btn sm ghost" data-a="dlg" data-v="restoreAll">${ic('reset', 14)}Restore</button>`)}`);
       },
       game: () => {
         const d = SD.data, pol = SD.pol;
         const gb = d && d.defaultRamMb ? d.defaultRamMb / 1024 : 4, gbPct = ((gb - 2) / 10) * 100;
         const games = !d || d.error ? loading(d) : `<div class="kv" style="grid-template-columns:1fr"><div class="slab"><label for="dmem">Default memory for new profiles</label><output id="dmemo">${gb} GB</output><input id="dmem" type="range" class="range" min="2" max="12" step="0.5" value="${gb}" style="--p:${gbPct}%" data-in="dmem"></div></div>
-          ${stog('multiInstance', 'Run more than one game', 'Lets you open two profiles at once')}${stog('verifyOnLaunch', 'Check every file before launch', 'Reads each game file through first. Off, only new or changed files are checked')}
-          ${row('Repair game files', d.repairNext ? 'Your next launch checks every Minecraft file and downloads a fresh copy of any that are damaged' : 'Checks every Minecraft file on your next launch and downloads a fresh copy of any that are damaged', d.repairNext ? '<span class="pill" style="margin-right:4px">Next launch</span><button class="btn sm" data-a="setrepair" data-v="0">Cancel</button>' : '<button class="btn sm" data-a="setrepair" data-v="1">Repair on next launch</button>')}
+          ${stog('multiInstance', 'Run more than one game', 'Lets you open two profiles at once')}${stog('verifyOnLaunch', 'Check every file before launch', 'Checks every game file before launch. When off, only new or changed files are checked')}
+          ${row('Repair game files', d.repairNext ? 'Every Minecraft file will be checked on your next launch and damaged ones downloaded again' : 'Checks every Minecraft file on your next launch and re-downloads damaged ones', d.repairNext ? '<span class="pill" style="margin-right:4px">Next launch</span><button class="btn sm" data-a="setrepair" data-v="0">Cancel</button>' : '<button class="btn sm" data-a="setrepair" data-v="1">Repair on next launch</button>')}
           ${row('Show the game log', 'Opens a live log window beside the game', tog(!!d.showGameLog, 'setlog', '', 'Show the game log'))}
           ${(() => { const own = d.javaPath && String(d.javaPath).trim().toLowerCase() !== 'java';
             return row('Java', (own ? esc(d.javaPath) : 'Automatic') + (d.javaNotice ? ` · ${esc(d.javaNotice)}` : ''),
               `<span style="display:flex;gap:6px">${own ? `<button class="btn sm ghost" data-a="setjavaauto">Automatic</button>` : ''}<button class="btn sm" data-a="setjava">${ic('folder', 14)}${own ? 'Change' : 'Choose a Java'}</button></span>`); })()}`;
         const up = pol && !pol.error ? pol.updates || 'auto' : null;
-        const mods = !pol || pol.error ? loading(pol && { error: 'Could not read the mod settings.' }) : `${row('Mod updates', up === 'auto' ? 'Installed before you play, only versions made for that profile' : up === 'ask' ? 'A list before you play, you pick which' : 'Only when you press Update', `<div class="seg" style="padding:2px">${[['auto', 'Automatic'], ['ask', 'Ask me'], ['off', 'Off']].map(([k, n]) => `<button class="${up === k ? 'on' : ''}" style="padding:4px 10px" data-a="modupd" data-v="${k}">${n}</button>`).join('')}</div>`)}
-          ${row('Fix broken mods', 'Re-downloads damaged files, removes duplicates, adds missing mods a mod needs, and turns off a mod that crashed the game', tog(pol.fix !== false, 'setpol', 'fix', 'Fix broken mods'))}
-          ${row('Back up before changing a mod', 'Old files go to the profile\'s Backups folder for 30 days', tog(pol.backup !== false, 'setpol', 'backup', 'Back up before changing a mod'))}`;
-        return box('Every profile', 'Each profile can change memory and window size on its own Settings tab.', games)
-          + box('Mods', 'For mods from Modrinth and CurseForge. A file you add yourself updates too when Modrinth or CurseForge knows it. Each profile can change this on its Mods tab.', mods);
+        const mods = !pol || pol.error ? loading(pol && { error: 'Could not read the mod settings.' }) : `${row('Mod updates', up === 'auto' ? 'Installs updates for that profile’s version before you play' : up === 'ask' ? 'Shows a list before you play so you can pick' : 'Only when you press Update', `<div class="seg" style="padding:2px">${[['auto', 'Automatic'], ['ask', 'Ask me'], ['off', 'Off']].map(([k, n]) => `<button class="${up === k ? 'on' : ''}" style="padding:4px 10px" data-a="modupd" data-v="${k}">${n}</button>`).join('')}</div>`)}
+          ${row('Fix broken mods', 'Re-downloads damaged files, removes duplicates, adds missing dependencies and disables a mod that crashed the game', tog(pol.fix !== false, 'setpol', 'fix', 'Fix broken mods'))}
+          ${row('Back up before changing a mod', 'Old files are kept in the profile’s Backups folder for 30 days', tog(pol.backup !== false, 'setpol', 'backup', 'Back up before changing a mod'))}`;
+        return box('Every profile', 'Each profile can change memory and window size on its Settings tab.', games)
+          + box('Mods', 'Updates mods from Modrinth and CurseForge, including ones you added yourself. Each profile can change this on its Mods tab.', mods);
       },
       privacy: () => {
-        const p = SD.priv;
-        if (!(D.me && D.me.n)) return box('Your public profile', 'Sign in first. Your public profile belongs to your Minecraft account.', '');
+        const p = SD.priv, q = SD.perf;
+        const perf = box('Performance data', 'Helps us improve performance in future updates. Your name, chat and servers aren’t included.', !q || q.error ? loading(q)
+          : row('Share performance data', 'Sends your performance, PC specs and game settings once a week', tog(q.on, 'perftog', '', 'Share performance data'))
+            + row('Last report', q.last ? 'Sent ' + perfWhen(q.last.at) : 'Nothing has been sent', `<button class="btn sm ghost" ${q.last ? '' : 'disabled'} data-a="perflast">View</button>`));
+        if (!(D.me && D.me.n)) return box('Your public profile', 'Sign in to set up your public profile.', '') + perf;
         return box('Your public profile', 'sourclient.com has a players page. You choose whether you are on it and what it shows.', !p || p.error ? loading(p)
           : [['on', 'Appear on the players page', 'Others can look you up by name'], ['playtime', 'Playtime', 'Hours you have played'], ['plan', 'Plan', 'Free or Sour Gold'], ['cosmetics', 'Cosmetics', 'What you own and wear'], ['joined', 'Join date', 'When you first played']]
-            .map(([k, n, h]) => row(n, h, tog(p[k], 'setpub', k, n, k !== 'on' && !p.on ? ' disabled style="opacity:.45"' : ''))).join(''));
+            .map(([k, n, h]) => row(n, h, tog(p[k], 'setpub', k, n, k !== 'on' && !p.on ? ' disabled style="opacity:.45"' : ''))).join('')) + perf;
       },
       notifications: () => {
         const n = SD.nt;
-        if (!(D.me && D.me.n)) return box('Notifications', 'Sign in first. Notifications come from your sourclient.com account.', '');
-        return box('Notifications', 'What lands in the bell.', !n ? loading(null)
-          : [['friend_request', 'Friend requests', 'Someone asks to be your friend'], ['friend', 'Friends', 'Someone accepts your friend request'], ['creator', 'Creator Program', 'Application results and anything about your creator code'], ['announcement', 'Announcements', 'News and updates from Sour Client'], ['cards', 'Pop-ups', 'New ones show in the corner while the launcher is open']]
+        if (!(D.me && D.me.n)) return box('Notifications', 'Sign in to manage notifications.', '');
+        return box('Notifications', 'What shows in notifications.', !n ? loading(null)
+          : [['friend_request', 'Friend requests', 'Someone asks to be your friend'], ['friend', 'Friends', 'Someone accepts your friend request'], ['creator', 'Creator Program', 'Application results and anything about your creator code'], ['announcement', 'Announcements', 'News and updates from Sour Client'], ['cards', 'Pop-ups', 'Shows new notifications while the launcher is open']]
             .map(([k, l, h]) => row(l, h, tog(n[k] !== false, 'setnt', k, l))).join(''));
       },
       about: (main) => main.replace(/Sour Client 1\.1\.13<\/h3>/, `Sour Client ${esc(ver())}</h3>`)
@@ -1409,6 +1984,9 @@
         toast('Copied ' + (s ? s[1] : 'the screenshot') + ' and moved it to the Recycle Bin'); render();
       }, shotFail);
     };
+    // Select mode, Copy and Save to folder: shots.rs puts the files on the clipboard / copies them out.
+    ACT.shotcopymany = () => { const ids = S.shotSel || []; if (ids.length) call('screenshots.copyMany', { ids }).then(shotSays, shotFail); return false; };
+    ACT.shotexport = () => { const ids = S.shotSel || []; if (ids.length) call('screenshots.export', { ids }).then(shotSays, shotFail); return false; };
     ACT.shotaddfolder = () => { call('screenshots.addFolder').catch(shotFail); return false; };
     ACT.shotdel = (v) => {
       V.closeDlg(() => call('screenshots.trash', { id: v }).then((r) => {
@@ -1451,6 +2029,22 @@
     // Each row wears the picture the server sent, as the game's Multiplayer list shows it (servers.dat).
     D.srvIcons = {};
     call('home.serverIcons').then((r) => { if (r && r.icons) { D.srvIcons = r.icons; render(); } }, () => {});
+    // Quick join's player count, ping and the server's own icon. The rows ask through HOOK.srvWant as they draw; one
+    // call a moment later covers every address asked for that has no answer from the last minute.
+    D.srvStatus = {};
+    const srvAt = {}, srvQ = new Set();
+    let srvT = 0;
+    HOOK.srvWant = (addr) => {
+      const a = String(addr).toLowerCase();
+      if (srvAt[a] && Date.now() - srvAt[a] < 60000) return;
+      srvAt[a] = Date.now(); srvQ.add(a);
+      clearTimeout(srvT);
+      srvT = setTimeout(() => {
+        const addrs = [...srvQ]; srvQ.clear();
+        soft(call('home.serverStatus', { addrs })).then((r) => { if (r && r.servers) { Object.assign(D.srvStatus, r.servers); if (S.page === 'home') render(); } });
+      }, 60);
+    };
+    setInterval(() => { if (S.page === 'home' && document.hasFocus()) render(); }, 61000);
     // ...and your newest singleplayer worlds per profile, re-read when a game closes
     D.worlds = {};
     const loadWorlds = () => call('home.worlds').then((r) => { if (r && r.worlds) { D.worlds = r.worlds; render(); } }, () => {});
@@ -1468,7 +2062,9 @@
     const big = (n) => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1).replace(/\.0$/, '') + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'K' : String(n || 0);
     const pm = {}, core = {}, loading = {};
     window.MODS_INST = [];
-    function applyInstalled(id, rows) {
+    // partial = the launcher's disk-only rows, sent before a CurseForge lookup (modlocal.rs list_with): counts and
+    // switches are right, titles of CurseForge jars may be file names for a moment, so the shared MODS_INST is left alone.
+    function applyInstalled(id, rows, partial) {
       const p = D.profiles.find((x) => x.id === id);
       const list = [], bund = [], libs = [];
       core[id] = null;
@@ -1480,6 +2076,7 @@
         list.push({ n, v: r.version || '', on: r.enabled !== false, pin: !!r.pinned, file: r.source === 'file', unknown: !r.id, pid: r.id || '', key: r.key, path: r.file, src: r.source === 'curseforge' ? 'cf' : r.source === 'modrinth' ? 'mr' : '', upd,
           site: !r.id ? '' : r.source === 'curseforge' ? 'https://www.curseforge.com/projects/' + encodeURIComponent(r.id) : r.source === 'modrinth' ? 'https://modrinth.com/mod/' + encodeURIComponent(r.id) : '' });
         const meta = { n, a: r.author || '', icon: r.iconUrl || null, c: '#56606a', cats: [], cf: r.source === 'curseforge', versions: [{ v: upd || r.version || '', d: '', ch: 'release', deps: 0, log: [], mb: 0 }] };
+        if (partial) return;
         const at = window.MODS_INST.findIndex((m) => m.n === n);
         if (at >= 0) window.MODS_INST[at] = meta; else window.MODS_INST.push(meta);
       });
@@ -1502,7 +2099,7 @@
     window.LIVE_PM = (p) => { if (!pm[p.id]) { loadInstalled(p.id); return []; } return pm[p.id]; };
     // the core jar only shows in the list once a launch has put it there; it is the launcher's own version either way
     window.LIVE_CORE = (p) => core[p.id] || launcherVersion;
-    on('mods.installed', (p) => { applyInstalled(p.profileId, p.rows); render(); });
+    on('mods.installed', (p) => { if (p.partial && !loading[p.profileId]) return; applyInstalled(p.profileId, p.rows, p.partial); render(); });
     on('mods.progress', (p) => {
       const n = S.instBusy; if (!n) return;
       S.instP = S.instP || {}; S.instP[n] = { done: p.done, total: p.total, current: p.current };
@@ -1518,8 +2115,56 @@
     const ckey = (p, c) => [p.id, (S.mb || {}).src || 'all', (S.modQ || '').trim().toLowerCase(), c].join('|');
     window.LIVE_MBCOUNT = (c) => { const p = D.profiles.find((x) => x.id === S.detail); if (!p) return null; const v = mbCounts[ckey(p, c)]; return v == null ? null : v; };
     window.LIVE_MBCATS = (fallback) => { const p = D.profiles.find((x) => x.id === S.detail), set = p && mbCatsSeen[ckey(p, '*')]; return set && set.size ? [...set].sort() : fallback; };
+    const mapHit = (h, p) => ({
+      n: h.title, id: h.id, slug: h.slug, srcRaw: h.source, a: h.author || '', d: h.summary || '', dl: big(h.downloads), dln: h.downloads || 0, fol: big(h.follows),
+      icon: h.iconUrl || null, cats: (h.categories || []).filter((c) => CAT_NAME[c]).map(catName), client: h.clientSide, server: h.serverSide, upd: (h.updated || '').slice(0, 10),
+      lic: h.license || '', cf: (h.alsoOn || []).includes('curseforge') || h.source === 'curseforge', clash: h.clash || null, nodl: h.downloadable === false,
+      versions: verCache[p.id + ':' + h.id] || [{ v: h.installedVersion || '', d: (h.updated || '').slice(0, 10), ch: 'release', deps: 0, log: [], mb: 0 }],
+    });
+    /* Discover with several profiles ticked. One
+       search per distinct version + loader, merged in turn so each keeps its own relevance order. A mod's `fits` is
+       every ticked profile whose search returned it, plus any whose version and loader its Modrinth listing names. */
+    let multiOff = {};
+    function searchMulti(p, profs, more) {
+      const seq = ++searchSeq, f = S.mb || {}, have = more ? (window.MODS[p.ver] || []) : [];
+      const groups = {}; profs.forEach((x) => { const k = x.ver + '|' + String(x.loader || '').toLowerCase(); (groups[k] = groups[k] || []).push(x.id); });
+      const keys = Object.keys(groups);
+      if (!more) multiOff = {};
+      const sort = { rel: 'relevance', dl: 'downloads', fol: 'follows', upd: 'updated', az: 'relevance' }[f.sort] || 'relevance';
+      if (more) S.mbMore = true; else S.mbNet = 'loading';
+      render();
+      const ask = (k) => soft(call('mods.search', { profileId: groups[k][0], query: S.modQ || '', source: f.src === 'cf' ? 'curseforge' : f.src === 'all' ? 'both' : 'modrinth',
+        category: f.cat && f.cat !== 'all' ? catId(f.cat) : '', sort, offset: multiOff[k] || 0, limit: 30 }));
+      return Promise.all(keys.map(ask)).then((rs) => {
+        if (seq !== searchSeq) return;
+        S.mbMore = false;
+        if (rs.every((r) => !r)) { if (more) toast('Could not load more'); else S.mbNet = 'offline'; render(); return; }
+        S.mbNet = rs.every((r) => !r || r.unavailable) && f.src === 'cf' ? 'cfdown' : null;
+        const lists = rs.map((r, i) => { const hits = (r && r.hits) || []; multiOff[keys[i]] = (multiOff[keys[i]] || 0) + hits.length; return hits; });
+        const by = new Map(have.map((m) => [(m.slug || m.n).toLowerCase(), m])), out = have.slice();
+        for (let i = 0; lists.some((l) => i < l.length); i++) {
+          lists.forEach((l, li) => {
+            const h = l[i]; if (!h) return;
+            const key = (h.slug || h.title || '').toLowerCase();
+            let m = by.get(key);
+            if (!m) { m = mapHit(h, p); m.fitK = []; by.set(key, m); out.push(m); }
+            if (!m.fitK) m.fitK = [];
+            const add = (k) => { if (!m.fitK.includes(k)) m.fitK.push(k); };
+            add(keys[li]);
+            if (h.source === 'modrinth') keys.forEach((k) => { const [v, l2] = k.split('|'); if ((h.gameVersions || []).includes(v) && (h.loaders || []).includes(l2)) add(k); });
+            m.fits = m.fitK.flatMap((k) => groups[k]);
+          });
+        }
+        window.MODS[p.ver] = out;
+        const tot = Math.max(0, ...rs.map((r) => (r && !r.unavailable && r.total) || 0));
+        V.MOD_TOTAL[p.ver] = tot || out.length;
+        if (!more) S.mbTotal = tot || null;
+        render();
+      });
+    }
     function search(more) {
       const p = D.profiles.find((x) => x.id === S.detail); if (!p) return;
+      if (V.discMulti()) return searchMulti(p, V.discTicked().map((id) => D.profiles.find((x) => x.id === id)).filter(Boolean), more);
       const seq = ++searchSeq, f = S.mb || {}, have = more ? (window.MODS[p.ver] || []) : [];
       const sort = { rel: 'relevance', dl: 'downloads', fol: 'follows', upd: 'updated', az: 'relevance' }[f.sort] || 'relevance';
       if (more) S.mbMore = true; else S.mbNet = 'loading';
@@ -1531,12 +2176,7 @@
         if (!r) { if (more) toast('Could not load more'); else S.mbNet = 'offline'; render(); return; }
         S.mbNet = r.unavailable && f.src === 'cf' ? 'cfdown' : null;
         const seen = new Set(have.map((m) => m.srcRaw + ':' + m.id));
-        window.MODS[p.ver] = have.concat((r.hits || []).filter((h) => !seen.has(h.source + ':' + h.id)).map((h) => ({
-          n: h.title, id: h.id, slug: h.slug, srcRaw: h.source, a: h.author || '', d: h.summary || '', dl: big(h.downloads), dln: h.downloads || 0, fol: big(h.follows),
-          icon: h.iconUrl || null, cats: (h.categories || []).filter((c) => CAT_NAME[c]).map(catName), client: h.clientSide, server: h.serverSide, upd: (h.updated || '').slice(0, 10),
-          lic: h.license || '', cf: (h.alsoOn || []).includes('curseforge') || h.source === 'curseforge', clash: h.clash || null, nodl: h.downloadable === false,
-          versions: verCache[p.id + ':' + h.id] || [{ v: h.installedVersion || '', d: (h.updated || '').slice(0, 10), ch: 'release', deps: 0, log: [], mb: 0 }],
-        })));
+        window.MODS[p.ver] = have.concat((r.hits || []).filter((h) => !seen.has(h.source + ':' + h.id)).map((h) => mapHit(h, p)));
         V.MOD_TOTAL[p.ver] = r.total || window.MODS[p.ver].length;
         if (!more) {
           S.mbTotal = r.unavailable ? null : (r.total != null ? r.total : null);
@@ -1552,6 +2192,7 @@
        source + search words, asked one after another and cached, so switching back and forth asks nothing again. */
     function fetchCounts(p) {
       const seq = ++countSeq, f = S.mb || {};
+      if (V.discMulti()) return; // several profiles: the counts would be one profile's, so they are not shown or asked for
       // Counting the rows loaded so far (one page of 40) read as "Modrinth 40, CurseForge 0" for any search.
       // One limit-1 'both' search gives each catalogue's real total for these words + category.
       const sk = p.id + '|' + (S.modQ || '') + '|' + (f.cat || 'all');
@@ -1585,7 +2226,10 @@
     ACT.mbset = (v, el, e) => { const r = origMbset(v, el, e); research(); return r; };
     ACT.mbflip = (v, el, e) => { const r = origMbflip(v, el, e); return r; };
     document.getElementById('win').addEventListener('input', (e) => { if (e.target.id === 'modq') research(); });
-    const origOpen = ACT.open;
+    // Discover: picking another profile there reads what it already has, as opening it does
+    const origDiscto = ACT.discto;
+    ACT.discto = (v, el, e) => { const r = origDiscto(v, el, e); loadInstalled(v); return r; };
+        const origOpen = ACT.open;
     ACT.open = (v, el, e) => { const r = origOpen(v, el, e); const p = D.profiles.find((x) => x.id === v); loadInstalled(v); if (p && !(window.MODS[p.ver] || []).some((m) => m.id)) search(); return r; };
 
     // The mod panel: its versions (for this profile's game version and loader) fill Versions, Changelog and
@@ -1643,17 +2287,42 @@
       const cf = (m.srcRaw || '') === 'curseforge';
       const go = (url) => ACT.openurl(url);
       if (!cf && m.slug) return go('https://modrinth.com/mod/' + m.slug);
-      soft(call('mods.project', { id: m.id, source: m.srcRaw || 'modrinth' })).then((r) => { if (r && r.links && r.links.page) go(r.links.page); else toast('That page is not known'); });
+      soft(call('mods.project', { id: m.id, source: m.srcRaw || 'modrinth' })).then((r) => { if (r && r.links && r.links.page) go(r.links.page); else toast('Page not found'); });
       return false;
     };
     const pid = () => S.detail;
     const after = (r, ok) => { if (r && r.error) toast(r.error); else if (ok) toast(ok); loadInstalled(pid()); };
+    // into each profile in turn (Discover with several profiles ticked, or the Add-to-which-profiles picker)
+    function addInto(v, m, into) {
+      S.inst[v] = 'busy'; S.instBusy = v; render();
+      const names = [], blocked = [];
+      into.reduce((chain, id) => chain.then(() => call('mods.install', { profileId: id, id: m.id, source: m.srcRaw || 'modrinth' }).then((r) => {
+        const q = D.profiles.find((x) => x.id === id); if (r && r.needsBrowser) blocked.push(q.name); else names.push(q.name); loadInstalled(id);
+      })), Promise.resolve()).then(() => {
+        S.instBusy = null; delete (S.instP || {})[v];
+        if (blocked.length && !names.length) { S.inst[v] = null; toast(v + ' can only be downloaded on CurseForge’s own site'); }
+        else { S.inst[v] = 'done'; toast(v + ' added to ' + (names.length > 2 ? names.length + ' profiles' : names.join(' and '))); }
+        render();
+      }).catch((err) => { S.instBusy = null; S.inst[v] = 'err'; toast(String(err.message || err).replace(/^bridge \S+ failed \((.*)\)$/, '$1')); into.forEach(loadInstalled); render(); });
+    }
+    V.HOOK.addInto = (v, ids) => {
+      const p = D.profiles.find((x) => x.id === pid()), m = p && (window.MODS[p.ver] || []).find((x) => x.n === v);
+      if (!m || !m.id) return; addInto(v, m, ids);
+    };
     ACT.modadd = (v, el, e) => {
       if (e) e.stopPropagation();
       const p = D.profiles.find((x) => x.id === pid()), m = (window.MODS[p.ver] || []).find((x) => x.n === v);
       if (!m || !m.id) return false;
       // a version row's Add (modaddv) installs that version; every other Add takes the newest that fits
       const ver = el && el.dataset && el.dataset.a === 'modaddv' ? (m.versions || []).find((x) => x.v === el.dataset.x && x.id) : null;
+      // Discover set to "Choose each time": every Add asks which profiles first.
+      if (V.discEach() && V.discFits(m).length > 1) return ACT.discinto(v, el, e);
+      // Discover with several profiles ticked: into each one it fits that does not have it yet, one after another.
+      const into = V.discMulti() ? V.discFits(m).filter((id) => !V.isInst(D.profiles.find((x) => x.id === id), v)) : [];
+      if (into.length > 1 || (into.length === 1 && into[0] !== p.id)) {
+        addInto(v, m, into);
+        return false;
+      }
       S.inst[v] = 'busy'; S.instBusy = v; render();
       call('mods.install', Object.assign({ profileId: p.id, id: m.id, source: m.srcRaw || 'modrinth' }, ver ? { versionId: ver.id } : {})).then((r) => {
         S.instBusy = null; delete (S.instP || {})[v];
@@ -1672,12 +2341,12 @@
       toast(`${v} turned ${row && !row[4] ? 'on' : 'off'} for all ${p.ver} profiles`);
     };
     ACT.modup = (v) => { const r = rowOf(v); if (!r) return; toast('Updating ' + v + '…'); call('mods.update', { profileId: pid(), keys: [r.key] }).then((x) => after(x, v + ' updated')).catch((e) => toast(String(e.message || e))); };
-    ACT.modupall = () => { const id = S.dialog && S.dialog.x || pid(); V.closeDlg(() => { toast('Updating mods…'); call('mods.updateAll', { profileId: id }).then((x) => { const n = (x && x.updated || []).length; toast(n ? `Updated ${n} ${n === 1 ? 'mod' : 'mods'}` : 'Nothing needed updating'); loadInstalled(id); }).catch((e) => toast(String(e.message || e))); }); return false; };
+    ACT.modupall = () => { const id = S.dialog && S.dialog.x || pid(); V.closeDlg(() => { toast('Updating mods…'); call('mods.updateAll', { profileId: id }).then((x) => { const n = (x && x.updated || []).length; toast(n ? `Updated ${n} ${n === 1 ? 'mod' : 'mods'}` : 'All mods are up to date'); loadInstalled(id); }).catch((e) => toast(String(e.message || e))); }); return false; };
     ACT.modcheck = () => { S.modNet = S.modNet || {}; S.modNet[pid()] = 'checking'; render(); const id = pid(); soft(call('profiles.refreshMods'));
       call('mods.checkUpdates', { profileId: id }).then((items) => { delete S.modNet[id]; const n = (items || []).length; toast(n ? `${n} ${n === 1 ? 'update' : 'updates'} ready` : 'All up to date'); loadInstalled(id); })
         .catch(() => { S.modNet[id] = 'offline'; render(); }); };
     ACT.modcheckretry = ACT.modcheck;
-    ACT.moddiag = () => { toast('Checking for problems…'); call('mods.diagnose', { profileId: pid() }).then((r) => { const n = (r && r.items || r || []).length || 0; toast(n ? `Fixed ${n} ${n === 1 ? 'thing' : 'things'}` : 'Nothing needs fixing'); loadInstalled(pid()); }).catch((e) => toast(String(e.message || e))); };
+    ACT.moddiag = () => { toast('Checking for problems…'); call('mods.diagnose', { profileId: pid() }).then((r) => { const n = (r && r.items || r || []).length || 0; toast(n ? `Fixed ${n} ${n === 1 ? 'thing' : 'things'}` : 'No problems found'); loadInstalled(pid()); }).catch((e) => toast(String(e.message || e))); };
     ACT.modpin = (v) => { S.menu = null; const r = rowOf(v); if (!r) return; call('mods.pin', { profileId: pid(), key: r.key, pinned: !r.pin }).then(() => { toast(!r.pin ? v + ' stays on ' + r.v : v + ' updates again'); loadInstalled(pid()); }).catch((e) => toast(String(e.message || e))); };
     ACT.modfiles = () => {
       const id = pid();
@@ -1701,7 +2370,7 @@
       e.preventDefault();
       const files = [...e.dataTransfer.files], id = pid();
       const jars = files.filter((f) => /\.jar$/i.test(f.name));
-      if (!jars.length) { toast('Only .jar files go in the mods folder'); return; }
+      if (!jars.length) { toast('Only .jar files can be added to the mods folder'); return; }
       if (jars.length < files.length) toast(`Skipped ${files.length - jars.length} file${files.length - jars.length === 1 ? '' : 's'} that ${files.length - jars.length === 1 ? 'is not a .jar' : 'are not .jar files'}`);
       const go = id === active ? Promise.resolve() : call('home.setProfile', { id }).then(() => { active = id; });
       jars.reduce((p, f) => p.then(() => jarB64(f)).then((data) => call('profiles.addMods', { name: f.name, data })), go)
@@ -1712,6 +2381,11 @@
     const origDlgok = ACT.dlgok;
     ACT.dlgok = (v, el, e) => {
       const d = S.dialog;
+      // Remove from Discover / Get mods: from every profile the dialog named.
+      if (d && d.type === 'discRemove') {
+        delete S.inst[d.x];
+        (d.ids || []).forEach((id) => { const r = (pm[id] || []).find((x) => x.n === d.x); if (r) call('profiles.removeMod', { profileId: id, path: r.path }).then((x) => { if (x && x.error) toast(x.error); loadInstalled(id); }).catch((err) => toast(String(err.message || err))); });
+      }
       if (d && d.type === 'removeMod') { const r = rowOf(d.x); delete S.inst[d.x]; if (r) call('profiles.removeMod', { profileId: pid(), path: r.path }).then((x) => after(x)).catch((err) => toast(String(err.message || err))); }
       return origDlgok(v, el, e);
     };
@@ -1734,7 +2408,11 @@
         p.mem = Math.round((s.ramMb || 4096) / 1024);
         p.args = s.jvmArgs || '';
         p.full = !!s.fullscreen; p.jnew = !!s.javaMajor; p.ownMods = s.ownMods || 0; p.gcCap = s.gcCapMb || 0;
-        p.vers = (r.versionsByLoader || {})[loaderName(s.loader, s.version)] || r.versions || [p.ver];
+        // Every modded loader's versions, the profile's own first: a Fabric profile can go to 1.8.9 Forge and back.
+        // Save switches the loader with the version (savep); the launcher converts the options file.
+        const own = loaderName(s.loader, s.version), byL = r.versionsByLoader || {};
+        p.vers = (byL[own] || r.versions || [p.ver]).slice();
+        Object.keys(byL).forEach((l) => { if (l !== own && l.toLowerCase() !== 'vanilla') (byL[l] || []).forEach((v) => { if (!p.vers.includes(v)) p.vers.push(v); }); });
         if (!p.vers.includes(p.ver)) p.vers = [p.ver, ...p.vers];
       }
     }
@@ -1751,16 +2429,25 @@
     };
     ACT.pexport = (v) => {
       toast('Packing the profile…'); render();
-      call('profiles.export', { id: v }).then((r) => { if (r && r.ok === false) { toast(r.error || 'The export did not finish'); render(); } }, (err) => { toast(String((err && err.message) || err)); render(); });
+      call('profiles.export', { id: v }).then((r) => { if (r && r.ok === false) { toast(r.error || 'The export failed'); render(); } }, (err) => { toast(String((err && err.message) || err)); render(); });
       return false;
     };
     ACT.pfolder = (v) => { selectProfile(v).then(() => call('profiles.openFolder')).catch((err) => toast(String(err.message || err))); return false; };
+    // The loader a picked version runs on: the profile's own when it has that version, else the modded loader that does.
+    const loaderFor = (v) => {
+      const own = loaderName(selected.loader, selected.version), byL = selected.byLoader || {};
+      if (!byL[own] || byL[own].includes(v)) return own;
+      return Object.keys(byL).find((l) => l.toLowerCase() !== 'vanilla' && (byL[l] || []).includes(v)) || own;
+    };
+    ACT.plogs = (v) => { S.menu = null; selectProfile(v).then(() => call('profiles.openLogsFolder')).catch((err) => toast(String(err.message || err))); return false; };
+    // The launcher's own log: a launch that failed before the game started has no game log.
+    ACT.launchlog = () => { call('profiles.openLogsFolder', { launcher: true }).catch((err) => toast(String(err.message || err))); return false; };
     ACT.savep = () => {
       const p = D.profiles.find((x) => x.id === S.detail); if (!p || !selected) return false;
       const q = (id) => document.getElementById(id);
       const body = {
         name: q('pname') ? q('pname').value : p.name,
-        loader: loaderName(selected.loader, selected.version),
+        loader: loaderFor(q('pver') ? q('pver').value : p.ver),
         version: q('pver') ? q('pver').value : p.ver,
         ramMb: (+p.mem || 4) * 1024,
         fullscreen: !!p.full,
@@ -1796,7 +2483,7 @@
       const d = S.dialog || {};   // Advanced; untouched it keeps what profiles.create gave
       const adv = { ramMb: d.mem ? d.mem * 1024 : null, fullscreen: !!d.full, jvmArgs: (d.args || '').trim(), javaMajor: v !== '1.8.9' && v !== '1.21.11' ? 0 : (d.jnew === undefined ? v === '1.8.9' : d.jnew) ? (v === '1.21.11' ? 25 : 21) : 0 };   // a beta version (26.3) runs on its own json's Java
       V.closeDlg(() => call('profiles.create').then((r) => {
-        adoptSelected(r); const s = r && r.selected; if (!s) throw new Error('The profile was not made.');
+        adoptSelected(r); const s = r && r.selected; if (!s) throw new Error('The profile could not be created.');
         active = s.id;
         return call('profiles.save', { name: n, loader, version: v, ramMb: adv.ramMb || s.ramMb || 4096, fullscreen: adv.fullscreen, jvmArgs: adv.jvmArgs, javaMajor: adv.javaMajor }).then((x) => {
           if (x && x.error) toast(x.error); else toast('Made ' + n);
@@ -1855,6 +2542,7 @@
       S.dialog = { type: 'java8', x: n.profileId, name: n.name, mods: n.mods || [], keep: false }; render();
       if (S.detail === n.profileId) selectProfile(n.profileId).then(() => render()).catch(() => {});
     });
+    on('optifine.missing', () => { S.dialog = { type: 'optifineMissing' }; render(); });
     ACT.j8keep = () => { if (S.dialog) S.dialog.keep = !S.dialog.keep; };
     ACT.java8done = () => {
       const d = S.dialog || {};
@@ -1881,7 +2569,7 @@
         g.drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, 0, 0, ICON, ICON);
         try { ok(c.toDataURL('image/png').replace(/^data:image\/png;base64,/, '')); } catch (e) { fail(e); }
       };
-      img.onerror = () => fail(new Error('That picture could not be read.'));
+      img.onerror = () => fail(new Error('That image could not be opened.'));
       // screenshots come from asset.localhost: without this the canvas is locked and toDataURL throws
       if (!/^(blob|data):/.test(src)) img.crossOrigin = 'anonymous';
       img.src = src;
@@ -1967,7 +2655,7 @@
     window.LIVE_IMPORT_RUN = () => runImport(importPicked());
     ACT.doimport = () => {
       const picked = importPicked();
-      if (!picked.length) { toast('Tick a client to import from'); return false; }
+      if (!picked.length) { toast('Select a client to import from'); return false; }
       V.closeDlg(() => runImport(picked));
       return false;
     };
@@ -2002,7 +2690,7 @@
     const savePacks = (id, on) => soft(call('packs.set', { profileId: id, on })).then((r) => {
       if (r && r.error) { toast(r.error); return loadPacks(id); }
       applyPacks(id, r); render();
-      if (r && r.running) toast('The game is open: it will put its own list back when it closes. Change packs in game, or close it first');
+      if (r && r.running) toast('Close the game to change packs here, or change them in game.');
     });
     const onList = (id) => (packs[id] || []).filter((k) => k.on).sort((a, b) => a.order - b.order).map((k) => k.name);
     ACT.packon = (v) => {
@@ -2053,6 +2741,12 @@
       const v = p.slice(c + 1).split(',').map(Number); if (v.length < 4 || v.some(isNaN)) return null;
       return [p.slice(0, c).trim(), [v[0] > 0 ? v[0] : 1, v[1], v[2], v[3], v[4] > 0.5 ? 1 : 0]];
     }).filter(Boolean));
+    /* Accessory 3D models: storecloak.data used to carry every owned accessory's model text inline, ~10 KB each
+       and ~3 MB on a big locker, re-sent on every load and every storecloak push. It now carries only `mv` (a short
+       fingerprint of the model); the text comes once from storecloak.models and is kept here by id until its mv
+       changes. */
+    const ACC_MODELS = {};
+    const accModel = (o) => o.model || (ACC_MODELS[o.id] && ACC_MODELS[o.id].mv === o.mv ? ACC_MODELS[o.id].model : '');
     function applyCos() {
       const items = [];
       ((storeC && storeC.owned) || []).forEach((o) => items.push({ id: o.id, type: 'cloak', name: o.name, face: o.face || null, anim: o.faceGif || null, kind: 'store' }));
@@ -2061,7 +2755,7 @@
       ACC.forEach((t) => ((storeC && storeC.acc && storeC.acc[t]) || []).forEach((o) => {
         const cut = SITE_CUT + encodeURIComponent(o.id) + '.webp?v=20261104y';
         if (o.face) window.IMG_FB[cut] = o.face;
-        items.push({ id: o.id, type: t, name: o.name, face: cut, kind: 'acc', model: o.model || '' });
+        items.push({ id: o.id, type: t, name: o.name, face: cut, kind: 'acc', model: accModel(o) });
       }));
       V.IT.length = 0; Object.keys(V.BY).forEach((k) => delete V.BY[k]);
       items.forEach((i) => { V.IT.push(i); V.BY[i.id] = i; });
@@ -2322,12 +3016,38 @@
     };
     // A fresh owned list re-arms the preview ask for any cloak still without one (an ask made before the
     // launcher had read the store could come back empty).
-    const adoptStore = (d) => { if (d && !d.error && 'owned' in d) { const was = storeC && JSON.stringify(storeC.owned); storeC = d; if (was !== JSON.stringify(d.owned)) for (const k in W3.capeAsk) if (!W3.capes[k]) delete W3.capeAsk[k]; applyCos(); render(); if (S.page === 'cosmetics') w3push(); } };
+    // Fetches the model text of any owned accessory not already held at its current mv (see ACC_MODELS).
+    let modelsP = null;
+    const fetchModels = () => {
+      if (modelsP || !storeC || !storeC.acc) return;
+      const ids = [];
+      ACC.forEach((t) => (storeC.acc[t] || []).forEach((o) => { if (o.mv && !o.model && !(ACC_MODELS[o.id] && ACC_MODELS[o.id].mv === o.mv)) ids.push(o.id); }));
+      if (!ids.length) return;
+      modelsP = soft(call('storecloak.models', { ids })).then((r) => {
+        modelsP = null;
+        if (!r || r.error || !r.models) return;
+        Object.assign(ACC_MODELS, r.models);
+        applyCos(); render();
+        if (S.page === 'cosmetics') { w3push(); crKick(); }
+      });
+    };
+    const adoptStore = (d) => { if (d && !d.error && 'owned' in d) { const was = storeC && JSON.stringify(storeC.owned); storeC = d; if (was !== JSON.stringify(d.owned)) for (const k in W3.capeAsk) if (!W3.capes[k]) delete W3.capeAsk[k]; applyCos(); render(); if (S.page === 'cosmetics') w3push(); fetchModels(); } };
     const adoptGold = (d) => { if (d && !d.error) { goldc = d; applyCos(); render(); } };
     const loadCos = () => Promise.all([
-      soft(call('storecloak.data')).then((d) => { if (d && !d.error && 'owned' in d) storeC = d; else if (!storeC) S.cosState = 'error'; }),
+      soft(call('storecloak.data', { lean: true })).then((d) => { if (d && !d.error && 'owned' in d) { storeC = d; cosAt = Date.now(); } else if (!storeC) S.cosState = 'error'; }),
       soft(call('goldcloak.data', {})).then((d) => { if (d && !d.error) goldc = d; }),
-    ]).then(() => { if (storeC) applyCos(); render(); });
+    ]).then(() => { if (storeC) applyCos(); render(); fetchModels(); });
+    /* Opening Cosmetics: storecloak.data is ~3 MB on a big locker (every accessory's 3D model inline), ~150 ms
+       of IPC and parsing even when the launcher answers from memory, and it was asked again on every visit and tab. A
+       visit now reuses an answer under 30 s old, and one already on its way. What changes it (an equip, a purchase,
+       another account) still reloads it: equips call loadCos, the launcher pushes `storecloak`/`cloak`, and an account
+       switch drops storeC. */
+    let cosAt = 0, cosP = null;
+    const loadCosIfStale = () => {
+      if (storeC && Date.now() - cosAt < 30000) return Promise.resolve();
+      if (!cosP) cosP = loadCos().finally(() => { cosP = null; });
+      return cosP;
+    };
     on('storecloak', adoptStore);
     on('cloak', () => loadCos());
     window.LIVE_NOFIT = (f) => !f || f.type === 'cloak';
@@ -2369,10 +3089,10 @@
     const origReset = ACT.optreset;
     ACT.optreset = (v, el, e) => { const id = S.focus; const r = origReset(v, el, e); if (id) saveFit(id, true); return r; };
     const origCostab = ACT.costab;
-    ACT.costab = (v, el, e) => { const r = origCostab(v, el, e); if (v === 'wardrobe') loadCos(); return r; };
+    ACT.costab = (v, el, e) => { const r = origCostab(v, el, e); if (v === 'wardrobe') loadCosIfStale(); return r; };
     ACT.lkretry = () => { S.cosState = 'ok'; storeC = null; loadCos(); };
     const origGo = ACT.go;
-    ACT.go = (v, el, e) => { const r = origGo(v, el, e); if (String(v).startsWith('cosmetics')) { loadCos(); if (S.cosTab === 'cloak') loadCC(); } return r; };
+    ACT.go = (v, el, e) => { const r = origGo(v, el, e); if (String(v).startsWith('cosmetics')) { loadCosIfStale(); if (S.cosTab === 'cloak') loadCC(); } return r; };
 
     /* ---------------- Cosmetics > Custom cloak (cloak.rs: cloak.*) ----------------
        As the old page: Upload and Delete happen at once (an upload is also worn: cloak.upload selects it);
@@ -2512,7 +3232,7 @@
         .then(() => soft(call('cloak.data')))
         .then((d) => {
           applyCC(d);
-          if (err) { toast(err); S.ccCheck = 'none'; } else toast(S.ccOn ? 'Custom cloak saved' : 'Custom cloak turned off');
+          if (err) { toast(err); S.ccCheck = 'none'; } else toast(S.ccOn ? 'Custom cloak saved' : 'Custom cloak disabled');
           render();
         })
         .catch((e) => { S.ccCheck = 'none'; toast(String(e.message || e)); render(); });
@@ -2582,8 +3302,8 @@
     ACT.skinrevert = () => {
       if (skBusy) return false;
       skBusy = true; render(); toast('Reverting your skin…');
-      call('skin.revert').then((r) => { if (r && r.ok === false) { skBusy = false; toast(r.error || 'That did not work. Try again.'); render(); } })
-        .catch(() => { skBusy = false; toast('The launcher could not start that change. Try again.'); render(); });
+      call('skin.revert').then((r) => { if (r && r.ok === false) { skBusy = false; toast(r.error || 'Something went wrong. Try again.'); render(); } })
+        .catch(() => { skBusy = false; toast('Something went wrong. Try again.'); render(); });
       return false;
     };
     const loadSkins = () => soft(call('skin.data')).then((r) => { if (adoptSkins(r)) { skBusy = !!r.busy; buildSkins(); } });
@@ -2593,8 +3313,8 @@
     on('skin.result', (p) => {
       if (!p) return;
       skBusy = false;
-      if (!p.ok) { toast(p.message || 'That did not work. Try again.'); render(); return; }
-      toast(p.message || 'Skin changed. Servers show it within a minute');
+      if (!p.ok) { toast(p.message || 'Something went wrong. Try again.'); render(); return; }
+      toast(p.message || 'Skin changed. It can take up to a minute to show on servers.');
       if (p.current) skCur = p.current;
       soft(call('skin.data')).then((r) => { if (r && 'canRevert' in r) { skRevert = !!r.canRevert; render(); } });
       adoptSkins(p); skWant = 'current'; buildSkins();
@@ -2603,7 +3323,7 @@
       const about = String((p && p.query) || '').trim().toLowerCase();
       if (!p || about !== skAsked) return;
       skAsked = null;
-      if (!p.ok) { toast(p.error || 'That lookup did not work. Try again.'); return; }
+      if (!p.ok) { toast(p.error || 'Lookup failed. Try again.'); return; }
       if (!p.src) { toast(p.name + ' wears the default skin'); return; }
       call('skin.saveFound').then((r) => {
         if (r && r.ok === false) { toast(r.error || 'Could not save that skin'); return; }
@@ -2625,14 +3345,14 @@
       const slim = S.skinModel === 'slim';
       const body = s.kind === 'current' ? { source: 'arms', slim } : { source: 'library', id: s.id, slim };
       skBusy = true; render(); toast('Changing your skin…');
-      call('skin.apply', body).then((r) => { if (r && r.ok === false) { skBusy = false; toast(r.error || 'That did not work. Try again.'); render(); } })
-        .catch(() => { skBusy = false; toast('The launcher could not start that change. Try again.'); render(); });
+      call('skin.apply', body).then((r) => { if (r && r.ok === false) { skBusy = false; toast(r.error || 'Something went wrong. Try again.'); render(); } })
+        .catch(() => { skBusy = false; toast('Something went wrong. Try again.'); render(); });
       return false;
     };
     ACT.skincopy = () => {
       const n = S.skinCopy.trim(); if (!n) return false;
       skAsked = n.toLowerCase(); toast('Looking up ' + n + '…');
-      call('skin.lookup', { name: n }).catch(() => { skAsked = null; toast('The launcher could not start that lookup. Try again.'); });
+      call('skin.lookup', { name: n }).catch(() => { skAsked = null; toast('Something went wrong. Try again.'); });
       return false;
     };
     ACT.skinupload = () => {
@@ -2695,8 +3415,8 @@
       if (e.kind === 'gold_granted') {
         let h = 'Welcome to Sour Gold', sub;
         if (n.trial) { const code = (/creator code (\S+)/i.exec(n.reason || '') || [])[1], days = n.expiresAt && n.at ? Math.max(1, Math.round((n.expiresAt - n.at) / 864e5)) : 3; sub = 'Your ' + days + '-day trial' + (code ? ' from ' + code : '') + ' ends on ' + goldDay(n.expiresAt) + '.'; }
-        else if (!n.bought) { h = 'You’ve been gifted Sour Gold!'; sub = n.lifetime || !n.expiresAt ? 'It never runs out.' : 'Your Gold will run out on ' + goldDay(n.expiresAt) + '.'; }
-        else sub = n.lifetime || !n.expiresAt ? 'Your plan never runs out.' : 'Your plan will renew on ' + goldDay(n.expiresAt) + '.';
+        else if (!n.bought) { h = 'You’ve been gifted Sour Gold!'; sub = n.lifetime || !n.expiresAt ? 'It has no end date.' : 'Your Gold will run out on ' + goldDay(n.expiresAt) + '.'; }
+        else sub = n.lifetime || !n.expiresAt ? 'Your plan has no end date.' : 'Your plan will renew on ' + goldDay(n.expiresAt) + '.';
         V.openDlg('goldWelcome', { st: e, h, s: sub });
       } else if (e.kind === 'gold_lapsed') {
         const pay = n.cause === 'payment_failed';
@@ -2738,6 +3458,8 @@
 
     // The prototype opens on its staff example; the real launcher opens on Home with nothing example left in.
     S.page = 'home'; S.hasUpdate = false; S.runs = {}; S.popHidden = {};
+    // Blank tiles until the folder scan answers with the real screenshots (applyShots).
+    D.shots = []; D.shotFolders = ['All']; D.shotsLoading = true;
     const boot = soft(call('shell.boot')).then((b) => { if (b) { launcherVersion = b.version || ''; applyAccount(b.account); if (b.account && b.account.developer) staff = true; settle(b, 0); } });
     // The Gold check may still be running when the page asks; its "changed" push can land before this page
     // listens, so ask again until the answer is a settled one (at most ~20 s).
@@ -2746,7 +3468,10 @@
       setTimeout(() => soft(call('shell.boot')).then((nb) => { if (!nb) return; applyAccount(nb.account); setView(); render(); if (window.__sourBgRecheck) window.__sourBgRecheck(); settle(nb, n + 1); }), 1600);
     }
     const setView = () => { if (D.me && D.me.n) S.view = staff ? 'staff' : D.me.gold ? 'gold' : 'free'; };
-    Promise.all([boot, refresh(), loadCos()]).then(() => { if (D.me) S.view = staff ? 'staff' : D.me.gold ? 'gold' : 'free'; ready(); if (window.__sourBgRecheck) window.__sourBgRecheck(); });
+    // The first frame waits for what Home draws, not for Cosmetics: storecloak.data is ~3 MB (every owned item's art)
+    // and goldcloak.data ~300 KB, ~150 ms of IPC and parsing that held Home back. They load straight
+    // after, while nobody can have reached the Cosmetics page yet (it starts empty, never on sample data: see applyCos).
+    Promise.all([boot, refresh()]).then(() => { if (D.me) S.view = staff ? 'staff' : D.me.gold ? 'gold' : 'free'; ready(); mark('first frame'); setTimeout(loadCosIfStale, 0); if (window.__sourBgRecheck) window.__sourBgRecheck(); });
     // a page with no bridge (opened as a file) still draws, on the example data
     if (!window.sour) ready();
   }

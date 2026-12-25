@@ -1,0 +1,14 @@
+{
+  "date": "2026-09",
+  "summary": "A second fix for the launcher showing a blank white window on some Windows PCs.",
+  "items": [
+    {
+      "type": "fix",
+      "text": "On PCs where the launcher still opened white after 1.0.24, its safe drawing mode now also changes how the window itself is drawn, and the launcher gives its window a nudge that can make it appear."
+    },
+    {
+      "type": "fix",
+      "text": "If the window is still white, the launcher now saves a picture of what it saw (whitecheck.png in the SourClientData logs folder) and more detail in its log, so the problem can be found quickly."
+    }
+  ]
+}

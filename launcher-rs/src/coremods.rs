@@ -98,7 +98,6 @@ struct Artifact {
     algorithm: String,
 }
 
-const PERF_PREFIX: &str = "perf12111-";
 const EXTRA_PREFIX: &str = "extra189-";
 /// The Replay Mod row (`registry::REPLAYMOD`).
 const REPLAYMOD_ID: &str = "extra189-replaymod";
@@ -254,9 +253,29 @@ impl Run<'_> {
         } else if threatengl_off {
             self.both(format!("[coremods] {} left out: {}", crate::glfallback::THREATENGL_ID, crate::glfallback::marker(instance).display()));
         }
+        // Ciderlight (Metal) declares `breaks: sodium`, so Fabric refuses to start with both. Where Ciderlight goes in,
+        // Sodium and everything built on it stay out; switching Ciderlight off brings them back (OpenGL + Sodium).
+        let mut metal_out = metal_left_out(&ordered, &enabled_ids, profile);
+        for id in &metal_out {
+            self.both(format!("[coremods] {id} left out: Ciderlight (Metal) cannot run beside Sodium or WalksyLib"));
+        }
+        // Our own terrain drawing only runs without Sodium. A jar that has it on says so.
+        let own_terrain = ordered.iter().any(|d| d.enabled && d.source_type == "bundled_local" && matches_profile(d, profile) && draws_own_terrain(&self.bundled_source(d).0));
+        if own_terrain && metal_out.is_empty() {
+            if needs_sodium(&runtime_mods, &registry) {
+                self.both("[coremods] Sodium stays: a mod in the mods folder needs it, so our own terrain is off".into());
+            } else {
+                metal_out = with_dependents(&ordered, profile, &["-sodium"]);
+                for id in &metal_out {
+                    self.both(format!("[coremods] {id} left out: this version draws terrain itself"));
+                }
+            }
+        }
+        let enabled_ids: Vec<String> = enabled_ids.into_iter().filter(|id| !metal_out.contains(id)).collect();
         let reaches = |d: &Desc| -> bool {
             d.enabled
-                && !(perf_off && d.id.starts_with(PERF_PREFIX))
+                && !metal_out.contains(&d.id)
+                && !(perf_off && crate::registry::is_perf_id(&d.id))
                 && !(threatengl_off && d.id == crate::glfallback::THREATENGL_ID)
                 && matches_profile(d, profile)
                 && !(d.id.starts_with(EXTRA_PREFIX) && extra_java_skip)
@@ -332,7 +351,7 @@ impl Run<'_> {
 
         for i in 0..ordered.len() {
             let d = ordered[i].clone();
-            if !d.enabled || (perf_off && d.id.starts_with(PERF_PREFIX)) || (threatengl_off && d.id == crate::glfallback::THREATENGL_ID) {
+            if !d.enabled || metal_out.contains(&d.id) || (perf_off && crate::registry::is_perf_id(&d.id)) || (threatengl_off && d.id == crate::glfallback::THREATENGL_ID) {
                 continue;
             }
             if ON_DEMAND_LIBS.iter().any(|(row, _)| *row == d.id) {
@@ -399,7 +418,7 @@ impl Run<'_> {
                     "manifest_url" => self.resolve_manifest(&d)?,
                     other => return Err(format!("Unsupported sourceType: {other}")),
                 };
-                if d.id.starts_with(PERF_PREFIX) {
+                if crate::registry::is_perf_id(&d.id) {
                     let user = user_fabric.get_or_insert_with(|| user_fabric_mod_ids(&runtime_mods, &registry));
                     let overlap: Vec<String> = fabric_mod_ids(&artifact.cache).into_iter().filter(|id| user.contains(id)).collect();
                     if !overlap.is_empty() {
@@ -485,15 +504,24 @@ impl Run<'_> {
         Ok((updates, error))
     }
 
-    fn resolve_bundled(&mut self, d: &Desc) -> Result<Artifact, String> {
+    /// Where a bundled row's jar comes from, its place in the installer, and whether it is the beta jar.
+    fn bundled_source(&self, d: &Desc) -> (PathBuf, PathBuf, bool) {
         let configured = self.resolve_bundled_path(&d.bundled_path);
-        let mut source = self.prefer_newest(&configured);
+        let source = self.prefer_newest(&configured);
         // A beta version's jar is not in the installer; betajar.rs fetched it for an account on its beta list.
-        if !source.is_file() {
+        // 1.21.11 is in the installer too: a tester's beta jar goes first, a dev build still beats both.
+        if !source.is_file() || (source == configured && file_name(&configured) == crate::betajar::MODERN_JAR) {
             if let Some(beta) = crate::betajar::local_copy(&self.data_dir, &file_name(&configured)) {
-                self.ml.push(format!("Using the beta jar fetched for this account: {}", beta.display()));
-                source = beta;
+                return (beta, configured, true);
             }
+        }
+        (source, configured, false)
+    }
+
+    fn resolve_bundled(&mut self, d: &Desc) -> Result<Artifact, String> {
+        let (source, configured, beta) = self.bundled_source(d);
+        if beta {
+            self.ml.push(format!("Using the beta jar fetched for this account: {}", source.display()));
         }
         if !source.is_file() {
             return Err(format!("Bundled core mod was not found at {}", source.display()));
@@ -1027,6 +1055,58 @@ fn is_vanilla(loader: &str) -> bool {
     normalize_loader(loader) == "vanilla"
 }
 
+/// Rows left out because Ciderlight is going in on this profile: Sodium (`breaks: sodium` in Ciderlight's
+/// fabric.mod.json) and every row that needs it, directly or through another left-out row. Empty when Ciderlight
+/// is off, absent (not an Apple-chip Mac) or not for this profile.
+///
+/// WalksyLib too: its `liquid_glass_gui` pipeline binds 12 samplers and 4 uniform blocks, Ciderlight
+/// throws "has more uniforms than the Metal backend supports", and the game crashes the moment a world is opened - the
+/// main menu still works, so a start-up test does not see it. Shield Fixes goes with it (needs WalksyLib).
+fn metal_left_out(rows: &[Desc], enabled_ids: &[String], profile: &Profile) -> Vec<String> {
+    let cider = format!("{}{}", crate::registry::MAC_PREFIX, crate::registry::CIDERLIGHT.slug);
+    let cider_in = enabled_ids.contains(&cider) && rows.iter().any(|d| d.id == cider && matches_profile(d, profile));
+    if !cider_in {
+        return Vec::new();
+    }
+    with_dependents(rows, profile, &["-sodium", "-walksylib"])
+}
+
+/// This profile's perf rows whose id ends in one of `ends`, and every row that needs one of them.
+fn with_dependents(rows: &[Desc], profile: &Profile, ends: &[&str]) -> Vec<String> {
+    let here = |d: &&Desc| matches_profile(d, profile);
+    let mut out: Vec<String> =
+        rows.iter().filter(here).filter(|d| ends.iter().any(|e| d.id.ends_with(e)) && crate::registry::is_perf_id(&d.id)).map(|d| d.id.clone()).collect();
+    loop {
+        let more: Vec<String> = rows
+            .iter()
+            .filter(here)
+            .filter(|d| !out.contains(&d.id) && d.dependencies.iter().any(|dep| out.contains(dep)))
+            .map(|d| d.id.clone())
+            .collect();
+        if more.is_empty() {
+            return out;
+        }
+        out.extend(more);
+    }
+}
+
+/// A Sour jar that draws terrain itself carries this empty file (the 26.3 and 1.21.11 targets' resources).
+fn draws_own_terrain(jar: &Path) -> bool {
+    zip_text(jar, "sourclient-own-terrain", 64).is_some()
+}
+
+/// A mod the player added needs Sodium, or one of the mods that go out with it.
+fn needs_sodium(mods: &Path, registry: &[Desc]) -> bool {
+    player_mod_needs(mods, registry).iter().any(|m| ["sodium", "sodium-extra", "reeses-sodium-options", "iris"].contains(&m.as_str()))
+}
+
+/// [`metal_left_out`] from the saved state, for the Mods tab.
+pub fn left_out_for_metal(state: &Value, game_version: &str, loader: &str) -> Vec<String> {
+    let rows: Vec<Desc> = state["coreMods"].as_array().map(|a| a.iter().map(Desc::from).collect()).unwrap_or_default();
+    let on: Vec<String> = rows.iter().filter(|d| d.enabled).map(|d| d.id.clone()).collect();
+    metal_left_out(&rows, &on, &Profile { name: String::new(), game_version: game_version.into(), mod_loader: loader.into(), java_major: 0 })
+}
+
 fn matches_profile(d: &Desc, profile: &Profile) -> bool {
     if !d.versions.is_empty() && !d.versions.contains(&profile.game_version) {
         return false;
@@ -1369,6 +1449,16 @@ const ON_DEMAND_LIBS: [(&str, &str); 2] =
 
 /// Which on-demand library rows the player's own (unmanaged) jars need. Fzzy Config itself needs Kotlin.
 fn on_demand_needed(mods: &Path, registry: &[Desc]) -> Vec<String> {
+    let wanted = player_mod_needs(mods, registry);
+    let mut rows: Vec<String> = ON_DEMAND_LIBS.iter().filter(|(_, m)| wanted.iter().any(|w| w == m)).map(|(r, _)| r.to_string()).collect();
+    if rows.iter().any(|r| r == ON_DEMAND_LIBS[0].0) && !rows.iter().any(|r| r == ON_DEMAND_LIBS[1].0) {
+        rows.push(ON_DEMAND_LIBS[1].0.to_string());
+    }
+    rows
+}
+
+/// The mod ids the player's own (unmanaged) jars list under `depends`.
+fn player_mod_needs(mods: &Path, registry: &[Desc]) -> Vec<String> {
     let mut wanted: Vec<String> = vec![];
     if mods.is_dir() {
         for jar in glob_jars(mods).unwrap_or_default() {
@@ -1383,11 +1473,7 @@ fn on_demand_needed(mods: &Path, registry: &[Desc]) -> Vec<String> {
             }
         }
     }
-    let mut rows: Vec<String> = ON_DEMAND_LIBS.iter().filter(|(_, m)| wanted.iter().any(|w| w == m)).map(|(r, _)| r.to_string()).collect();
-    if rows.iter().any(|r| r == ON_DEMAND_LIBS[0].0) && !rows.iter().any(|r| r == ON_DEMAND_LIBS[1].0) {
-        rows.push(ON_DEMAND_LIBS[1].0.to_string());
-    }
-    rows
+    wanted
 }
 
 /// The mod ids a jar's fabric.mod.json lists under `depends` (map keys).
@@ -1665,7 +1751,53 @@ mod tests {
         std::fs::remove_file(dir.join("players-mod.jar")).unwrap();
         fabric_jar(&dir.join("kt-mod.jar"), r#"{"id":"kt","depends":{"fabric-language-kotlin":"*"}}"#);
         assert_eq!(on_demand_needed(&dir, &registry), vec!["perf12111-fabric-language-kotlin".to_string()]);
+        assert!(!needs_sodium(&dir, &registry));
+        fabric_jar(&dir.join("sodium-addon.jar"), r#"{"id":"addon","depends":{"sodium":"*"}}"#);
+        assert!(needs_sodium(&dir, &registry), "the player's own mod keeps Sodium in");
+        assert!(!draws_own_terrain(&dir.join("sodium-addon.jar")));
+        let own = dir.join("own.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&own).unwrap());
+        zip.start_file("sourclient-own-terrain", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.finish().unwrap();
+        assert!(draws_own_terrain(&own));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ciderlight_keeps_sodium_and_its_family_out_of_263() {
+        let row = |id: &str, ver: &str, deps: &[&str]| {
+            Desc::from(&serde_json::json!({ "id": id, "supportedMcVersions": [ver], "loaderType": "fabric", "dependencies": deps }))
+        };
+        let rows = vec![
+            row("mac263-ciderlight", "26.3", &[]),
+            row("perf263-sodium", "26.3", &[]),
+            row("perf263-sodium-extra", "26.3", &["perf263-sodium"]),
+            row("perf263-reeses-sodium-options", "26.3", &["perf263-sodium"]),
+            row("perf263-iris", "26.3", &["perf263-sodium"]),
+            row("perf263-lithium", "26.3", &[]),
+            row("perf263-walksylib", "26.3", &[]),
+            row("perf263-complete-shield-fixes", "26.3", &["perf263-walksylib"]),
+            row("perf12111-sodium", "1.21.11", &[]),
+        ];
+        let p263 = Profile { name: "Survival".into(), game_version: "26.3".into(), mod_loader: "fabric".into(), java_major: 25 };
+        let all: Vec<String> = rows.iter().map(|d| d.id.clone()).collect();
+        let mut out = metal_left_out(&rows, &all, &p263);
+        out.sort();
+        assert_eq!(
+            out,
+            ["perf263-complete-shield-fixes", "perf263-iris", "perf263-reeses-sodium-options", "perf263-sodium", "perf263-sodium-extra", "perf263-walksylib"]
+        );
+
+        // Ciderlight switched off: Sodium comes back (26.3 on OpenGL).
+        let no_cider: Vec<String> = all.iter().filter(|id| *id != "mac263-ciderlight").cloned().collect();
+        assert!(metal_left_out(&rows, &no_cider, &p263).is_empty());
+        // Our own terrain: only Sodium's family goes, and only for that version.
+        let mut own = with_dependents(&rows, &p263, &["-sodium"]);
+        own.sort();
+        assert_eq!(own, ["perf263-iris", "perf263-reeses-sodium-options", "perf263-sodium", "perf263-sodium-extra"]);
+        // 1.21.11 never has Ciderlight in it.
+        let p12111 = Profile { name: "M".into(), game_version: "1.21.11".into(), mod_loader: "fabric".into(), java_major: 21 };
+        assert!(metal_left_out(&rows, &all, &p12111).is_empty());
     }
 
     #[test]

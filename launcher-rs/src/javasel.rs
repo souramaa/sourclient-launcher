@@ -68,15 +68,11 @@ pub fn choose_logged(inp: &Inputs, probe: &mut Probe, log: &mut Vec<String>) -> 
     } else {
         // Java 21 for 1.8.9 (the profile's opt-in); every failure falls through to Java 8.
         let mut modern = None;
-        // Apple chip: 1.8.9 runs native on Java 8 (Zulu arm64 + arm64 LWJGL 2 natives). Its Java 21 path has
-        // never run on a Mac, so it stays off there until it is tested.
-        let modern_ok = !crate::armlwjgl::APPLE_CHIP;
-        if (profile_major == 21 || profile_major == 17) && !modern_ok {
-            log.push("Java 21 for 1.8.9 is not available on an Apple-chip Mac yet; launching on Java 8 (native Apple chip).".into());
-        }
-        if modern_ok && (profile_major == 21 || profile_major == 17) {
+        // Apple chip too: Temurin 21 arm64 + the same arm64 LWJGL 2 natives as Java 8. A crash
+        // before the menu moves the profile back to Java 8 (play.rs), and "Run on Java 21" off picks Java 8 (Zulu).
+        if profile_major == 21 || profile_major == 17 {
             if stage_modern_189(inp.modern_bundle, inp.data_dir)?.is_some() {
-                if let Some(found) = probe.find_major(inp, 21).filter(|p| is_absolute_file(p)) {
+                if let Some(found) = probe.find_major(inp, 21).filter(|p| is_absolute_file(p) && natives_cpu_matches(p)) {
                     log.push(format!("1.8.9 on Java 21 (this profile's choice): {found}"));
                     modern = Some(found);
                 } else if let Some(ready) = managed_ready(inp.data_dir, 21) {
@@ -657,7 +653,13 @@ fn non_blank(s: String, fallback: &str) -> String {
 /// name the CPU. Unreadable (the bare PATH `java` stub) counts as no: the Java 8 the launcher downloads is always
 /// readable. Everywhere else, and for Java 9+, always yes.
 pub fn runs_legacy_natives(exe: &str, major: u32) -> bool {
-    if !cfg!(target_os = "macos") || major > 8 {
+    major > 8 || natives_cpu_matches(exe)
+}
+
+/// The Mach-O check itself, for any Java version: 1.8.9 on Java 21 loads the same LWJGL 2 natives as on Java 8, so an
+/// Intel Java 21 under Rosetta on an Apple chip must be passed over too (the launcher then downloads its own).
+fn natives_cpu_matches(exe: &str) -> bool {
+    if !cfg!(target_os = "macos") {
         return true;
     }
     let path = std::fs::canonicalize(exe).unwrap_or_else(|_| PathBuf::from(exe));

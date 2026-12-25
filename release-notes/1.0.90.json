@@ -1,0 +1,50 @@
+{
+  "date": "2026-10",
+  "summary": "1.8.9: the menus catch up with 1.21.11 - smooth page transitions, an Escape menu editor, Compact Menus, a redone chat page and skin changer - plus fullscreen fixed on scaled laptop screens, a HUD Refresh Rate setting and Duels / TNT Tag additions.",
+  "items": [
+    {
+      "type": "fix",
+      "text": "1.8.9: fullscreen, F11 and borderless now fill the screen on laptops with Windows display scaling (125% / 150%) - they used to show only the top-left part of the game."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: menus fade into each other instead of cutting, lists scroll smoothly and bounce at their ends, scrollbars can be dragged, and search results glide into place."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: Escape Menu Editor - move, swap and remove the Esc menu's buttons (Mod List and Shaders included) from Sour Client Settings or the Customise button on the Esc menu."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: Compact Menus setting packs the settings pages denser, and Icon-Only Buttons shows toolbar buttons as their icon with the name on hover."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: chat page redone - pop-up menus for people and messages, Forward, block and remove with a confirm pop-up, an emoji picker with categories, smoother switching between Chats, Friends and Settings, and names coloured by account."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: skin changer like 1.21.11 - save skins with a heart, Upload a skin opens a file picker, Classic / Slim over the figure, and a live search count."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: cosmetics - show or hide each kind (wings, hats and so on), search and filter custom cloaks, and leader lines on the 3D preview that pass over the figure when the spot faces you."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: server list, singleplayer and resource packs pages tidied up - icon toolbars, folder rows that slide open, a preview card that follows you between packs, and a Hide Incompatible Packs setting."
+    },
+    {
+      "type": "perf",
+      "text": "1.8.9: HUD Refresh Rate under Performance Tweaks (follows your FPS mode unless you pick one), and several smaller speed-ups ported from 1.21.11."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: Duels shows your opponent's stats when the duel starts, and TNT Tag counts down to the next round."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: the welcome tour has a frosted look, the HUD editor's gear and X stay on screen at the edges, and many smaller menu fixes."
+    }
+  ]
+}

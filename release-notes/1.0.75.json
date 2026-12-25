@@ -1,0 +1,58 @@
+{
+  "date": "2026-10",
+  "summary": "Smoother FPS in busy lobbies, Spotify covers that slide with the song, and a much better Minemen Utils.",
+  "items": [
+    {
+      "type": "perf",
+      "text": "Launcher: if you had typed your own JVM arguments, the tuned garbage collector was switched off and the game paused for up to 70 ms every few seconds. The tuned settings now always apply unless you choose a collector yourself."
+    },
+    {
+      "type": "perf",
+      "text": "1.8.9: Other players' capes are far cheaper to draw. In a full Bed Wars lobby they went from a quarter of every frame to about a twentieth."
+    },
+    {
+      "type": "perf",
+      "text": "1.8.9: Item frames are drawn much faster (a wall of 80 went from 300 to over 1,100 FPS)."
+    },
+    {
+      "type": "perf",
+      "text": "1.8.9: Lighting catch-up after lots of blocks change no longer takes half of every frame at high FPS."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: Spotify: the album cover now slides with the song name when the song changes."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: Minemen Utils looks up your real opponent (it used to pick players from earlier matches), shows the stats for the mode you are playing (detected, or one you choose), lets you pick which stats go in the chat line and keeps the rest in the hover card. Duels work too, and lookups are spaced out so you are no longer kicked for spam."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: The Respawn Timer and Spawn Protection Timer now live inside Minemen Utils, and can also time your own respawn and spawn protection."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: Kill Messages has a preview at the top of its page showing what every kind of line will look like, including rows that are off."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: Dropdowns on the mods page always take your click instead of clicking whatever is behind them."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: While nicked, your own messages in the pre-game lobby no longer look you up."
+    },
+    {
+      "type": "change",
+      "text": "1.8.9: The title screen logo has its text back, closer to the lime, the connecting screen logo is tighter, and the Sour mark next to name tags is centred."
+    },
+    {
+      "type": "fix",
+      "text": "Custom cloaks: a very large picture no longer runs the game out of memory; pictures are kept at up to 2048 px."
+    },
+    {
+      "type": "change",
+      "text": "1.21.11: C2ME and ScalableLux are now off by default for new profiles (they only helped single-player world generation and added CPU threads). You can still turn them on in the mod list."
+    }
+  ]
+}

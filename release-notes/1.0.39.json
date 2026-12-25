@@ -1,0 +1,12 @@
+{
+  "date": "2026-10",
+  "summary": "Fixes joining servers after you change your Minecraft name, a crash some texture packs caused, and sideways cape photos. Adds a Spotify bar length setting and a party timing setting.",
+  "items": [
+    { "type": "fix", "text": "Changed your Minecraft username? The launcher now picks up the new name the next time you press Play. Before, servers answered \"failed to authenticate\" for up to a day after a rename." },
+    { "type": "fix", "text": "Fixed a crash some texture packs caused as soon as a bed came into view." },
+    { "type": "fix", "text": "Custom capes: photos taken on a phone no longer come out sideways, and images up to 512 KB are accepted." },
+    { "type": "feat", "text": "Ctrl+Backspace deletes a whole word in the in-game search and text boxes." },
+    { "type": "feat", "text": "Spotify: Progress Bar Length. Set how long the progress line is, so it stays the same size for every song." },
+    { "type": "feat", "text": "Lobby Announcer: a Party Timing Window setting, for when parties are being missed or strangers are being called a party. Parties are also picked out of lobbies that fill up quickly, where nothing was announced before." }
+  ]
+}

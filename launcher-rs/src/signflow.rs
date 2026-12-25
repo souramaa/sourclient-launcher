@@ -212,7 +212,7 @@ pub fn code_from_pasted(raw: &str) -> Result<String, String> {
     let url = raw.trim().trim_matches(|c| c == '"' || c == '\'' || c == '<' || c == '>');
     let lower = url.to_ascii_lowercase();
     let Some(at) = lower.find("oauth20_desktop.srf") else {
-        return Err("That is not the right address. After signing in the page goes blank: copy the address of THAT page (it starts with https://login.live.com/oauth20_desktop.srf).".into());
+        return Err("That isn’t the right address. Copy the address of the blank page you get after signing in. It starts with https://login.live.com/oauth20_desktop.srf.".into());
     };
     let host_ok = lower[..at] == *"https://login.live.com/" || lower[..at] == *"login.live.com/";
     if !host_ok {
@@ -225,7 +225,7 @@ pub fn code_from_pasted(raw: &str) -> Result<String, String> {
         return Ok(code);
     }
     match get("error") {
-        Some(e) if e == "access_denied" => Err("You said no on the Microsoft page, so nothing changed.".into()),
+        Some(e) if e == "access_denied" => Err("Sign-in was declined on the Microsoft page.".into()),
         Some(e) => Err(format!("Microsoft sign-in failed: {}", get("error_description").filter(|d| !d.trim().is_empty()).unwrap_or(e))),
         None => Err("That address has no sign-in code in it yet. Copy it once the page has gone blank.".into()),
     }
@@ -734,10 +734,10 @@ mod tests {
     fn a_pasted_address_gives_its_code_or_says_why() {
         assert_eq!(code_from_pasted(" https://login.live.com/oauth20_desktop.srf?code=M.C5_B%2B1&lc=1033 "), Ok("M.C5_B+1".into()));
         assert_eq!(code_from_pasted("\"https://login.live.com/oauth20_desktop.srf?lc=1033&code=M.X#\""), Ok("M.X".into()));
-        assert!(code_from_pasted("https://login.live.com/oauth20_desktop.srf?error=access_denied").unwrap_err().contains("said no"));
+        assert!(code_from_pasted("https://login.live.com/oauth20_desktop.srf?error=access_denied").unwrap_err().contains("declined"));
         assert!(code_from_pasted("https://login.live.com/oauth20_desktop.srf?lc=1033").unwrap_err().contains("no sign-in code"));
         assert!(code_from_pasted("https://evil.example/login.live.com/oauth20_desktop.srf?code=1").unwrap_err().contains("not from login.live.com"));
-        assert!(code_from_pasted("hello").unwrap_err().contains("not the right address"));
+        assert!(code_from_pasted("hello").unwrap_err().contains("the right address"));
     }
 
     #[test]

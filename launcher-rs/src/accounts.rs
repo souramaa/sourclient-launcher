@@ -44,6 +44,7 @@ async fn switch(app: &AppHandle, id: &str) -> Result<String, String> {
     }
     let patch = hub.set(&["activeAccountId"], json!(id)).map_err(|e| format!("500: could not save: {e}"))?;
     let _ = patch;
+    crate::cloak::follow_account(app).await;
     let stored = hub.get(&["accounts"]).and_then(|v| v.as_array().and_then(|l| l.iter().find(|a| a["id"].as_str() == Some(id)).cloned()));
     if let Some(stored) = stored {
         crate::launchsession::refresh_in_background(app, &stored);

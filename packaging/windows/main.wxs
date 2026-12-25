@@ -117,9 +117,23 @@
       <CustomAction Id="JpSetARPURLUPDATEINFO" Property="ARPURLUPDATEINFO" Value="$(var.JpUpdateURL)" />
     <?endif?>
 
+    <!--
+      SOURCLIENT: the Apps & features icon.
+      jpackage's JpIcon is the LAUNCHER EXECUTABLE (WinMsiBundler: installerIcon = launchersDirectory/<name>.exe),
+      and an <Icon> embeds its whole SourceFile in the MSI. For a Java launcher that is ~100 KB; the Rust
+      SourClient.exe is 20 MB, so every MSI - the full installer AND the update delta's MSI blob - carried a second
+      copy of it (Icon.JpARPPRODUCTICON = 20,348,928 bytes in 1.2.11). That 20 MB also pushed the delta over
+      UpdateDelta's 70% cut, so updates fell back to the full installer. package-msi.ps1 sets SOUR_ARP_ICON to
+      SourClient.ico; the old line stays as the fallback for a build that does not.
+    -->
+    <?ifdef env.SOUR_ARP_ICON ?>
+    <Property Id="ARPPRODUCTICON" Value="JpARPPRODUCTICON"/>
+    <Icon Id="JpARPPRODUCTICON" SourceFile="$(env.SOUR_ARP_ICON)"/>
+    <?else?>
     <?ifdef JpIcon ?>
     <Property Id="ARPPRODUCTICON" Value="JpARPPRODUCTICON"/>
     <Icon Id="JpARPPRODUCTICON" SourceFile="$(var.JpIcon)"/>
+    <?endif?>
     <?endif?>
 
     <!--

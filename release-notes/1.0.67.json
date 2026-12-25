@@ -1,0 +1,14 @@
+{
+  "date": "2026-10",
+  "summary": "1.21.11: AppleSkin's saturation outline is back with the HUD cache on, and lobbies full of floating text run faster.",
+  "items": [
+    {
+      "type": "fix",
+      "text": "1.21.11: AppleSkin's gold saturation outline on the hunger bar was missing while the HUD cache (Gnetum) was on. It shows again."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: invisible armor stands that only carry a line of floating text (holograms, leaderboards) are no longer processed as full bodies. Lobbies with many of them draw faster."
+    }
+  ]
+}

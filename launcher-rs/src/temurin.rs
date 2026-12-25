@@ -1,8 +1,8 @@
-//! A self-contained Eclipse Temurin JRE fetched from Adoptium when no suitable Java is installed, kept under
+//! A self-contained JRE fetched from Azul (Zulu) or Adoptium (Temurin) when no suitable Java is installed, kept under
 //! `<dataDir>/runtimes/temurin-<major>/` with a `.ready` marker. Ask `{major, dataDir}` (run.rs, during a launch).
 //! Answers `{java}` or `{error}` (the launch fails with it); Err = a malformed ask.
 //!
-//! Windows gets Adoptium's zip; Linux gets its tar.gz, unpacked by the system `tar` so the executable bits and the
+//! Windows gets the zip; Linux gets the tar.gz, unpacked by the system `tar` so the executable bits and the
 //! JRE's own symlinks survive (a zip extract would lose both).
 
 use crate::http::Client;
@@ -74,10 +74,39 @@ fn adoptium_package(text: &str) -> Option<(String, String)> {
     let v: Value = serde_json::from_str(text).ok()?;
     v.as_array()?.iter().find_map(|a| {
         let pkg = &a["binary"]["package"];
-        let link = pkg["link"].as_str()?.trim().to_string();
-        let sha = pkg["checksum"].as_str()?.trim().to_lowercase();
-        (link.starts_with("https://") && sha.len() == 64 && sha.chars().all(|c| c.is_ascii_hexdigit())).then_some((link, sha))
+        sane_package(pkg["link"].as_str()?, pkg["checksum"].as_str()?)
     })
+}
+
+/// Azul's package query, asked first: Adoptium took its API offline after its release secrets
+/// leaked, and its SHA-256 comes from that same API. Adoptium is the backup (Azul has no Java 8 for Windows on ARM).
+fn azul_url(major: i64, os: &str, arch: &str, ext: &str) -> String {
+    let os = match os {
+        "mac" => "macos",
+        "linux" => "linux-glibc",
+        other => other,
+    };
+    format!("https://api.azul.com/metadata/v1/zulu/packages/?java_version={major}&os={os}&arch={arch}&archive_type={ext}&java_package_type=jre&javafx_bundled=false&crac_supported=false&latest=true&release_status=ga&availability_types=CA&include_fields=sha256_hash&page_size=5")
+}
+
+/// (link, sha256) of the first package in an Azul answer, newest first; the same rules as `adoptium_package`.
+fn azul_package(text: &str) -> Option<(String, String)> {
+    let v: Value = serde_json::from_str(text).ok()?;
+    v.as_array()?.iter().find_map(|p| sane_package(p["download_url"].as_str()?, p["sha256_hash"].as_str()?))
+}
+
+fn sane_package(link: &str, sha: &str) -> Option<(String, String)> {
+    let (link, sha) = (link.trim().to_string(), sha.trim().to_lowercase());
+    (link.starts_with("https://") && sha.len() == 64 && sha.chars().all(|c| c.is_ascii_hexdigit())).then_some((link, sha))
+}
+
+/// One vendor's package list, downloaded to `meta` and read with `parse`.
+fn listed(net: &dyn Net, url: &str, meta: &Path, vendor: &str, parse: fn(&str) -> Option<(String, String)>) -> Result<(String, String), String> {
+    let _ = fs::remove_file(meta);
+    net.download(url, meta)?;
+    let text = fs::read_to_string(meta).map_err(|e| format!("{}: {e}", meta.display()));
+    let _ = fs::remove_file(meta);
+    parse(&text?).ok_or_else(|| format!("{vendor} did not list a Java runtime with a checksum ({url})"))
 }
 
 pub fn ensure_runtime(net: &dyn Net, major: i64, data_dir: &Path, arch: &str, log: &mut dyn FnMut(String)) -> Result<PathBuf, String> {
@@ -100,23 +129,29 @@ pub fn ensure_runtime(net: &dyn Net, major: i64, data_dir: &Path, arch: &str, lo
         ("linux", "tar.gz")
     };
     let dir = runtime_dir(major);
-    // Temurin: the package's link AND its SHA-256 come from Adoptium's assets API first, and the archive is checked
+    // The package's link AND its SHA-256 come from the vendor's package API first, and the archive is checked
     // against that before it is unpacked (it used to be the binary redirect with no check).
+    // Only a failed listing moves on to Adoptium: an archive that fails its checksum stays an error. The folder
+    // keeps its `temurin-<major>` name whichever vendor filled it, because javasel looks there.
+    let mut vendor = "Azul Zulu";
     let (url, want_sha) = if zulu8(major) {
         (ZULU8_ARM_URL.to_string(), ZULU8_ARM_SHA256.to_string())
     } else {
         let meta = root.join(format!("{dir}.assets.json"));
-        let _ = fs::remove_file(&meta);
-        net.download(&assets_url(major, os, arch), &meta)?;
-        let text = fs::read_to_string(&meta).map_err(|e| format!("{}: {e}", meta.display()));
-        let _ = fs::remove_file(&meta);
-        adoptium_package(&text?).ok_or_else(|| format!("Adoptium did not list a Java {major} JRE for {os}/{arch} with a checksum; not downloading it."))?
+        match listed(net, &azul_url(major, os, arch, ext), &meta, vendor, azul_package) {
+            Ok(package) => package,
+            Err(why) => {
+                log(format!("Azul Zulu is not available ({why}). Trying Eclipse Temurin..."));
+                vendor = "Eclipse Temurin";
+                listed(net, &assets_url(major, os, arch), &meta, vendor, adoptium_package).map_err(|e| format!("{why}; {e}"))?
+            }
+        }
     };
     let archive = root.join(format!("{dir}.{ext}"));
     if zulu8(major) {
         log(format!("No Java {major} found \u{2014} downloading Azul Zulu {major} (Apple chip)..."));
     } else {
-        log(format!("No Java {major} found \u{2014} downloading Eclipse Temurin {major} ({os}/{arch})..."));
+        log(format!("No Java {major} found \u{2014} downloading {vendor} {major} ({os}/{arch})..."));
     }
     let _ = fs::remove_file(&archive);
     // A "Downloading x..." line, then .part -> SHA-256 check -> rename.
@@ -229,14 +264,14 @@ mod tests {
         calls: Mutex<Vec<String>>,
     }
 
-    const PKG_LINK: &str = "https://github.com/adoptium/temurin-binaries/jre.archive";
+    const PKG_LINK: &str = "https://cdn.azul.com/zulu/bin/jre.archive";
 
     impl Net for FakeNet {
-        /// The assets query answers with a package whose checksum is the archive's own; anything else is the archive.
+        /// The package query answers with a package whose checksum is the archive's own; anything else is the archive.
         fn download(&self, url: &str, target: &Path) -> Result<(), String> {
             self.calls.lock().unwrap().push(url.into());
-            if url.contains("/v3/assets/") {
-                let body = json!([{ "binary": { "package": { "link": PKG_LINK, "checksum": crate::cloakfiles::sha256_hex(&self.zip) } } }]);
+            if url.starts_with("https://api.azul.com/") {
+                let body = json!([{ "download_url": PKG_LINK, "sha256_hash": crate::cloakfiles::sha256_hex(&self.zip) }]);
                 return fs::write(target, body.to_string()).map_err(|e| e.to_string());
             }
             fs::write(target, &self.zip).map_err(|e| e.to_string())
@@ -253,14 +288,46 @@ mod tests {
         assert_eq!(adoptium_package("not json"), None);
     }
 
+    /// With one vendor's API offline (Adoptium's, that day) no new player could start the game.
     #[cfg(windows)]
     #[test]
-    fn a_download_that_does_not_match_adoptiums_checksum_is_not_installed() {
+    fn adoptium_serves_the_runtime_when_azul_is_offline() {
+        const TEMURIN: &str = "https://github.com/adoptium/jre.zip";
+        struct Offline {
+            zip: Vec<u8>,
+            sha: String,
+        }
+        impl Net for Offline {
+            fn download(&self, url: &str, target: &Path) -> Result<(), String> {
+                let body = match url {
+                    u if u.contains("azul.com") => return Err("Download failed for x (HTTP 403)".into()),
+                    u if u.contains("/v3/assets/") => json!([{ "binary": { "package": { "link": TEMURIN, "checksum": self.sha } } }]).to_string().into_bytes(),
+                    TEMURIN => self.zip.clone(),
+                    other => panic!("unexpected {other}"),
+                };
+                fs::write(target, body).map_err(|e| e.to_string())
+            }
+        }
+        let d = temp("backup");
+        let zip = zip_of(&[("jdk-21-jre/bin/java.exe", b"exe")]);
+        let bad = Offline { zip: zip.clone(), sha: "00".repeat(32) };
+        assert!(ensure_runtime(&bad, 21, &d, "x64", &mut |_| {}).unwrap_err().contains("checksum"));
+        assert!(!d.join("runtimes/temurin-21").exists());
+        let good = Offline { sha: crate::cloakfiles::sha256_hex(&zip), zip };
+        let java = ensure_runtime(&good, 21, &d, "x64", &mut |_| {}).unwrap();
+        assert_eq!(java, d.join("runtimes/temurin-21/jdk-21-jre/bin/java.exe"));
+        assert!(d.join("runtimes/temurin-21/.ready").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_download_that_does_not_match_its_checksum_is_not_installed() {
         struct Lying;
         impl Net for Lying {
             fn download(&self, url: &str, target: &Path) -> Result<(), String> {
-                let body = if url.contains("/v3/assets/") {
-                    json!([{ "binary": { "package": { "link": PKG_LINK, "checksum": "00".repeat(32) } } }]).to_string().into_bytes()
+                let body = if url.starts_with("https://api.azul.com/") {
+                    json!([{ "download_url": PKG_LINK, "sha256_hash": "00".repeat(32) }]).to_string().into_bytes()
                 } else {
                     b"tampered".to_vec()
                 };
@@ -303,9 +370,9 @@ mod tests {
         let mut lines = vec![];
         let java = ensure_runtime(&net, 8, &d, "x64", &mut |l| lines.push(l)).unwrap();
         assert_eq!(java, d.join("runtimes/temurin-8/jdk8u492-b09-jre/bin/java.exe"));
-        assert_eq!(net.calls.lock().unwrap()[0], "https://api.adoptium.net/v3/assets/latest/8/hotspot?architecture=x64&image_type=jre&os=windows&vendor=eclipse");
+        assert_eq!(net.calls.lock().unwrap()[0], azul_url(8, "windows", "x64", "zip"));
         assert_eq!(net.calls.lock().unwrap()[1], PKG_LINK);
-        assert_eq!(lines[0], "No Java 8 found \u{2014} downloading Eclipse Temurin 8 (windows/x64)...");
+        assert_eq!(lines[0], "No Java 8 found \u{2014} downloading Azul Zulu 8 (windows/x64)...");
         assert_eq!(lines.last().unwrap(), &format!("Java 8 runtime ready: {}", java.display()));
         assert_eq!(fs::read_to_string(d.join("runtimes/temurin-8/.ready")).unwrap(), "temurin-8\n");
         assert!(!d.join("runtimes/temurin-8.zip").exists(), "the archive is removed");
@@ -359,9 +426,9 @@ mod tests {
         let m = if crate::armlwjgl::APPLE_CHIP { 11 } else { 8 };
         let java = ensure_runtime(&net, m, &d, "x64", &mut |l| lines.push(l)).unwrap();
         assert_eq!(java, d.join(format!("runtimes/temurin-{m}/{inner}/bin/java")));
-        assert_eq!(net.calls.lock().unwrap()[0], format!("https://api.adoptium.net/v3/assets/latest/{m}/hotspot?architecture=x64&image_type=jre&os={os}&vendor=eclipse"));
+        assert_eq!(net.calls.lock().unwrap()[0], azul_url(m, os, "x64", "tar.gz"));
         assert_eq!(net.calls.lock().unwrap()[1], PKG_LINK);
-        assert_eq!(lines[0], format!("No Java {m} found \u{2014} downloading Eclipse Temurin {m} ({os}/x64)..."));
+        assert_eq!(lines[0], format!("No Java {m} found \u{2014} downloading Azul Zulu {m} ({os}/x64)..."));
         assert!(fs::metadata(&java).unwrap().permissions().mode() & 0o111 != 0, "java must stay executable");
         assert!(!d.join(format!("runtimes/temurin-{m}.tar.gz")).exists(), "the archive is removed");
         assert_eq!(ensure_runtime(&net, m, &d, "x64", &mut |_| {}).unwrap(), java);
@@ -393,6 +460,27 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
     }
 
+    /// The real client with one vendor refused.
+    struct Without(Client, &'static str);
+    impl Net for Without {
+        fn download(&self, url: &str, target: &Path) -> Result<(), String> {
+            if url.contains(self.1) { Err("refused by the test".into()) } else { self.0.download_to(url, target) }
+        }
+    }
+
+    /// Opt-in: SOUR_LIVE_AZUL=<major> takes that JRE from Azul for real and runs it.
+    #[test]
+    fn live_azul() {
+        let Some(major) = std::env::var("SOUR_LIVE_AZUL").ok().and_then(|v| v.parse::<i64>().ok()) else { return };
+        let d = temp(&format!("live-azul-{major}"));
+        let java = ensure_runtime(&Without(Client::new().unwrap(), "adoptium"), major, &d, &arch(), &mut |l| println!("{l}")).unwrap();
+        let out = std::process::Command::new(&java).arg("-version").output().unwrap();
+        let text = String::from_utf8_lossy(&out.stderr);
+        println!("{text}");
+        assert!(out.status.success() && text.contains("Zulu") && text.contains("64-Bit"), "{text}");
+        let _ = fs::remove_dir_all(&d);
+    }
+
     /// Opt-in: SOUR_LIVE_TEMURIN=1 downloads a real Temurin 8 JRE (~40 MB) into a temp dir and runs `java -version`.
     #[test]
     fn live_temurin_8() {
@@ -401,7 +489,7 @@ mod tests {
         }
         let d = temp("live");
         let started = std::time::Instant::now();
-        let java = ensure_runtime(&Client::new().unwrap(), 8, &d, &arch(), &mut |l| println!("{l}")).unwrap();
+        let java = ensure_runtime(&Without(Client::new().unwrap(), "azul.com"), 8, &d, &arch(), &mut |l| println!("{l}")).unwrap();
         println!("ready in {} ms", started.elapsed().as_millis());
         let out = std::process::Command::new(&java).arg("-version").output().unwrap();
         let text = String::from_utf8_lossy(&out.stderr);

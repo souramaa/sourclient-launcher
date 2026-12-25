@@ -1,0 +1,26 @@
+{
+  "date": "2026-10",
+  "summary": "HUD modules snap to each other in the editor, long Spotify titles scroll, a Fullbright fix, and the website and store pictures have a new look.",
+  "items": [
+    {
+      "type": "feature",
+      "text": "1.8.9: in the HUD editor, a module you drag now snaps to the edges and centre of the modules near it. New toggle under HUD Snap, Snap To Other Modules, on by default."
+    },
+    {
+      "type": "feature",
+      "text": "1.8.9: Spotify widget, long song and artist names scroll inside a fixed-width box instead of stretching it. New slider Scroll Long Names, 24 letters by default, 0 turns it off."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: Fullbright is now applied every time the game rebuilds its light table, which should fix nights staying dark under some resource packs."
+    },
+    {
+      "type": "fix",
+      "text": "Launcher: glasses in the cosmetics viewer keep their lenses on skins that have no second head layer."
+    },
+    {
+      "type": "change",
+      "text": "The website has a new look, and every wings and accessory picture in the store has been redrawn on a player with a coloured backdrop."
+    }
+  ]
+}

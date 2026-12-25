@@ -26,7 +26,7 @@ pub const PUBLIC_KEY_B64: &str = "MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAot
 /// Where a check reads the latest release: one signed manifest per platform, same key and same signed fields.
 #[cfg(windows)]
 const DEFAULT_MANIFEST: &str = "https://updates.sourclient.com/launcher/latest.json";
-// macOS has no release leg yet: this URL 404s, so a Mac build never offers an update (and never the AppImage).
+// A Mac leg of its own (tools/write-mac-manifest.mjs): a dmg. 404 there = no update offered.
 #[cfg(target_os = "macos")]
 const DEFAULT_MANIFEST: &str = "https://updates.sourclient.com/launcher/macos/latest.json";
 #[cfg(not(any(windows, target_os = "macos")))]
@@ -158,6 +158,19 @@ static READY_INSTALLER: std::sync::Mutex<Option<(PathBuf, String)>> = std::sync:
 /// pushes its own answer, so a skipped one loses nothing.
 static CHECKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Where to look. Absent = the shipped default; present-but-blank = off; any of OUR addresses = this system's own.
+/// The last one matters: default-state.json writes the Windows address into every new state.json, so on a Mac or Linux
+/// the saved value named the Windows installer, validly signed - and Linux would have put that .exe in the AppImage's
+/// place.
+fn manifest_url(saved: &Value) -> String {
+    let url = match saved {
+        Value::Null => return DEFAULT_MANIFEST.to_string(),
+        v => v.as_str().unwrap_or("").trim(),
+    };
+    let ours = url.strip_prefix("https://updates.sourclient.com/launcher/");
+    if matches!(ours, Some("latest.json" | "macos/latest.json" | "linux/latest.json")) { DEFAULT_MANIFEST } else { url }.to_string()
+}
+
 /// Whether to check at all, and the check's inputs. A dev build
 /// is any exe not named `SourClient.exe` (cargo's `sourclient-launcher.exe`); a checkout is an exe with
 /// `launcher-rs/Cargo.toml` and `.git` beside it (the repo-root launcher). Neither has an install for the updater to replace.
@@ -165,18 +178,17 @@ pub fn shell_facts(app: &tauri::AppHandle) -> Value {
     use tauri::Manager;
     let settings = app.state::<crate::state::StateHub>().get(&["settings"]).unwrap_or(Value::Null);
     let current = crate::meinfo::VERSION;
-    // Absent = the shipped default; present-but-blank = off.
-    let url = match &settings["launcherUpdateManifestUrl"] {
-        Value::Null => DEFAULT_MANIFEST.to_string(),
-        v => v.as_str().unwrap_or("").trim().to_string(),
-    };
+    let url = manifest_url(&settings["launcherUpdateManifestUrl"]);
     let exe = std::env::current_exe().ok();
     #[cfg(windows)]
     let packaged = exe.as_ref().filter(|e| e.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("SourClient.exe")));
     // Linux: the AppImage file itself is what an update replaces (its runtime sets $APPIMAGE); the exe inside
     // lives in a read-only mount. No AppImage = a dev or distro-packaged run, which has nothing to replace.
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     let packaged = apply::appimage();
+    // macOS: the .app itself (macapp.rs). A cargo build is not in one.
+    #[cfg(target_os = "macos")]
+    let packaged = macapp::running();
     #[cfg(not(windows))]
     let packaged = packaged.as_ref();
     let checkout = exe.as_ref().and_then(|e| e.parent()).is_some_and(|d| d.join("launcher-rs").join("Cargo.toml").is_file() && d.join(".git").exists());
@@ -187,7 +199,11 @@ pub fn shell_facts(app: &tauri::AppHandle) -> Value {
     } else if packaged.is_none() || checkout {
         Some("Running from a dev checkout - the updater has nothing to replace.")
     } else {
-        None
+        #[cfg(target_os = "macos")]
+        let blocked = packaged.and_then(|b| macapp::blocked(b));
+        #[cfg(not(target_os = "macos"))]
+        let blocked = None;
+        blocked
     };
     if let Some(message) = skip {
         return json!({ "current": current, "run": false, "message": message });
@@ -611,6 +627,8 @@ fn safe_file_name(version: &str, url: &str) -> String {
         ".msi"
     } else if lower.ends_with(".appimage") {
         ".AppImage"
+    } else if lower.ends_with(".dmg") {
+        ".dmg"
     } else {
         ".exe"
     };
@@ -923,7 +941,7 @@ pub fn prune_installed(dir: &Path, current: &str) -> usize {
         } else {
             let base = name.strip_suffix(".part").unwrap_or(&name);
             let lower = base.to_ascii_lowercase();
-            let ext = [".msi", ".exe", ".appimage"].into_iter().find(|e| lower.ends_with(e));
+            let ext = [".msi", ".exe", ".appimage", ".dmg"].into_iter().find(|e| lower.ends_with(e));
             if let Some(ext) = ext {
                 base.strip_prefix("SourClient-").map(|v| v[..v.len() - ext.len()].to_string())
             } else {
@@ -967,6 +985,8 @@ pub(crate) fn sha256_file(path: &Path) -> std::io::Result<String> {
 }
 
 pub mod apply;
+#[cfg(target_os = "macos")]
+pub mod macapp;
 
 #[cfg(test)]
 mod tests;

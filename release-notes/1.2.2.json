@@ -1,0 +1,58 @@
+{
+  "date": "2026-11",
+  "summary": "1.8.9: the new in-game menu for everyone, 1% Low FPS, sub-options that fold away, a faster-spinning Propeller Beanie and a fix for the black screen behind pop-ups. Launcher: Quick Join for your singleplayer worlds, plus fixes from your reports.",
+  "items": [
+    {
+      "type": "feat",
+      "text": "1.8.9: the new in-game menu is now the menu for everyone. Mods, Cosmetics, Friends, Profiles and Settings all open in the one window."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: the FPS mod can show your 1% Low and 0.1% Low frame rates, worked out from the slowest frames of the last 10 seconds."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: a setting with its own sub-options gets an arrow. Click it to show them, and they stay tucked away until you do. Searching still shows every match."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: the Propeller Beanie spins faster while you sprint, and every hit you take winds it up more."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9 tab list: each Hypixel game (SkyWars, Duels, Murder Mystery, Build Battle, TNT Tag, TNT Run) has its own set of Level, KDR, WLR and Wins columns, and Columns Follow Gamemode switches them when the game changes."
+    },
+    {
+      "type": "feat",
+      "text": "Launcher: Quick Join lists your newest singleplayer worlds with a Play button that loads the game straight into the world."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: fixed the screen going black behind a pop-up."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: setting GUI Blur to 0 for menus now really turns the blur off behind the in-game menu."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: friend messages no longer pop up when they already show in your chat."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: the inventory logo uses your accent colour with white text."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: removed a developer performance overlay that one key could open by accident."
+    },
+    {
+      "type": "fix",
+      "text": "Launcher: your equipped Gold cloak shows on the Cosmetics figure, a custom background stays after a restart, and the RAM slider uses your PC's real memory."
+    },
+    {
+      "type": "fix",
+      "text": "Launcher: the news card tabs stop spinning when Windows animations are off, and the release story shows the right version."
+    }
+  ]
+}

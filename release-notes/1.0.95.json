@@ -1,0 +1,50 @@
+{
+  "date": "2026-10",
+  "summary": "1.21.11: a minimap and waypoints, smoother and faster frames (especially with shaders and in busy lobbies), and fixes for hitboxes, FOV Changer and Fullbright.",
+  "items": [
+    {
+      "type": "feature",
+      "text": "1.21.11: a minimap (square or round, rotating or north-up, with coordinates) plus waypoints and a world map. Find it in the mods list."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: with a shader pack that does not use normal maps, players, mobs and name tags take much less work to draw. About 11% more FPS in a busy lobby with Chocapic13 Toaster."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: turning the camera makes about 30% less garbage, so fewer small freezes while you move your mouse."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: particles in open air skip their block collision check, and campfire sparks, drips and soul fire work out their lighting once a tick instead of every frame."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: Shader Shadow Range now defaults to 24 blocks: players and mobs further away cast no shadow (they are still drawn). Set it to 0 for no limit."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: Quick Play and a few other features no longer redo their settings work every tick, which removes a small hitch on Hypixel."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: hitboxes are no longer shown on invisible players or mobs unless they wear armour."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: FOV Changer's sprint, speed and slowness FOV now work when Minecraft's FOV Effects slider is at 0."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: turning Fullbright on or off takes effect straight away."
+    },
+    {
+      "type": "feature",
+      "text": "1.21.11: if you also run Essential, its menu buttons now show on Sour Client's main menu."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: the plus-shaped crosshair presets keep their shape at small scales."
+    }
+  ]
+}

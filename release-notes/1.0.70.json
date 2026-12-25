@@ -1,0 +1,14 @@
+{
+  "date": "2026-10",
+  "summary": "1.21.11: signs and floating text displays cost much less to draw.",
+  "items": [
+    {
+      "type": "perf",
+      "text": "1.21.11: the text on signs and text displays is prepared once and reused until it changes. The game used to lay every line out again every frame, and a glowing sign line nine times over. A wall of signs draws up to 70% faster; the picture is unchanged."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: a little less work for every player on screen when nobody nearby wears a Sour accessory."
+    }
+  ]
+}

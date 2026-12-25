@@ -1,0 +1,26 @@
+{
+  "date": "2026-10",
+  "summary": "1.21.11: HUD widgets no longer land on top of each other, and a new Draw Buffer Pool switch for older AMD cards.",
+  "items": [
+    {
+      "type": "feat",
+      "text": "1.21.11: a HUD widget you switch on finds a free spot if its usual place is taken by another widget. Widgets you have already moved are never touched."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11: Performance Tweaks > Draw Buffer Pool (off by default). For graphics cards, mostly older AMD ones, whose usage drops when players or a cloak come into view. Try it if that is you."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: Ping can be placed in the HUD editor in a single-player world."
+    },
+    {
+      "type": "change",
+      "text": "1.21.11: MLG Cobweb, Reach Display, Combo Counter and two 1.7 animation rows are no longer listed. They were made for 1.8 combat."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: hitboxes, chunk borders and waypoint beams cost a little less to draw."
+    }
+  ]
+}

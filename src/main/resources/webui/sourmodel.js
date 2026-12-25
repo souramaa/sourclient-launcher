@@ -339,6 +339,7 @@
       };
     }
     var q = new Array(12), qc = [0, 0, 0, 0];
+    var pq = new Array(12), pc = [0, 0, 0, 0], pu = new Array(8);   // drawPlane's quads (see there)
     function face(a, b, c, d, col, em) {
       q[0] = a[0]; q[1] = a[1]; q[2] = a[2]; q[3] = b[0]; q[4] = b[1]; q[5] = b[2];
       q[6] = c[0]; q[7] = c[1]; q[8] = c[2]; q[9] = d[0]; q[10] = d[1]; q[11] = d[2];
@@ -411,22 +412,36 @@
       var u0 = u[10] / tw, v0 = u[11] / th, u1 = u[12] / tw, v1 = u[13] / th;
       var sh = u[14] <= 0 ? 1 : u[14], em = u[15] > 0.5;
       var fr = scale(0xffffff, sh * lightOf(nx, ny, nz)), bk = scale(0xffffff, sh * lightOf(-nx, -ny, -nz) * 0.9);
-      var up = function (p) { return [p[0] + hx, p[1] + hy, p[2] + hz]; };
-      var dn = function (p) { return [p[0] - hx, p[1] - hy, p[2] - hz]; };
       // a flat plane's back sits a hair behind its front, or the two z-fight (SourCosmeticModel.FLAT_BACK)
-      var bk3 = [hx, hy, hz];
-      if (thick <= 0 && nl > 1e-6) { var fe = FLAT_BACK / nl; bk3 = [nx * fe, ny * fe, nz * fe]; }
-      var back = function (p) { return [p[0] - bk3[0], p[1] - bk3[1], p[2] - bk3[2]]; };
-      out([].concat(up(c[0]), up(c[1]), up(c[2]), up(c[3])), [fr, fr, fr, fr], [u0, v0, u1, v0, u1, v1, u0, v1], em);
-      out([].concat(back(c[3]), back(c[2]), back(c[1]), back(c[0])), [bk, bk, bk, bk], [u0, v1, u1, v1, u1, v0, u0, v0], em);
+      var bkx = hx, bky = hy, bkz = hz;
+      if (thick <= 0 && nl > 1e-6) { var fe = FLAT_BACK / nl; bkx = nx * fe; bky = ny * fe; bkz = nz * fe; }
+      // Written into the reused pq/pc/pu arrays: this runs for every plane of a wing on every frame,
+      // and the old per-corner arrays and [].concat were most of the Cosmetics page's 3D cost. Same sums, same order;
+      // every sink reads the arrays before returning (the fit and lean wrappers copy them).
+      var c0 = c[0], c1 = c[1], c2 = c[2], c3 = c[3];
+      pq[0] = c0[0] + hx; pq[1] = c0[1] + hy; pq[2] = c0[2] + hz; pq[3] = c1[0] + hx; pq[4] = c1[1] + hy; pq[5] = c1[2] + hz;
+      pq[6] = c2[0] + hx; pq[7] = c2[1] + hy; pq[8] = c2[2] + hz; pq[9] = c3[0] + hx; pq[10] = c3[1] + hy; pq[11] = c3[2] + hz;
+      pc[0] = pc[1] = pc[2] = pc[3] = fr;
+      pu[0] = u0; pu[1] = v0; pu[2] = u1; pu[3] = v0; pu[4] = u1; pu[5] = v1; pu[6] = u0; pu[7] = v1;
+      out(pq, pc, pu, em);
+      pq[0] = c3[0] - bkx; pq[1] = c3[1] - bky; pq[2] = c3[2] - bkz; pq[3] = c2[0] - bkx; pq[4] = c2[1] - bky; pq[5] = c2[2] - bkz;
+      pq[6] = c1[0] - bkx; pq[7] = c1[1] - bky; pq[8] = c1[2] - bkz; pq[9] = c0[0] - bkx; pq[10] = c0[1] - bky; pq[11] = c0[2] - bkz;
+      pc[0] = pc[1] = pc[2] = pc[3] = bk;
+      pu[0] = u0; pu[1] = v1; pu[2] = u1; pu[3] = v1; pu[4] = u1; pu[5] = v0; pu[6] = u0; pu[7] = v0;
+      out(pq, pc, pu, em);
       if (thick <= 0 || !self.pixels) return;
-      var dl = [lightOf(-ax, -ay, -az), lightOf(ax, ay, az), lightOf(-bx, -by, -bz), lightOf(bx, by, bz)];
-      wallsFor(self, pi).forEach(function (wl) {
-        var p0 = [c[0][0] + ax * wl[0] + bx * wl[1], c[0][1] + ay * wl[0] + by * wl[1], c[0][2] + az * wl[0] + bz * wl[1]];
-        var p1 = [c[0][0] + ax * wl[2] + bx * wl[3], c[0][1] + ay * wl[2] + by * wl[3], c[0][2] + az * wl[2] + bz * wl[3]];
-        var wc = scale(wl[4], sh * dl[wl[5]] * 0.85);
-        out([].concat(up(p0), up(p1), dn(p1), dn(p0)), [wc, wc, wc, wc], null, em);
-      });
+      var dl0 = lightOf(-ax, -ay, -az), dl1 = lightOf(ax, ay, az), dl2 = lightOf(-bx, -by, -bz), dl3 = lightOf(bx, by, bz);
+      var walls = wallsFor(self, pi);
+      for (var wi = 0; wi < walls.length; wi++) {
+        var wl = walls[wi];
+        var p0x = c0[0] + ax * wl[0] + bx * wl[1], p0y = c0[1] + ay * wl[0] + by * wl[1], p0z = c0[2] + az * wl[0] + bz * wl[1];
+        var p1x = c0[0] + ax * wl[2] + bx * wl[3], p1y = c0[1] + ay * wl[2] + by * wl[3], p1z = c0[2] + az * wl[2] + bz * wl[3];
+        var d = wl[5], wc = scale(wl[4], sh * (d === 0 ? dl0 : d === 1 ? dl1 : d === 2 ? dl2 : dl3) * 0.85);
+        pq[0] = p0x + hx; pq[1] = p0y + hy; pq[2] = p0z + hz; pq[3] = p1x + hx; pq[4] = p1y + hy; pq[5] = p1z + hz;
+        pq[6] = p1x - hx; pq[7] = p1y - hy; pq[8] = p1z - hz; pq[9] = p0x - hx; pq[10] = p0y - hy; pq[11] = p0z - hz;
+        pc[0] = pc[1] = pc[2] = pc[3] = wc;
+        out(pq, pc, null, em);
+      }
     }
     if (this.textureUrl) {
       this.planes.forEach(function (u, pi) {

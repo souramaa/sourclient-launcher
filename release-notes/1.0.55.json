@@ -1,0 +1,122 @@
+{
+  "date": "2026-10",
+  "summary": "Reply, text formatting and emoji pictures in friends chat, reworked wings and watches, more FPS on 1.8.9, and a round of fixes for the 1.21.11 beta.",
+  "items": [
+    {
+      "type": "feat",
+      "text": "Friends chat: reply to a message - right-click it, use the Reply button beside it, or double-click their line. The quoted line shows above your reply. In game (1.8.9) and in the launcher."
+    },
+    {
+      "type": "feat",
+      "text": "Friends chat: **bold**, *italic*, __underline__ and ~~strike~~ now show as formatting, in game (1.8.9) and in the launcher."
+    },
+    {
+      "type": "feat",
+      "text": "Emoji codes (1.8.9): a finished code like :skull: shows as the picture while you type - in the friends chat box and in Minecraft's own chat box - and in chat lines other players send. Needs the Chat mod on for normal chat."
+    },
+    {
+      "type": "feat",
+      "text": "In-game chat page (1.8.9): the Settings tab scrolls and has more switches (pop-ups from groups, message sound, group lines in chat, formatting, emoji from codes), plus the Chat mod's own settings in the same place."
+    },
+    {
+      "type": "feat",
+      "text": "Friends in normal chat (1.8.9): /sf <name or group> picks that chat like a channel, and Chat > Friend Tag chooses [F]/[G], [FRIEND]/[GROUP] or hidden."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9 menus: hold the middle mouse button and move to scroll any list."
+    },
+    {
+      "type": "feat",
+      "text": "Launcher: friends show 'Playing <server>' or 'Idle in launcher', and Give Gold in the admin panel takes a custom number of days."
+    },
+    {
+      "type": "change",
+      "text": "Cosmetics: all 11 watches rebuilt in fine pixel detail; flag caps and flag bandanas redesigned; crystal wings are larger; Cloud, Storm Cloud, Mech and Steampunk wings redrawn."
+    },
+    {
+      "type": "change",
+      "text": "Cosmetics: Phoenix, Frost, Fallen Angel, Sour, Seraph, Bald Eagle and Raven wings each have their own shape now instead of sharing one outline. Sixteen near-duplicate wings left the store; anyone who owns one keeps it."
+    },
+    {
+      "type": "fix",
+      "text": "Friends chat (1.8.9): 'Seen' shows when a message was read, not when it was sent; hover colours on the friends page are visible; the friends page add/requests/sent side is laid out clearly; the emoji picker's scrollbar drags; the group form no longer flickers; a new group needs two other people."
+    },
+    {
+      "type": "fix",
+      "text": "Launcher: clicking outside the friends panel closes it."
+    },
+    {
+      "type": "fix",
+      "text": "Cosmetics (1.8.9): wrist pieces and glasses stay on the skin at any fit size; a re-equipped item keeps its own size and position; the Owned Cosmetics page no longer goes dark; wings beat at the right speed in third person with the inventory open."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: the line crosshair scales evenly at odd sizes; Armor Status shows a sample for 12 seconds when switched on with no armour; buttons no longer light up behind an open list or popup."
+    },
+    {
+      "type": "change",
+      "text": "1.8.9: Auto GG, Quick Play and other automatic chat send at once on Hypixel (the stand-still wait stays on other servers). Mouse Delay Fix no longer changes which block you are aiming at."
+    },
+    {
+      "type": "perf",
+      "text": "1.8.9: name tags and holograms are drawn in batches (about 3% more FPS in a Hypixel lobby in our tests), heavy particle storms run about 18% faster and many falling blocks about 21% faster in our test scenes, and several small per-frame costs were removed."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11 beta: clicking a party or duel invite in chat works again. Every chat click had been failing."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11 beta: widgets in the HUD editor now follow the mouse while you drag them, instead of jumping when you let go."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11 beta: a custom cloak no longer turns your elytra into a black box."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11 beta: your custom wallpaper now also shows on the Loading terrain screen."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11 beta: the HUD editor shows a sample armor set and potion effects, so those widgets can be placed without wearing anything."
+    },
+    {
+      "type": "fix",
+      "text": "Launcher: the home screen could open with playtime and the mod list empty on a slow PC until a restart. Fixed."
+    },
+    {
+      "type": "fix",
+      "text": "Launcher: with Minimize or Hide to tray, the launcher comes back when you close the game."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11 beta: right-click a waypoint on the world map to remove it."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11 beta: Hitboxes > Highlight Target recolours the hitbox of whatever your crosshair is on while it is close enough to hit. Off by default."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11 beta: Armor Status > Hotbar Slot Style shows your armor as plain icons beside the hotbar with the durability left. Off by default."
+    },
+    {
+      "type": "feat",
+      "text": "Menu FPS Limit: cap the frame rate on the title screen and menus (Client settings). Off by default."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11 beta: entity culling is on by default and hidden players keep their nametag. Opening your inventory with a cloak on costs much less."
+    },
+    {
+      "type": "change",
+      "text": "1.21.11 beta: the game now starts under javaw.exe so Discord can pick it up as a game. Memory: the slider is the limit on every version, and low-end PCs start with a smaller heap."
+    },
+    {
+      "type": "change",
+      "text": "1.21.11 beta: Destan's Shield Optimizer is no longer bundled after a report of false bans. BadOptimizations is on for new profiles with its two riskiest options off."
+    }
+  ]
+}

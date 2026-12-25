@@ -1,0 +1,54 @@
+{
+  "date": "2026-10",
+  "summary": "Reworked wings in the store, with real fire and snow particles on 1.8.9. 1.8.9: Dynamic FPS, six new HUD mods, Hypixel tools and a sound silencer.",
+  "items": [
+    {
+      "type": "feat",
+      "text": "Wings reworked: Angel, Frost, Raven, Phoenix, Sour, Golden Eagle and Galaxy have layered feathers that bend at the tips. Demon, Void, Vampire and all the dragons have clean arched membranes with drawn detail. Spider Web, the butterflies, fairies, leaf, crystal and flame wings were rebuilt too. Wings now sit closer to your back."
+    },
+    {
+      "type": "feat",
+      "text": "New wings that flap up and down: Bat, Gargoyle, Cherub, Thunderbird, Hummingbird, Ender Dragon and Ender Dragon (Void)."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: Phoenix wings shed real embers and Frost wings shed snow into the world behind you. Turn them off with Wing Particles on the Cosmetics page (cloak tab)."
+    },
+    {
+      "type": "change",
+      "text": "Some wings have left the store (Seraph, the owls, Bald Eagle, Cloud, Storm, Steampunk, two Mech styles and some blocky versions). If you own one, you keep it."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: Dynamic FPS lowers your frame rate while the game is in the background or minimized (off by default)."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: new HUD mods: Block Above, Saturation, Play Time, Custom Text, Compass and Mouse Strokes."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: Sound Silencer mutes the sounds you choose: lobbies, fireworks, explosions, villagers, note blocks, boss roars, weather, portals and XP."
+    },
+    {
+      "type": "feat",
+      "text": "Hypixel Tools: Auto GL, Anti GG / GL (hides other players' bare gg and gl) and Auto Welcome Back for your guild and friends. All off by default."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: /sendcoords shares where you are with your party, guild or chat. Coordinates someone else shares get a [Set Waypoint] button."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: LevelHead shows your Duels division (Rookie to Ascended)."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: Spotify volume can control Spotify itself or the Windows mixer, and shows a volume percent. Closed Chat Fade sets how long closed chat stays on screen."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: Fullbright's brightness slider works again. Long mod names next to a NEW tag end in '...' instead of being cut mid-letter."
+    }
+  ]
+}

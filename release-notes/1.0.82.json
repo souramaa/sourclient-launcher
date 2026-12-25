@@ -1,0 +1,58 @@
+{
+  "date": "2026-10",
+  "summary": "1.21.11: Hotbar Scale, a shared mob sheet, lighter nearby capes by default, steadier frame rates in busy lobbies and fights, and a server list that no longer blanks on refresh.",
+  "items": [
+    {
+      "type": "feat",
+      "text": "1.21.11: Hotbar Scale - shrink the hotbar, hearts, armour, hunger, air and XP bar from 50% to 100%. It snaps to sizes where items stay sharp."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11: Shared Mob Sheet - mob textures, their layers (villager clothes, sheep wool, horse markings) and armour are drawn from one shared sheet, so mob-heavy places need far fewer draws. Turns itself off under a shader pack."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11: Lighter Nearby Capes is now on by default - other players' capes close to you are built from half as many rows. Your own cape is never changed."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11: Small Mobs Draw Further now covers dropped items too, so items on the ground no longer vanish at about 16 blocks."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: the server list no longer goes blank on every Ping Auto Refresh - the description, player count and ping stay until the new answer arrives."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: Barrier Outlines draw each edge once instead of up to four times inside walls."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: the vignette is skipped only where it would change no pixel, so it stays visible and costs less."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: Trim HUD Cache Paste keeps working with lots of chat or scoreboard lines instead of falling back to the full-screen paste."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: capes, particles, item frames, players, holograms, entity light and shadows all do less work every frame - fewer small hitches and higher lows in busy lobbies and fights."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: entity occlusion culling runs on its own thread instead of the game's main thread."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: smaller per-frame costs in Sodium, Sodium Extra and ImmediatelyFast removed (glint conversion, FPS counter work while its overlay is hidden, chunk queues after joining or teleporting)."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: More Culling ships with a Sour config that skips leaf faces buried deep inside trees (only when you have no More Culling config yet)."
+    },
+    {
+      "type": "perf",
+      "text": "Launcher: on PCs with 4 threads or less than 11 GB of RAM, modern versions start with 2 GB of memory instead of 1 GB - about half as many Java clean-ups and shorter freezes."
+    }
+  ]
+}

@@ -26,7 +26,8 @@ const BACKOFF_MS: [u64; 5] = [2_000, 5_000, 10_000, 30_000, 60_000];
 const PRESENCE_REFRESH_MS: i64 = 60_000;
 /// The backend's keep-alive comes every 25 s (backend/server.js); nothing at all for this long is a dead line.
 const STALL_MS: i32 = 70_000;
-const ACT_OPS: [&str; 6] = ["accept", "decline", "cancel", "remove", "block", "unblock"];
+// close = delete a chat with someone who is not a friend
+const ACT_OPS: [&str; 7] = ["accept", "decline", "cancel", "remove", "block", "unblock", "close"];
 
 type Job = Pin<Box<dyn Future<Output = ()> + Send>>;
 
@@ -86,6 +87,22 @@ pub async fn handle(app: &AppHandle, action: &str, request: &Value) -> Option<Re
             let a = app.clone();
             run(app, async move {
                 let answer = crate::notifs::call(&a, p.method, &p.path, p.body).await;
+                // Leaving or deleting a group: drop it from the cached snapshot at once, or the page's next
+                // friends.get hands the group straight back.
+                if matches!(answer, Some((200, _))) {
+                    if let Some(id) = gone_group(&p.path) {
+                        if let Some(s) = a.state::<Friends>().snapshot.lock().unwrap().as_mut() {
+                            patch_groups(s, "groupGone", &json!({ "id": id }));
+                        }
+                    }
+                    // Opening a chat marks it read: clear its count in the cache too, or the next friends.get (every
+                    // presence change asks for one) puts the old unread badge straight back.
+                    if let Some(key) = read_key(&p.path) {
+                        if let Some(s) = a.state::<Friends>().snapshot.lock().unwrap().as_mut() {
+                            set_unread(s, &key, None);
+                        }
+                    }
+                }
                 if let Some(v) = pushed(&p.then, answer.as_ref()) {
                     push(&a, v);
                 }
@@ -199,6 +216,8 @@ pub fn plan(action: &str, r: &Value) -> Option<Result<Option<Plan>, &'static str
                     None => Err("bad_request"),
                 },
                 ("leave", Some(gid)) => post(format!("/friends/groups/{gid}/leave"), Some(json!({})), then),
+                // the creator deletes the whole group for everyone
+                ("delete", Some(gid)) => post(format!("/friends/groups/{gid}/delete"), Some(json!({})), then),
                 // A body with only "icon" sets (or, empty, removes) the group's picture
                 ("icon", Some(gid)) => {
                     Ok(Some(Plan { method: "PUT", path: format!("/friends/groups/{gid}"), body: Some(json!({ "icon": jstr(&r["icon"]) })), then }))
@@ -445,6 +464,9 @@ fn dispatch(app: &AppHandle, event: &str, data: &str) {
     let Some(out) = event_push(event, &body) else { return };
     if event == "snapshot" {
         *app.state::<Friends>().snapshot.lock().unwrap() = Some(body.clone());
+    } else if let Some(s) = app.state::<Friends>().snapshot.lock().unwrap().as_mut() {
+        patch_groups(s, event, &body);
+        patch_unread(s, event, &body);
     }
     push(app, out);
     match event {
@@ -459,6 +481,90 @@ fn dispatch(app: &AppHandle, event: &str, data: &str) {
     }
 }
 
+/// The group a successful `/friends/groups/<id>/leave|delete` call took away.
+fn gone_group(path: &str) -> Option<&str> {
+    let rest = path.strip_prefix("/friends/groups/")?;
+    let (id, op) = rest.split_once('/')?;
+    matches!(op, "leave" | "delete").then_some(id)
+}
+
+/// The stream only sends a full snapshot on connect; group changes arrive as `group` (a summary, new or changed)
+/// and `groupGone`. Keep the cached snapshot in step, since `friends.get` answers from it.
+pub fn patch_groups(snap: &mut Value, event: &str, body: &Value) {
+    let Some(list) = snap.get_mut("groups").and_then(Value::as_array_mut) else { return };
+    match event {
+        "groupGone" => {
+            let id = jstr(&body["id"]);
+            list.retain(|g| jstr(&g["id"]) != id);
+        }
+        "group" if body["group"].is_object() => {
+            let g = body["group"].clone();
+            let id = jstr(&g["id"]);
+            match list.iter_mut().find(|x| jstr(&x["id"]) == id) {
+                Some(slot) => *slot = g,
+                None => list.push(g),
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The chat a successful `/friends/<uuid>/read` or `/friends/groups/<id>/read` call marked read, as the page's key
+/// (a uuid, or "g:<id>").
+fn read_key(path: &str) -> Option<String> {
+    let rest = path.strip_prefix("/friends/")?.strip_suffix("/read")?;
+    match rest.strip_prefix("groups/") {
+        Some(id) if !id.is_empty() && !id.contains('/') => Some(format!("g:{id}")),
+        Some(_) => None,
+        None => (!rest.is_empty() && !rest.contains('/')).then(|| rest.to_string()),
+    }
+}
+
+fn same_uuid(a: &str, b: &str) -> bool {
+    let n = |s: &str| s.replace('-', "").to_ascii_lowercase();
+    !a.is_empty() && n(a) == n(b)
+}
+
+/// Sets (None = clears) or bumps (Some(1)) one chat's unread count in the cached snapshot: a DM's on its friends /
+/// chats rows, a group's ("g:<id>") on the group.
+fn set_unread(snap: &mut Value, key: &str, bump: Option<u64>) {
+    let mut apply = |row: &mut Value| {
+        let n = match bump { Some(d) => row["unread"].as_u64().unwrap_or(0) + d, None => 0 };
+        if let Some(o) = row.as_object_mut() { o.insert("unread".into(), json!(n)); }
+    };
+    match key.strip_prefix("g:") {
+        Some(id) => {
+            if let Some(list) = snap.get_mut("groups").and_then(Value::as_array_mut) {
+                list.iter_mut().filter(|g| jstr(&g["id"]) == id).for_each(&mut apply);
+            }
+        }
+        None => {
+            for k in ["friends", "chats"] {
+                if let Some(list) = snap.get_mut(k).and_then(Value::as_array_mut) {
+                    list.iter_mut().filter(|r| same_uuid(&jstr(&r["uuid"]), key)).for_each(&mut apply);
+                }
+            }
+        }
+    }
+}
+
+/// The stream's chat events keep the cached unread counts in step: someone else's message counts one up, a read on
+/// another client clears it. `friends.get` answers from this cache, so without it every refresh drew the counts
+/// from when the stream connected.
+pub fn patch_unread(snap: &mut Value, event: &str, body: &Value) {
+    let me = jstr(&snap["uuid"]);
+    let key = match event {
+        "message" | "read" => jstr(&body["with"]),
+        "gmessage" | "gread" => format!("g:{}", jstr(&body["group"])),
+        _ => return,
+    };
+    if key.is_empty() || key == "g:" { return; }
+    if event.ends_with("read") { set_unread(snap, &key, None); return; }
+    let from = jstr(&body["message"]["from"]);
+    if from.is_empty() || from == "system" || same_uuid(&from, &me) { return; }
+    set_unread(snap, &key, Some(1));
+}
+
 /// What one stream event pushes to the page (`FriendsActions.dispatch`). Group chats travel as "g:<id>" so
 /// the page keeps one thread model.
 pub fn event_push(event: &str, body: &Value) -> Option<Value> {
@@ -466,6 +572,8 @@ pub fn event_push(event: &str, body: &Value) -> Option<Value> {
     Some(match event {
         "snapshot" => json!({ "type": "friends", "snapshot": body }),
         "notification" => json!({ "type": "notifs.new", "item": body["item"], "unread": body["unread"] }),
+        // the thing it asked for was answered (maybe on another device) or ran out
+        "notificationGone" => json!({ "type": "notifs.gone", "id": body["id"], "request": body["request"], "reason": body["reason"] }),
         "presence" => json!({ "type": "friends.presence", "uuid": body["uuid"], "presence": body["presence"] }),
         "message" => json!({ "type": "friends.message", "with": body["with"], "message": body["message"] }),
         // read = you read it on another client; seen = THEY read what you sent
@@ -492,9 +600,9 @@ fn set_connected(app: &AppHandle, up: bool) {
 
 // ---- heads and badges -----------------------------------------------------------------------------
 
-/// Everyone the snapshot names, as (uuid, name): friends, both request lists, blocked, and group members.
+/// Everyone the snapshot names, as (uuid, name): friends, both request lists, blocked, chats and group members.
 pub fn head_rows(snap: &Value) -> Vec<(String, String)> {
-    let mut lists: Vec<&Value> = ["friends", "incoming", "outgoing", "blocked"].iter().map(|k| &snap[*k]).collect();
+    let mut lists: Vec<&Value> = ["friends", "incoming", "outgoing", "blocked", "chats"].iter().map(|k| &snap[*k]).collect();
     if let Some(groups) = snap["groups"].as_array() {
         lists.extend(groups.iter().filter(|g| g.is_object()).map(|g| &g["members"]));
     }
@@ -644,7 +752,8 @@ async fn report_presence(app: &AppHandle) {
         let log = game["instance"].as_str().map(|dir| PathBuf::from(dir).join("logs").join("latest.log"));
         let a = app.clone();
         let server = tauri::async_runtime::spawn_blocking(move || a.state::<Friends>().log_tail.lock().unwrap().server(log.as_deref())).await.ok().flatten();
-        body.insert("server".into(), json!(server.unwrap_or_default()));
+        // Private servers are hidden BEFORE sending: only a known public network goes to the backend.
+        body.insert("server".into(), json!(public_server(&server.unwrap_or_default())));
     } else {
         app.state::<Friends>().log_tail.lock().unwrap().reset();
     }
@@ -657,6 +766,41 @@ async fn report_presence(app: &AppHandle) {
     }
     if let Some((200, _)) = crate::notifs::call(app, "POST", "/friends/presence", Some(body)).await {
         *app.state::<Friends>().presence.lock().unwrap() = (key, now);
+    }
+}
+
+/// Big public networks - a copy of the game's `SourServerPrivacy.PUBLIC_NETWORKS` (game-side/forge-1.8.9/src/main/java),
+/// which is the master list. Keep the two in step.
+const PUBLIC_NETWORKS: &[&str] = &[
+    "hypixel.net", "minemen.club", "mineplex.com", "cubecraft.net", "hivemc.com", "playhive.com",
+    "mccentral.org", "pvp.land", "jartexnetwork.com", "pika-network.net", "blocksmc.com", "manacube.com",
+    "wynncraft.com", "2b2t.org", "mc-complex.com", "purpleprison.org", "lunar.gg", "invadedlands.net",
+    "gommehd.net", "minehut.com", "mineville.org", "herobrine.org", "munchymc.com", "pvp.gg",
+    "ranked.gg", "stray.gg", "zonix.us", "badlion.net", "universocraft.com", "mineberry.org",
+    "craftersmc.net", "hoplite.gg", "opblocks.com", "cosmicpvp.com", "vipermc.net", "applemc.fun",
+    "minesaga.org", "bedwarspractice.club", "pvplegacy.net", "mcpvp.club",
+];
+
+/// The host (no port) when it is a known public network or a subdomain of one; "" for everything else -
+/// unknown domains, IPs, localhost, LAN names. The launcher only guesses the server from the log and does
+/// not know the game's "Show Server In Status" setting, so it always applies the private-by-default rule.
+pub fn public_server(address: &str) -> String {
+    let mut h = address.trim().to_ascii_lowercase();
+    if h.starts_with('[') || h.matches(':').count() > 1 {
+        return String::new(); // IPv6
+    }
+    if let Some(c) = h.find(':') {
+        h.truncate(c);
+    }
+    let h = h.trim_end_matches('.');
+    let is_ipv4 = h.split('.').count() == 4 && h.split('.').all(|p| !p.is_empty() && p.len() <= 3 && p.chars().all(|c| c.is_ascii_digit()));
+    if is_ipv4 || !h.contains('.') {
+        return String::new();
+    }
+    if PUBLIC_NETWORKS.iter().any(|n| h == *n || h.ends_with(&format!(".{n}"))) {
+        h.to_string()
+    } else {
+        String::new()
     }
 }
 
@@ -824,6 +968,21 @@ fn java_trim(s: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn public_server_hides_private_addresses() {
+        assert_eq!(super::public_server("mc.hypixel.net"), "mc.hypixel.net");
+        assert_eq!(super::public_server("HYPIXEL.NET:25565"), "hypixel.net");
+        assert_eq!(super::public_server("eu.minemen.club."), "eu.minemen.club");
+        assert_eq!(super::public_server("nothypixel.net"), "");
+        assert_eq!(super::public_server("hypixel.net.evil.com"), "");
+        assert_eq!(super::public_server("myfriends.smp.net"), "");
+        assert_eq!(super::public_server("192.168.1.20:25565"), "");
+        assert_eq!(super::public_server("51.79.1.2"), "");
+        assert_eq!(super::public_server("localhost"), "");
+        assert_eq!(super::public_server("[::1]:25565"), "");
+        assert_eq!(super::public_server(""), "");
+    }
+
     use super::*;
 
     const U: &str = "1f2e3d4c5b6a47988a7b6c5d4e3f2a1b";
@@ -854,6 +1013,8 @@ mod tests {
         let b = json!({ "with": U, "message": { "id": "m" }, "at": 5, "group": "abc", "uuid": U, "id": "gone", "item": { "id": "n" }, "unread": 2 });
         assert_eq!(event_push("snapshot", &b).unwrap()["type"], "friends");
         assert_eq!(event_push("notification", &b).unwrap(), json!({ "type": "notifs.new", "item": { "id": "n" }, "unread": 2 }));
+        assert_eq!(event_push("notificationGone", &json!({ "id": "n", "request": "r", "reason": "handled", "unread": 0 })).unwrap(),
+                   json!({ "type": "notifs.gone", "id": "n", "request": "r", "reason": "handled" }));
         assert_eq!(event_push("message", &b).unwrap(), json!({ "type": "friends.message", "with": U, "message": { "id": "m" } }));
         assert_eq!(event_push("seen", &b).unwrap(), json!({ "type": "friends.seen", "with": U, "at": 5 }));
         assert_eq!(event_push("gmessage", &b).unwrap()["with"], "g:abc");
@@ -872,6 +1033,7 @@ mod tests {
         assert_eq!(chat_key(&json!(G)).as_deref(), Some(G));
         assert_eq!(chat_key(&json!("g:0123456789ABCDEF")), None);
         assert_eq!(refused("friends.act", json!({ "uuid": U, "op": "delete" })), "bad_request");
+        assert_eq!(planned("friends.act", json!({ "uuid": U, "op": "close" })).path, format!("/friends/{U}/close"));
         assert_eq!(refused("friends.act", json!({ "uuid": "x", "op": "accept" })), "bad_request");
         assert_eq!(refused("friends.history", json!({ "uuid": "../admin" })), "bad_uuid");
         assert_eq!(refused("friends.send", json!({ "text": "hi" })), "bad_uuid");
@@ -905,6 +1067,7 @@ mod tests {
         let p = planned("friends.group", json!({ "op": "rename", "group": G, "name": "New" }));
         assert_eq!((p.method, p.path.as_str()), ("PUT", "/friends/groups/0123456789abcdef"));
         assert_eq!(planned("friends.group", json!({ "op": "leave", "group": G })).path, "/friends/groups/0123456789abcdef/leave");
+        assert_eq!(planned("friends.group", json!({ "op": "delete", "group": G })).path, "/friends/groups/0123456789abcdef/delete");
         let p = planned("friends.settings", json!({ "settings": { "showServer": false, "appearOffline": "yes", "evil": true } }));
         assert_eq!((p.method, p.body), ("PUT", Some(json!({ "showServer": false }))));
     }
@@ -936,14 +1099,51 @@ mod tests {
     }
 
     #[test]
+    fn group_events_keep_the_cached_snapshot_in_step() {
+        let mut snap = json!({ "groups": [{ "id": "a", "name": "A" }, { "id": "b", "name": "B" }] });
+        patch_groups(&mut snap, "group", &json!({ "group": { "id": "a", "name": "A2" } }));
+        patch_groups(&mut snap, "group", &json!({ "group": { "id": "c", "name": "C" } }));
+        patch_groups(&mut snap, "groupGone", &json!({ "id": "b" }));
+        assert_eq!(snap, json!({ "groups": [{ "id": "a", "name": "A2" }, { "id": "c", "name": "C" }] }));
+        assert_eq!(gone_group("/friends/groups/0123456789abcdef/delete"), Some("0123456789abcdef"));
+        assert_eq!(gone_group("/friends/groups/0123456789abcdef/leave"), Some("0123456789abcdef"));
+        assert_eq!(gone_group("/friends/groups/0123456789abcdef"), None);
+        assert_eq!(gone_group("/friends/groups/0123456789abcdef/add"), None);
+    }
+
+    #[test]
+    fn unread_counts_follow_messages_and_reads() {
+        let f = "11111111-1111-1111-1111-111111111111";
+        let mut snap = json!({ "uuid": U, "friends": [{ "uuid": f, "unread": 2 }], "chats": [{ "uuid": f, "unread": 2 }],
+            "groups": [{ "id": "a", "unread": 0 }, { "id": "b", "unread": 1 }] });
+        let fu = f.replace('-', "");
+        patch_unread(&mut snap, "message", &json!({ "with": fu, "message": { "from": fu } }));
+        patch_unread(&mut snap, "message", &json!({ "with": fu, "message": { "from": U } })); // our own: no count
+        patch_unread(&mut snap, "gmessage", &json!({ "group": "a", "message": { "from": fu } }));
+        patch_unread(&mut snap, "gmessage", &json!({ "group": "a", "message": { "from": "system" } }));
+        assert_eq!(snap["friends"][0]["unread"], 3);
+        assert_eq!(snap["chats"][0]["unread"], 3);
+        assert_eq!(snap["groups"][0]["unread"], 1);
+        set_unread(&mut snap, &read_key(&format!("/friends/{fu}/read")).unwrap(), None);
+        patch_unread(&mut snap, "gread", &json!({ "group": "b", "at": 5 }));
+        assert_eq!(snap["friends"][0]["unread"], 0);
+        assert_eq!(snap["chats"][0]["unread"], 0);
+        assert_eq!(snap["groups"][1]["unread"], 0);
+        assert_eq!(read_key("/friends/groups/0123456789abcdef/read").as_deref(), Some("g:0123456789abcdef"));
+        assert_eq!(read_key("/friends/groups/0123456789abcdef/delete"), None);
+        assert_eq!(read_key("/friends/chats"), None);
+    }
+
+    #[test]
     fn heads_cover_every_list_and_badges_follow_the_ranks() {
         let snap = json!({
             "friends": [{ "uuid": U, "name": "A" }, { "uuid": U, "name": "A" }, { "uuid": "bad", "name": "B" }, { "uuid": U, "name": " " }],
             "incoming": [{ "uuid": "0".repeat(32), "name": "C" }],
+            "chats": [{ "uuid": "2".repeat(32), "name": "E" }],
             "groups": [{ "members": [{ "uuid": "1".repeat(32), "name": "D" }] }, "junk"],
         });
         let rows = head_rows(&snap);
-        assert_eq!(rows.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>(), ["A", "A", "C", "D"]);
+        assert_eq!(rows.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>(), ["A", "A", "C", "E", "D"]);
         assert_eq!(friend_uuids(&snap), [U]);
         assert_eq!(badge_of(&json!({ "developer": true, "gold": true })), json!({ "mark": "maroon", "color": "#B0303C" }));
         assert_eq!(badge_of(&json!({ "staff": true })), json!({ "mark": "crimson", "color": "#E5484D" }));

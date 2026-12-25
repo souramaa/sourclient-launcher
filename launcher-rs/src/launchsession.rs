@@ -60,7 +60,7 @@ pub fn run(app: &AppHandle, line: &dyn Fn(&str)) -> Result<(), String> {
             Refreshed::Allowlist => {
                 let app2 = app.clone();
                 let _ = tauri::async_runtime::block_on(crate::actions::set(&app2, &["settings", "microsoftAllowlistBlockedAt"], json!(now_ms())));
-                return Err("Microsoft has not approved this build's sign-in, so your session could not be renewed. Remove the account and sign in again.".into());
+                return Err("Your Microsoft session could not be renewed. Remove the account and sign in again.".into());
             }
             Refreshed::Failed => {
                 if !dev_launch_active(app) {

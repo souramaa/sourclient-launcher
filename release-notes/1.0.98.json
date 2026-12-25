@@ -1,0 +1,22 @@
+{
+  "date": "2026-10",
+  "summary": "1.21.11: Skip Hidden Chunks no longer flashes, mobs seen through small gaps stay visible, and the game window now uses the Sour Client icon.",
+  "items": [
+    {
+      "type": "fix",
+      "text": "1.21.11: Skip Hidden Chunks (Beta Debug > Experiments) no longer makes chunks flash or blink. Only solid blocks count as walls now, so barriers, leaves, glass, slabs and fences no longer hide what is behind them, and it checks each chunk much more finely so a chunk you can see through a gap stays drawn."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: Skip Hidden Chunks is steadier while you move and lighter on memory - it keeps its result along the path you are walking instead of redrawing everything every few steps."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: Occlusion Culling no longer hides a mob or player you can see through a small gap."
+    },
+    {
+      "type": "feature",
+      "text": "1.21.11: the game window shows the Sour Client icon and groups with the Sour Client launcher on the Windows taskbar."
+    }
+  ]
+}

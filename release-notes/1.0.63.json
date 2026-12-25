@@ -1,0 +1,14 @@
+{
+  "date": "2026-10",
+  "summary": "Smaller updates. From the next update on, the launcher downloads only the files that changed instead of the whole app again. This one is the last full-size download.",
+  "items": [
+    {
+      "type": "feat",
+      "text": "Launcher: updates now download only the files that changed. An update used to be the whole 270 MB app every time; after this one a typical update is a small fraction of that. The full installer is still the fallback if anything goes wrong."
+    },
+    {
+      "type": "change",
+      "text": "This update itself is still a full download, because the launcher you have now only knows how to fetch the whole installer. The small updates start with the next one."
+    }
+  ]
+}

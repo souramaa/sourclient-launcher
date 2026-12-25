@@ -14,7 +14,7 @@ Sign in, manage your profiles and mods, pick your cosmetics, and press Play.
 [![Licence](https://img.shields.io/badge/Licence-PolyForm%20Strict-2b2f2b?style=for-the-badge)](LICENSE)
 
 ![Rust](https://img.shields.io/badge/Rust-Tauri%202-B7410E?style=flat-square&logo=rust&logoColor=white)
-![Platforms](https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20beta%20%C2%B7%20macOS%20coming%20soon-2b2f2b?style=flat-square)
+![Platforms](https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20beta%20%C2%B7%20macOS%20beta-2b2f2b?style=flat-square)
 
 </div>
 
@@ -38,6 +38,7 @@ If you want to check our work, these are good places to start:
 | What happens when I press Play? | [`play.rs`](launcher-rs/src/play.rs), [`run.rs`](launcher-rs/src/run.rs), [`launch.rs`](launcher-rs/src/launch.rs) |
 | Which files does it write, and where? | [`install.rs`](launcher-rs/src/install.rs), [`gamefiles.rs`](launcher-rs/src/gamefiles.rs) |
 | What does my public player profile share? | [`privacy.rs`](launcher-rs/src/privacy.rs) |
+| What does performance data send? | [`perfshare.rs`](launcher-rs/src/perfshare.rs) |
 
 ## Functionality
 
@@ -78,6 +79,8 @@ Everything the launcher does on your PC, with the file for each part.
 | While you play, about once a minute | Your friends status, including the server you are on. Your **Show server** setting is applied by the server, which decides whether your friends see it ([`friends.rs`](launcher-rs/src/friends.rs)) |
 | While you play, every 5 minutes | Playtime: the minutes played, your total, when your first session was, and a random id for this PC so playtime on more than one PC adds up ([`ingame.rs`](launcher-rs/src/ingame.rs), [`playtime.rs`](launcher-rs/src/playtime.rs)) |
 | A mod in your profile that Modrinth does not know | Its CurseForge fingerprint (a hash of the jar, never the file), which the server passes to CurseForge so the mod's name can be shown ([`modlocal.rs`](launcher-rs/src/modlocal.rs)) |
+| Once a week, only if you turn on performance data | FPS and stutters, your processor, graphics card, driver, memory and operating system, the game and client version, and your main video settings. Your account and name are left out. It is off until you press **Share**, and you can turn it off in Settings > Privacy ([`perfshare.rs`](launcher-rs/src/perfshare.rs)) |
+| You link Discord, or open Settings > Account | The link code you type, and a request for the Discord account linked to yours ([`discordlink.rs`](launcher-rs/src/discordlink.rs)) |
 | You use the store, cosmetics, friends or chat | What that feature needs, such as your friend list or the cape you picked |
 
 ### Website Connections
@@ -88,15 +91,16 @@ Everything the launcher does on your PC, with the file for each part.
 | Mojang (`api.minecraftservices.com`, `sessionserver.mojang.com`, `piston-meta.mojang.com`, `libraries.minecraft.net`, `resources.download.minecraft.net`, `textures.minecraft.net`) | Your profile and skin, and the game files |
 | Sour Client (`api.sourclient.com`, `updates.sourclient.com`, `downloads.sourclient.com`) | Your plan and cosmetics, friends, playtime, and launcher updates |
 | Modrinth and CurseForge (`api.modrinth.com`, `cdn.modrinth.com`, `*.forgecdn.net`) | Mods you choose to install, and naming the mods already in a profile: Modrinth is sent the SHA-1 hash of each mod jar there |
-| Adoptium and Azul (`api.adoptium.net`, `cdn.azul.com`) | The Java runtime the game needs |
+| Adoptium and Azul (`api.adoptium.net`, `api.azul.com`, `cdn.azul.com`) | The Java runtime the game needs |
 | Forge and Fabric (`maven.minecraftforge.net`, `maven.fabricmc.net`, `repo1.maven.org`) | The mod loaders |
 | OptiFine (`optifine.net`) | OptiFine, when you install it |
+| The Minecraft servers in Quick join | Their player count, ping and icon, asked for the same way as the game's own server list ([`serverping.rs`](launcher-rs/src/serverping.rs)) |
 | GitHub (`github.com`, `*.githubusercontent.com`) | The Java runtime file Adoptium links to, a pinned mod for Apple chip Macs, and modpack files hosted there |
 
 The launcher's own window is locked down by its content security policy (see
 [`tauri.conf.json`](launcher-rs/tauri.conf.json)): the interface can display images from the web and can send
-nothing anywhere. Every network call goes through the Rust code listed above. The launcher has no analytics
-or advertising code. Everything it sends to Sour Client's server is in the table above, and what the server
+nothing anywhere. Every network call goes through the Rust code listed above. The launcher has no
+advertising code, and performance data is sent only if you turn it on. Everything it sends to Sour Client's server is in the table above, and what the server
 keeps about you is set out in the [privacy policy](https://sourclient.com/privacy).
 
 **Updates.** The launcher downloads a list of the newest version that is signed with Sour Client's own key
@@ -212,20 +216,20 @@ only official builds.
 | --- | --- |
 | Windows 10 and 11 | Available |
 | Linux | Beta (AppImage) |
-| macOS | Coming soon |
-
-You'll find macOS code in this repository already, because the launcher is being built for it. There is no
-official Mac release yet, and we'll announce it on [Discord](https://discord.gg/HNhbhrHRtW) when there is.
+| macOS | Beta (Apple silicon, macOS 11 or newer) |
 
 ### Check your download
 
-From version 1.2.8 the Windows installer is built by GitHub, straight from this repository, and GitHub
-attaches a signed build receipt to it. Nobody's own PC handles the file between this code and your download.
+Windows installers 1.2.8 to 1.2.11, and 1.2.16, are built by GitHub straight from this repository, and GitHub
+attaches a signed build receipt to each one. Versions 1.2.12 to 1.2.15 were built on our own PC, so they have no
+receipt and the check below fails for them.
+
+From 1.2.16, the same installer is also on this repository’s [releases page](https://github.com/souramaa/sourclient-launcher/releases).
 
 To check a file, install the [GitHub CLI](https://cli.github.com), sign in with `gh auth login`, and run:
 
 ```
-gh attestation verify SourClient-Setup-1.2.8.exe --repo souramaa/sourclient-launcher
+gh attestation verify SourClient-Setup-1.2.16.exe --repo souramaa/sourclient-launcher
 ```
 
 It passes only for a file GitHub built from this repository, and it prints the exact commit the build came
@@ -235,7 +239,7 @@ The installer also carries the in-game mods. Their SHA-256 hashes are listed in
 [`bundled-mods.lock.json`](bundled-mods.lock.json), and the build stops if any jar does not match its hash.
 The jars are plain Java, so you can read them as described in [Inside the In-Game Mod](#inside-the-in-game-mod).
 
-The Linux AppImage gets its receipt in a later update.
+The Linux AppImage and the Mac app don't have a receipt yet.
 
 ## Feedback and security
 

@@ -46,7 +46,7 @@ pub async fn handle(app: &AppHandle, action: &str, request: &Value) -> Option<Re
 
 async fn duplicate(app: &AppHandle, state: &Value, mut profiles: Vec<Value>, profile: Value, data_dir: &str, source: PathBuf, name: String) -> Result<String, String> {
     if data_dir.is_empty() {
-        return Ok(json!({ "error": "No data folder is set, so there is nothing to copy." }).to_string());
+        return Ok(json!({ "error": "No data folder is set." }).to_string());
     }
     let new_name = copy_name(&name, &profiles, data_dir);
     let mut copy = profile.clone();

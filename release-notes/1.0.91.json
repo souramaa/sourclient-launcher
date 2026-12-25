@@ -1,0 +1,38 @@
+{
+  "date": "2026-10",
+  "summary": "1.21.11 beta: faster inventories, a smarter HUD cache, Sour's own Drop Confirm, a lighter mod list, and many dropped items no longer tank your FPS.",
+  "items": [
+    {
+      "type": "perf",
+      "text": "1.21.11: the HUD cache now keeps working while your inventory, a chest or any other container is open, instead of redrawing the whole HUD every frame."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: the HUD cache skips redrawing its picture when nothing on the HUD has changed since the last one."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: lots of dropped items on the ground (hundreds of stacks) cost far less; each stack's model is reused instead of rebuilt every frame."
+    },
+    {
+      "type": "feature",
+      "text": "1.21.11: Drop Confirm is now built into Sour: press drop twice to throw away what you hold, with your own confirm window, reminder spot and sound."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: Particle Core, Fzzy Config and Fabric Language Kotlin are off the mod list (they made no measurable FPS difference and slowed every launch), and the DropConfirm mod is replaced by Sour's own."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: Hitboxes and the friends list do less work every frame and every tick."
+    },
+    {
+      "type": "feature",
+      "text": "1.21.11 beta testers: Beta Debug has a new Experiments section, starting with Screen Cache for open containers."
+    },
+    {
+      "type": "fix",
+      "text": "Launcher: the UI Scale setting applies as soon as the launcher opens, not only after Settings > Appearance is visited."
+    }
+  ]
+}

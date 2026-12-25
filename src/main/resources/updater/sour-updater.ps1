@@ -87,7 +87,7 @@ $JOKES = @(
     "Checking your ping. We already know what you are going to blame.",
     "Counting your playtime. (Touching grass still does not count.)",
     "Almost there. Unlike your last clutch.",
-    "The void has taken more beds than any player alive. Stay humble.",
+    "The void has more final kills than any player alive. Stay humble.",
     "Tuning the FPS. It won't fix the aim, but it will be very smooth while you miss.",
     "If your cat walks across the keyboard mid-fight, that is not lag. That is your cat.",
     "Fun fact: 'gg ez' has never once made anyone play better.",

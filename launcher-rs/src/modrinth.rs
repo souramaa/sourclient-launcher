@@ -62,13 +62,26 @@ fn answer(action: &str, request: &Value, state: &Value, cf: Option<&Cf>) -> Resu
             let profile_id = text(request, "profileId", "");
             let target = profile_target(state, &profile_id)?;
             let req = SearchRequest::from(request);
-            let mut out = map_search(&get(&search_url(&req, &target))?, req.sort == "az");
+            // Modrinth, CurseForge's half and the installed mods' CurseForge titles are three round trips that do not
+            // wait on each other; they ran one after another. Now together.
+            let agent = format!("SourClient/{} (sourclient.com)", env!("CARGO_PKG_VERSION"));
+            let (mine, theirs, have) = std::thread::scope(|sc| {
+                let theirs = (source == "both").then(|| {
+                    sc.spawn(|| cf.map(|cf| Client::with_agent(&agent).and_then(|c| curseforge_search(&c, cf, request, &target, true))))
+                });
+                let have = sc.spawn(|| match Client::with_agent(&agent) {
+                    Ok(c) => installed(&c, cf, state, &profile_id),
+                    Err(_) => Default::default(),
+                });
+                let mine = get(&search_url(&req, &target));
+                (mine, theirs.and_then(|h| h.join().ok().flatten()), have.join().unwrap_or_default())
+            });
+            let mut out = map_search(&mine?, req.sort == "az");
             if source == "both" {
                 // CurseForge's half is best effort: unavailable or failing, the page still gets Modrinth.
-                let theirs = cf.map(|cf| curseforge_search(&client, cf, request, &target, true));
                 out = merge_both(out, theirs);
             }
-            mark_installed(&mut out, &installed(&client, cf, state, &profile_id));
+            mark_installed(&mut out, &have);
             Ok(out)
         }
         "mods.categories" => Ok(map_categories(&get(&format!("{API}/tag/category"))?)),
@@ -101,8 +114,15 @@ fn curseforge_answer(client: &Client, cf: &Cf, action: &str, request: &Value, st
         "mods.search" => {
             let profile_id = text(request, "profileId", "");
             let target = profile_target(state, &profile_id)?;
-            let mut out = curseforge_search(client, cf, request, &target, false)?;
-            mark_installed(&mut out, &installed(client, Some(cf), state, &profile_id));
+            let (out, have) = std::thread::scope(|sc| {
+                let have = sc.spawn(|| match Client::with_agent(&format!("SourClient/{} (sourclient.com)", env!("CARGO_PKG_VERSION"))) {
+                    Ok(c) => installed(&c, Some(cf), state, &profile_id),
+                    Err(_) => Default::default(),
+                });
+                (curseforge_search(client, cf, request, &target, false), have.join().unwrap_or_default())
+            });
+            let mut out = out?;
+            mark_installed(&mut out, &have);
             Ok(out)
         }
         "mods.categories" => Ok(Value::from(
@@ -361,6 +381,11 @@ fn map_search(root: &Value, az: bool) -> Value {
                 "installed": false,
                 "installedVersion": Value::Null,
                 "downloadable": true,
+                // Discover with several profiles ticked marks each mod "Fits 2 of 3": a profile whose own
+                // search did not return this hit still fits when the project lists its version and its loader.
+                "gameVersions": h["versions"].as_array().cloned().unwrap_or_default(),
+                "loaders": h["categories"].as_array().into_iter().flatten().filter_map(Value::as_str)
+                    .filter(|c| LOADERS.contains(c)).collect::<Vec<_>>(),
             })
         })
         .collect();
@@ -578,6 +603,9 @@ mod tests {
         assert_eq!(h["summary"], "Fast");
         assert_eq!(h["clash"], Value::Null);
         assert_eq!(out["hits"][1]["categories"], json!(["utility"]));
+        assert_eq!(h["loaders"], json!(["fabric"]));
+        assert_eq!(h["gameVersions"], json!([]));
+        assert_eq!(out["hits"][1]["loaders"], json!([]));
         let az = map_search(&root, true);
         assert_eq!(az["hits"][0]["title"], "apple");
     }

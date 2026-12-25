@@ -1,0 +1,110 @@
+{
+  "date": "2026-10",
+  "summary": "A big batch from your reports, plus a new Skins tab in the launcher: change your real Minecraft skin without opening the game. Also: the tour no longer comes back after updates, Player Search finds real players again, pack sounds and the menu panorama behave when you switch packs, and dropped items tumble as they fall.",
+  "items": [
+    {
+      "type": "fix",
+      "text": "Launcher: the welcome tour and the \"import your settings\" prompt no longer come back after every update."
+    },
+    {
+      "type": "fix",
+      "text": "Player Search and /stats: real players are found again. Lookups were being turned away by Mojang's name service and shown as \"no such account\", which also made some players read as nicked and left chat heads as Steve."
+    },
+    {
+      "type": "fix",
+      "text": "Tab stats: when you and a friend are in the same queue and only one of you has stats showing, the other now catches up in a few seconds instead of going blank for up to two minutes."
+    },
+    {
+      "type": "fix",
+      "text": "Chat: opening chat, or hovering over chat text, no longer drops your frame rate. A long chat history made it worse the longer you played."
+    },
+    {
+      "type": "fix",
+      "text": "Motion Blur: at the top of the slider a faint ghost of the old picture could stay on screen, most visible in the sky. It now fades out fully."
+    },
+    {
+      "type": "fix",
+      "text": "Chunk Borders: redrawn to look like F3+G, and they no longer show through walls or pick up the colour of the last thing drawn."
+    },
+    {
+      "type": "fix",
+      "text": "Zoom: a fix for black, unloaded chunks at the edge of the screen after you let go of the zoom key."
+    },
+    {
+      "type": "feat",
+      "text": "Name Tags: bold, italic and underline now work on every tag, and stay on after a colour code."
+    },
+    {
+      "type": "fix",
+      "text": "Name Tags: chroma and rainbow colours now follow the opacity slider."
+    },
+    {
+      "type": "feat",
+      "text": "Chat: messages up to 256 characters are on by default on Hypixel. Other servers stay at 100 unless you choose Everywhere."
+    },
+    {
+      "type": "fix",
+      "text": "Chat: separator lines (the rows of dashes around /pl and /fl) are never merged into one, and a real \"(2)\" at the end of a line, like \"Party Members (2)\", is no longer cut off."
+    },
+    {
+      "type": "fix",
+      "text": "TNT Timer: matches Hypixel Bed Wars, where TNT blows up sooner than in vanilla."
+    },
+    {
+      "type": "fix",
+      "text": "Urchin tags: Sniper, Blatant and Confirmed now use Urchin's own icons."
+    },
+    {
+      "type": "fix",
+      "text": "HUD: Inventory HUD has its own starting spot, widgets with no set spot no longer pile on top of the FPS counter, and the \"Chat HUD\" label no longer shows in play."
+    },
+    {
+      "type": "fix",
+      "text": "Connecting and disconnect screens: the Sour Client logo now shrinks to fit instead of sitting on top of the text and buttons."
+    },
+    {
+      "type": "fix",
+      "text": "Notifications and help tooltips: text no longer runs under the coloured marker or gets cut off."
+    },
+    {
+      "type": "fix",
+      "text": "/stats on other servers is passed straight to the server with no extra message."
+    },
+    {
+      "type": "feat",
+      "text": "Launcher: a new Skins tab. Change your real Minecraft skin without opening the game: pick one of your saved skins, drop in a PNG, or copy any player by name, preview it in 3D, then equip it. Classic or slim arms are picked for you from the skin, and Revert puts your original back."
+    },
+    {
+      "type": "fix",
+      "text": "Main menu: a resource pack with its own panorama no longer takes over the Sour Client one after you switch packs."
+    },
+    {
+      "type": "fix",
+      "text": "Resource packs: a pack's own sounds now load when you switch to it, and go away when you switch off it. Packs kept in a subfolder were being skipped."
+    },
+    {
+      "type": "feat",
+      "text": "Item Physics: dropped items now tumble while they fall and land flat. Falling Rotation sets how fast; Ground Spin is the old slider, for items lying on the ground."
+    },
+    {
+      "type": "fix",
+      "text": "Mods search: the mod whose name matches what you typed is listed first, and mods that only mention it come after."
+    },
+    {
+      "type": "fix",
+      "text": "Lobby Announcer: party members who play nicked are no longer called missing, six players joining at once read as a party of 4 and a party of 2, and the Party Timing Window can go down to 25."
+    },
+    {
+      "type": "fix",
+      "text": "Nick Detector: a nick in the pre-game lobby is no longer given a team colour."
+    },
+    {
+      "type": "fix",
+      "text": "Connect screens: the Reconnect button no longer bounces by itself when a retry fails."
+    },
+    {
+      "type": "fix",
+      "text": "Skin changer: a slim-arm skin is now uploaded as slim by itself. It used to go up as classic unless the file was named slim or alex, which put black bars down the arms."
+    }
+  ]
+}

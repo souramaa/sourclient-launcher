@@ -12,6 +12,25 @@
   'use strict';
 
   var listeners = {};
+  /*
+   * Pushes that land before any page script has subscribed to their type. page_ready can be called before the page's
+   * own scripts have run, and a
+   * push nobody listened to was simply gone. For the first 15 s they are kept (at most 60) and handed to the first
+   * subscriber of their type, one tick later so every handler that page registers in the same pass gets them.
+   */
+  var early = [], bornAt = Date.now();
+  function keepEarly(payload) {
+    if (Date.now() - bornAt > 15000 || early.length >= 60) return;
+    early.push(payload);
+  }
+  function replayEarly(type) {
+    setTimeout(function () {
+      var mine = early.filter(function (p) { return p.type === type; });
+      if (!mine.length) return;
+      early = early.filter(function (p) { return p.type !== type; });
+      mine.forEach(function (p) { window.sour.push(p); });
+    }, 0);
+  }
 
   /**
    * Call a launcher action.
@@ -86,7 +105,9 @@
 
     /** Subscribe to a push type ('stats', 'account', 'window'). */
     on: function (type, handler) {
+      var first = !listeners[type];
       (listeners[type] = listeners[type] || []).push(handler);
+      if (first) replayEarly(type);
     },
 
     /**
@@ -98,6 +119,7 @@
         return;
       }
       var handlers = listeners[payload.type] || [];
+      if (!handlers.length) { keepEarly(payload); return; }
       for (var i = 0; i < handlers.length; i++) {
         try {
           handlers[i](payload);

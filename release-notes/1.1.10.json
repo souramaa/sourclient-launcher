@@ -1,0 +1,30 @@
+{
+  "date": "2026-11",
+  "summary": "1.21.11: Sour Client's own render scale with sharpening and FSR 1, a lighter vignette that costs nothing under render scale, smoother menu switching in a world, and Urchin lookups that skip NPCs. The launcher keeps its splash up until it has finished drawing.",
+  "items": [
+    {
+      "type": "feature",
+      "text": "1.21.11: Render Scale is now built into Sour Client, on its own page in Video Settings. Pick Nearest, Linear, Sharp or FSR 1 for the upscale, set a sharpness, and give shader packs their own scale. Textures keep their full detail at lower scales. The RenderScale mod is no longer installed."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: A lighter vignette. It looks the same as vanilla's and only draws the edges it actually darkens, and with render scale under 100% it is drawn inside the upscale for free."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: Switching between menus while in a world no longer shows a frozen picture of the old screen fading out, and the blank frame between two menus is gone."
+    },
+    {
+      "type": "feature",
+      "text": "1.21.11: Performance Tweaks > Reuse Item Models (Experiment, off by default) keeps held and dropped items' models between frames."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: Urchin no longer looks up NPCs, and in a Hypixel lobby it looks up only players who have chatted. Tags for players it already knows show straight away."
+    },
+    {
+      "type": "perf",
+      "text": "Launcher: on a slow drive the splash now stays up until the launcher has drawn, so there is no more white window on a cold start."
+    }
+  ]
+}

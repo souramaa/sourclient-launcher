@@ -207,6 +207,7 @@ fn rollout_and_versions_read_as_java_reads_them() {
     }
     assert_eq!(safe_file_name("1.2/../0", "https://x/a.MSI"), "SourClient-1.2_.._0.msi");
     assert_eq!(safe_file_name("1.2.0", "https://x/a.exe?y"), "SourClient-1.2.0.exe");
+    assert_eq!(safe_file_name("1.3.0", "https://x/SourClient-1.3.0.dmg"), "SourClient-1.3.0.dmg");
     for (p, ok) in [("a/b.jar", true), ("/a", false), ("a\\b", false), ("C:x", false), ("a//b", false), ("a/./b", false), ("a/../b", false), (" ", false)] {
         assert_eq!(safe_relative(p), ok, "{p}");
     }
@@ -588,4 +589,16 @@ fn found_is_told_before_the_download_and_never_when_there_is_nothing_to_take() {
         let a = check_found(&ask(&dir, None), &net, "", &mut || 42, &mut |_| {}, &mut |_| told += 1);
         assert_eq!((a.state, told), ("UP_TO_DATE", 0));
     }
+}
+
+/// The address every new state.json is written with is the Windows one, on every system.
+#[test]
+fn each_system_reads_its_own_manifest_whatever_the_new_state_file_says() {
+    let fresh: Value = serde_json::from_str(include_str!("../default-state.json")).unwrap();
+    let written = &fresh["settings"]["launcherUpdateManifestUrl"];
+    assert!(written.is_string());
+    assert_eq!(manifest_url(written), DEFAULT_MANIFEST);
+    assert_eq!(manifest_url(&Value::Null), DEFAULT_MANIFEST);
+    assert_eq!(manifest_url(&json!(" ")), "", "blank = off");
+    assert_eq!(manifest_url(&json!("https://example.com/launcher/latest.json")), "https://example.com/launcher/latest.json");
 }

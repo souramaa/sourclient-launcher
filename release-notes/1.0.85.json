@@ -1,0 +1,66 @@
+{
+  "date": "2026-10",
+  "summary": "1.8.9: more FPS in busy lobbies and during victory dances, resource packs that switch twice as fast, a Bed Wars lobby crash fixed, a Resource Packs button on the Esc menu, world icons, a redone welcome tour, and a safer launcher that keeps your profile pictures.",
+  "items": [
+    {
+      "type": "perf",
+      "text": "1.8.9: player name tags, entity shadows and lobby holograms (underlined and struck-through lines included) are drawn in far fewer batches - more FPS in busy lobbies and much more during victory dances with lots of player copies. They look exactly the same."
+    },
+    {
+      "type": "perf",
+      "text": "1.8.9: blocks thrown in the air (Toy Stick and other victory dances, bed breaks) cost much less FPS."
+    },
+    {
+      "type": "perf",
+      "text": "1.8.9: lots of small speed-ups that add up, most of all on slower CPUs: hitboxes, entity flags, label sorting, fewer graphics driver read-backs, cheaper OptiFine calls, and generator item piles capped at 8 drawn items (the [xN] count still counts them all)."
+    },
+    {
+      "type": "perf",
+      "text": "1.8.9: switching resource packs is about twice as fast."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: fixed a crash in the Bed Wars lobby that could drop you out of the world (a server block with bad data)."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: on a server the Esc menu shows Resource Packs instead of Open to LAN (which does nothing there); Cosmetics moves up beside Options. Turn it off in Sour Client Settings > Appearance. Singleplayer keeps Open to LAN."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: Esc menu Servers button - browse the server list while you stay connected."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: Weather Changer > Keep Sky Bright (on by default) and a Sky choice: Overworld, Nether, End or Plain (fastest)."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: chat size changes made in vanilla Chat Settings now stick, chat sizes are no longer forced to the maximum, and turning the Chat module off no longer freezes the game."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: CPS no longer skips numbers; Session Tracker has a Reset button."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: the singleplayer world list shows each world's picture, or Minecraft's default world icon, instead of a letter."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: the welcome tour is redone - blurred (not darkened) background, nothing behind it reacts to your mouse, new performance / menu size / font cards with a speedometer and live previews, and it now walks you through Cosmetics, Chat and friends, and the reset buttons."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: HUD editor - the help bar shows its whole sentence again, and a widget's mini settings now open with the same smooth motion they close with."
+    },
+    {
+      "type": "fix",
+      "text": "Launcher: profile pictures no longer disappear after you play on another profile and switch back."
+    },
+    {
+      "type": "fix",
+      "text": "Launcher security: only the launcher's own pages can talk to it, links open in your browser only if they are normal web links, and OptiFine downloads must match known-good files."
+    }
+  ]
+}

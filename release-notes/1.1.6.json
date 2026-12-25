@@ -1,0 +1,26 @@
+{
+  "date": "2026-11",
+  "summary": "1.21.11: the menus now match 1.8.9, a 5 second faster start, a big set of performance experiments to try, and smoother settings sliders.",
+  "items": [
+    {
+      "type": "feature",
+      "text": "1.21.11: the menus look like 1.8.9's - the same loading screen, font, main menu, server list, tabs and toasts, and picking a mod fades its settings in."
+    },
+    {
+      "type": "feature",
+      "text": "1.21.11: new performance experiments in Performance > Performance Tweaks > Experiments, all off by default so you can try them: Moving Item Cache, Lighter Shadows, Skin Cutout, Mob Sheet and Item Cache Under Shaders, Shadow Pass Sharing, Reuse Mob States, Skip Hidden Chunks and Item Edge LOD. Tell us how they run on your PC."
+    },
+    {
+      "type": "feature",
+      "text": "1.21.11: Interface > Title Logo Size, and names are written in UK spelling (Colour, Armour) - search finds either spelling."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: the game starts about 5 seconds faster, and there is less memory churn in crowds (fewer small stutters)."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: dragging a settings slider no longer makes the knob jitter, name tags stay right under shader packs, and the title screen panorama no longer shows its seams."
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "date": "2026-12",
+  "summary": "Shader packs on the 1.8.9 Vulkan renderer (beta), faster start-up, and optional performance sharing.",
+  "items": [
+    {
+      "type": "feature",
+      "text": "**Beta: shader packs on Vulkan.** 1.8.9 shader packs can now run on the Vulkan renderer. This is an early version and may break. Packs may look wrong, run slowly or crash the game. If you have problems, switch to OpenGL and report them in our Discord."
+    },
+    {
+      "type": "feature",
+      "text": "**Always Swing** for 1.8.9. Shows your arm swinging on every click, including during the delay after a miss. Find it in Animations."
+    },
+    {
+      "type": "feature",
+      "text": "**Bridge Score** for 1.8.9. Shows each team’s goals in The Bridge."
+    },
+    {
+      "type": "feature",
+      "text": "**Gen Split Line** for 1.8.9. Draws a line around base generators in Bed Wars. Stand on it and you won’t pick up the items. Find it in Hypixel Utils."
+    },
+    {
+      "type": "feature",
+      "text": "**Full Hit Area** for 1.8.9. Draws the full area your hits register on. Find it in Hitboxes."
+    },
+    {
+      "type": "feature",
+      "text": "**Crosshair mirror.** Copies each pixel you draw to the other sides of the grid. Find it in the crosshair editor."
+    },
+    {
+      "type": "improvement",
+      "text": "**Cloaks.** Your cloak no longer changes when you switch accounts. Each account remembers its own."
+    },
+    {
+      "type": "improvement",
+      "text": "**1.8.9** starts faster."
+    },
+    {
+      "type": "feature",
+      "text": "**Performance data.** Share performance data to help improve FPS. Disabled by default. You can change it any time in Settings, under Privacy."
+    },
+    {
+      "type": "fix",
+      "text": "**Duels stats.** Duels wins no longer show where Bed Wars stars go in the tab list."
+    },
+    {
+      "type": "fix",
+      "text": "**OptiFine.** Fixed 1.8.9 sometimes starting without OptiFine."
+    },
+    {
+      "type": "fix",
+      "text": "**Sneaking.** Sneaking once no longer looks like sneaking twice."
+    },
+    {
+      "type": "fix",
+      "text": "**1.21.11** no longer keeps old mob data in memory after resource packs reload."
+    },
+    {
+      "type": "fix",
+      "text": "**1.8.9 block overlay:** The fill now shows when you look straight at a block, on OpenGL, on Vulkan and with shader packs."
+    }
+  ]
+}

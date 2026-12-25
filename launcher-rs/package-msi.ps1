@@ -101,6 +101,10 @@ foreach ($k in $fold.Keys) { $joined = $joined.Replace([string]$k, $fold[$k]) }
 $license = Join-Path $Out 'SourClient-Terms.txt'
 [IO.File]::WriteAllText($license, $joined, [Text.Encoding]::ASCII)
 
+# The Apps & features icon (main.wxs reads it as $(env.SOUR_ARP_ICON); WiX inherits jpackage's environment).
+# Without it main.wxs falls back to jpackage's JpIcon, which is the 20 MB SourClient.exe embedded a second time
+# into every MSI and full installer.
+$env:SOUR_ARP_ICON = (Join-Path $repo 'SourClient.ico')
 $msiArgs = @(
     '--type', 'msi', '--dest', $Out,
     '--name', 'SourClient', '--app-version', $version, '--vendor', 'SourClient', '--description', 'Sour Client',

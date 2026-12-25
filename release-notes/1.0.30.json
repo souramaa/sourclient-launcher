@@ -1,0 +1,10 @@
+{
+  "date": "2026-09",
+  "summary": "Fixes the pause menu reopening forever after joining a server in fullscreen.",
+  "items": [
+    {
+      "type": "fix",
+      "text": "In normal fullscreen the game could believe its window was not focused after joining a server, so the pause menu kept reopening and Esc could not close it. The game now checks with Windows and puts it right."
+    }
+  ]
+}

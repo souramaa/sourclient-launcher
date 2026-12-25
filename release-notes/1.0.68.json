@@ -1,0 +1,18 @@
+{
+  "date": "2026-10",
+  "summary": "1.21.11: menu size in percent, and floating text in lobbies costs less.",
+  "items": [
+    {
+      "type": "feat",
+      "text": "1.21.11: Menu Scale Percent (Settings, Menu Scale). Set the size of Sour Client's menus from 50% to 200% of the Auto size. Off keeps the Auto / Small / Normal / Large / Huge choices."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: new switch, Hologram Text Through Walls (Settings, Performance). Turn it off and floating text is no longer drawn a second time through walls, which helps in lobbies full of leaderboards. Text you can see looks the same."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: the names on floating text are remembered between frames and only rebuilt when they change."
+    }
+  ]
+}

@@ -4,13 +4,28 @@
   var find = document.getElementById('find'), follow = document.getElementById('follow');
   var from = 0, tail = '', all = [], following = true, stopped = false, MAX = 20000;
   var kind = function (l) { return /\b(ERROR|FATAL|SEVERE)\b|Exception|^\s+at /.test(l) ? 'e' : /\bWARN(ING)?\b/.test(l) ? 'w' : ''; };
-  var matches = function (l) { var q = find.value.trim().toLowerCase(); return !q || l.toLowerCase().indexOf(q) >= 0; };
+  var query = function () { return find.value.trim().toLowerCase(); };
+  var matches = function (l, q) { return !q || l.toLowerCase().indexOf(q) >= 0; };
+  // The line's text with every case-insensitive hit of q wrapped in <mark>. Text nodes only - a log line is never HTML.
+  function paint(d, l, q) {
+    var low = l.toLowerCase();
+    d.textContent = '';
+    if (!q || low.length !== l.length) { d.textContent = l; return; } // a case change that resizes the text: no marks
+    var at = 0, i;
+    while ((i = low.indexOf(q, at)) >= 0) {
+      if (i > at) d.appendChild(document.createTextNode(l.slice(at, i)));
+      var m = document.createElement('mark'); m.textContent = l.slice(i, i + q.length); d.appendChild(m);
+      at = i + q.length;
+    }
+    if (at < l.length) d.appendChild(document.createTextNode(l.slice(at)));
+  }
   function add(lines) {
     if (!lines.length) return;
     empty.style.display = 'none';
-    var frag = document.createDocumentFragment();
+    var frag = document.createDocumentFragment(), q = query();
     lines.forEach(function (l) {
-      var d = document.createElement('div'); d.textContent = l; d.className = kind(l) + (matches(l) ? '' : ' hide');
+      var d = document.createElement('div'), hit = matches(l, q); d.sourLine = l; d.className = kind(l) + (hit ? '' : ' hide');
+      if (hit && q) paint(d, l, q); else d.textContent = l;
       frag.appendChild(d); all.push(l);
     });
     box.appendChild(frag);
@@ -35,9 +50,17 @@
       setTimeout(tick, more ? 50 : 400);
     }, function () { setTimeout(tick, 2000); });
   }
+  var painted = [];
   find.addEventListener('input', function () {
-    var kids = box.childNodes;
-    for (var i = 0; i < kids.length; i++) kids[i].classList.toggle('hide', !matches(kids[i].textContent));
+    var kids = box.childNodes, q = query(), now = [];
+    // Clear the old marks first: only lines that matched the last query carry any.
+    for (var j = 0; j < painted.length; j++) if (painted[j].parentNode) painted[j].textContent = painted[j].sourLine;
+    for (var i = 0; i < kids.length; i++) {
+      var d = kids[i], hit = matches(d.sourLine, q);
+      d.classList.toggle('hide', !hit);
+      if (hit && q) { paint(d, d.sourLine, q); now.push(d); }
+    }
+    painted = now;
   });
   follow.addEventListener('click', function () { following = !following; follow.classList.toggle('on', following); if (following) box.scrollTop = box.scrollHeight; });
   box.addEventListener('wheel', function (e) { if (e.deltaY < 0 && following) { following = false; follow.classList.remove('on'); } });

@@ -46,14 +46,17 @@ pub async fn handle(app: &AppHandle, action: &str, request: &Value) -> Option<Re
             saved
         }
         "privacy.status" | "privacy.get" | "privacy.save" => return crate::privacy::handle(app, action, request).await,
+        "perf.get" | "perf.set" => return crate::perfshare::handle(app, action, request).await,
         "report.categories" | "report.submit" => return crate::report::handle(app, action, request).await,
         "creators.data" | "creators.redeem" | "creators.nudged" => return crate::creators::handle(app, action, request).await,
+        "discord.link.status" | "discord.link.remove" | "discord.link.request" | "discord.link.confirm" | "discord.link.dismiss" => return crate::discordlink::handle(app, action, request).await,
         "notifs.get" | "notifs.act" | "notifs.prefs" | "notifs.badge" => return crate::notifs::handle(app, action, request).await,
         a if a.starts_with("skin.") => return crate::skin::handle(app, a, request).await,
         a if a.starts_with("cloak.") || a.starts_with("goldcloak.") || a.starts_with("storecloak.") || a.starts_with("storeacc.") || a == "cosmetics.preview" => return crate::cloak::handle(app, a, request).await,
         a if a.starts_with("friends.") => return crate::friends::handle(app, a, request).await,
         "standing.get" | "standing.ack" => return crate::standing::handle(app, action, request).await,
-        "home.data" | "home.serverIcons" | "home.setProfile" | "shell.boot" | "shell.setNavOpen" | "shell.open" => return crate::home::handle(app, action, request).await,
+        "home.serverStatus" => return crate::serverping::handle(app, action, request).await,
+        "home.data" | "home.serverIcons" | "home.worlds" | "home.setProfile" | "shell.boot" | "shell.setNavOpen" | "shell.open" => return crate::home::handle(app, action, request).await,
         a if a.starts_with("screenshots.") => return crate::shots::handle(app, a, request).await,
         a if a.starts_with("playtime.") => return crate::playtime::handle(app, a, request).await,
         a if a.starts_with("appearance.") => return crate::appearance::handle(app, a, request).await,
@@ -69,10 +72,23 @@ pub async fn handle(app: &AppHandle, action: &str, request: &Value) -> Option<Re
         a if a.starts_with("profiles.") => return crate::profiles::handle(app, a, request).await,
         a if a.starts_with("settings.") => return crate::settings::handle(app, a, request).await,
         // The Play button (play.rs).
-        "gamelog.read" => return crate::gamelog::handle(app, action, request).await,
+        "gamelog.read" | "gamelog.list" | "gamelog.save" | "gamelog.folder" | "gamelog.history" | "gamelog.file" => return crate::gamelog::handle(app, action, request).await,
         "launch.start" | "launch.cancel" | "launch.state" | "launch.joinRunning" => return crate::play::handle(app, action, request).await,
         "shell.updateState" | "shell.applyUpdate" => return crate::update::page(app, action, request).await,
         "linux.extras" | "linux.installExtras" => return crate::linuxtools::handle(app, action, request).await,
+        // A page script error (the page's window.onerror / unhandledrejection, at most 20 a session). Without this a
+        // dead click logs nothing anywhere.
+        "page.error" => {
+            let text: String = request["text"].as_str().unwrap_or("").chars().take(600).collect();
+            slog!("[page] {}", text.replace(['\r', '\n'], " | "));
+            Ok(json!({ "ok": true }).to_string())
+        }
+        // A start-up milestone from the page (its first frame, the account settling): a `[startup]` line (timing.rs).
+        "page.mark" => {
+            let name: String = request["name"].as_str().unwrap_or("").chars().take(80).collect();
+            crate::timing::line(&format!("page: {}", name.replace(['\r', '\n'], " ")));
+            Ok(json!({ "ok": true }).to_string())
+        }
         _ => return None,
     };
     Some(answer)

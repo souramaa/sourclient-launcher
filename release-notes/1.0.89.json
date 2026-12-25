@@ -1,0 +1,30 @@
+{
+  "date": "2026-10",
+  "summary": "1.21.11 beta: the HUD cache keeps every Sour widget, the RenderScale copy is skipped when it does nothing, and a round of menu polish.",
+  "items": [
+    {
+      "type": "fix",
+      "text": "1.21.11: with HUD Cache on, Sour's HUD widgets (FPS, coordinates, potion status and the rest) no longer disappear until chat is opened."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: Skip RenderScale Copy now also works when RenderScale has a shader render scale set but no shader pack is on."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: the disconnected screen shows one Reconnect button, not a new one every time the window is resized, and the Sour logo on the connecting and disconnected screens is smaller."
+    },
+    {
+      "type": "feature",
+      "text": "1.21.11: Camera Bobbing and Screen Wobble toggles, and 1.7 Sneak now eases your player's crouch in third person too."
+    },
+    {
+      "type": "feature",
+      "text": "1.21.11: skin changer tidy-up - an Upload a skin button that opens a file picker, Use skin beside Revert, and favourites that stay marked."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: menu polish - no dark flash leaving the Escape menu, smoother page switches, scrollbars you can drag in popups, a springier Owned Cosmetics list, and FPS readings that keep up with fast Update Rates."
+    }
+  ]
+}

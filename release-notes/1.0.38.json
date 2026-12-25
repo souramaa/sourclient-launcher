@@ -1,0 +1,16 @@
+{
+  "date": "2026-10",
+  "summary": "Fixes a crash that could hit when swapping lobbies, popups that pushed the screen aside, the Spotify album cover, and imports that now bring your mod settings across.",
+  "items": [
+    { "type": "fix", "text": "Fixed a crash that could close the game without warning, most often after swapping lobbies or loading a new world." },
+    { "type": "fix", "text": "Opening a popup such as Report no longer shoves the screen behind it into the top-left corner, and popup text now fades out together with the card instead of hitching." },
+    { "type": "fix", "text": "The Spotify widget shows the album cover (it never arrived before), and stays the same size when you pause." },
+    { "type": "feat", "text": "Spotify: a Show Labels switch, to hide the Playing and By words and leave just the song and artist." },
+    { "type": "feat", "text": "Tab list: Hypixel's [NPC] rows are hidden. Turn Hide NPCs off under Tab if you want them back." },
+    { "type": "feat", "text": "Hitboxes: Player Hitbox Colour and Hypixel Team Colours can be on together. Team colours take over in a game with teams; everywhere else you get your own colour." },
+    { "type": "feat", "text": "Importing from Badlion now brings your mod settings across, not just which mods were on: zoom key, hitbox and block overlay colours, blur amounts, tab list, time changer and more. The in-game profile is named after the import, and the summary lists any mods with no equivalent." },
+    { "type": "fix", "text": "Main menu and pause menu buttons are the same width at every GUI scale." },
+    { "type": "fix", "text": "Skin page: Preview and Use skin sit at the bottom right of the main card, and searching a player no longer changes the preview until you pick their card." },
+    { "type": "perf", "text": "Motion blur does a little less work every frame." }
+  ]
+}

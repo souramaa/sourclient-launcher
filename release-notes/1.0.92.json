@@ -1,0 +1,58 @@
+{
+  "date": "2026-10",
+  "summary": "1.21.11 is out for everyone: make a new profile, pick 1.21.11 and press Play. Plus a redone 1.21.11 welcome tour, the crosshair editor's preset gallery, smoother menus and faster inventories.",
+  "items": [
+    {
+      "type": "feature",
+      "text": "1.21.11 is no longer a beta. Everyone can make a 1.21.11 profile: go to Profiles, make a new profile, pick 1.21.11 and press Play. Your 1.8.9 profiles stay exactly as they are."
+    },
+    {
+      "type": "feature",
+      "text": "1.21.11: the welcome tour is redone in frosted glass, with the Quality, Balanced and Extreme performance presets shown as gauges."
+    },
+    {
+      "type": "feature",
+      "text": "1.21.11: the crosshair editor gets 1.8.9's preset gallery, a visible pixel grid, a grid size dropdown, Undo and Redo buttons, and colour rows that fold behind their swatch."
+    },
+    {
+      "type": "feature",
+      "text": "1.21.11: in the resource pack list, a pack made for another version says which one, and the preview stays up and crossfades as you move between packs."
+    },
+    {
+      "type": "feature",
+      "text": "1.21.11: friends chat shows emoji suggestions as you type (:heart) and shows finished emoji as pictures. Switching accounts reconnects Sour chat straight away. Free Sour names are green, as on 1.8.9."
+    },
+    {
+      "type": "feature",
+      "text": "1.21.11: chat search has its icon on the left and a clear button, Rounded Box draws one rounded panel behind chat, and there is one No Camera Shake setting under Camera."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: Join World and other loading screens switch instantly instead of freezing on the old screen first."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: in exclusive fullscreen, clicking onto another monitor no longer leaves the game window stuck on top."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: Fabric Language Kotlin and Fzzy Config are back on the mod list, so 1.21.11 profiles with your own mods that need them launch again."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: Inventory Cache (Performance Tweaks, on): open inventories, chests and other containers reuse a picture of their slots until something changes. A beta tester's inventory went from 300 to 360 fps."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: dropped items no longer work out their model's size every frame (+9% with 2,000 items on the ground), and particles are drawn with less maths each (+5% in heavy smoke)."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: Drop Confirm's reminder is shorter (\"Q again to drop\") and disappears as soon as the item is dropped. A broken or malicious cape image can no longer crash your game."
+    },
+    {
+      "type": "fix",
+      "text": "Launcher: your look (Frosted or Clear glass, reduced motion, background) is applied at startup, not only after you open Settings."
+    }
+  ]
+}

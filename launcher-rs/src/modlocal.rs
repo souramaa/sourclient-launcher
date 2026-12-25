@@ -146,7 +146,9 @@ fn answer(action: &str, request: &Value, state: &Value, push: &dyn Fn(Value), cf
     let bundled = bundled(state, profile);
     let listed = |push_it: bool| -> Vec<Value> {
         let mut rows = list(&api, &instance, &bundled);
+        let t0 = std::time::Instant::now();
         localize_icons(&api, &mut rows, &icons_dir());
+        crate::timing::took(&format!("mods {}: icons", instance.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()), t0);
         if push_it {
             push(json!({ "type": "mods.installed", "profileId": profile_id, "rows": rows }));
         }
@@ -159,7 +161,18 @@ fn answer(action: &str, request: &Value, state: &Value, push: &dyn Fn(Value), cf
         }
     };
     match action {
-        "mods.installed" => Ok(Value::from(listed(false))),
+        "mods.installed" => {
+            // Two steps: CurseForge answers are never kept on disk (see CF_MEMORY_MS), so every first list after
+            // a start asks CurseForge again, ~0.7-0.9 s that held the page's mod counts back. What the disk already says
+            // is pushed straight away (`partial`), and the full rows are the answer once CurseForge has replied.
+            let early = |mut rows: Vec<Value>| {
+                localize_icons_offline(&mut rows, &icons_dir());
+                push(json!({ "type": "mods.installed", "profileId": profile_id, "rows": rows, "partial": true }));
+            };
+            let mut rows = list_with(&api, &instance, &bundled, Some(&early));
+            localize_icons(&api, &mut rows, &icons_dir());
+            Ok(Value::from(rows))
+        }
         "mods.checkUpdates" => {
             let target = crate::modrinth::profile_target(state, &profile_id)?;
             let items = check_updates(&api, &instance, &target, &bundled)?;
@@ -780,6 +793,7 @@ fn bundled(state: &Value, profile: &Value) -> Vec<Bundled> {
     let game = s(profile, "gameVersion");
     let loader = s(profile, "modLoader").to_lowercase();
     let (fabric_12111, forge_189) = (game == "1.21.11" && loader == "fabric", game == "1.8.9" && loader == "forge");
+    let fabric_263 = game == "26.3" && loader == "fabric";
     state["coreMods"]
         .as_array()
         .into_iter()
@@ -790,7 +804,7 @@ fn bundled(state: &Value, profile: &Value) -> Vec<Bundled> {
             let title = s(d, "displayName");
             // ModernPerfMods marks a library by priority 60 and a "(library)" name; playerRows leaves those out.
             let library = d["priority"].as_i64() == Some(60) || title.ends_with("(library)");
-            let toggle = if id.starts_with("perf12111-") && fabric_12111 && !library {
+            let toggle = if ((id.starts_with("perf12111-") && fabric_12111) || (id.starts_with("perf263-") && fabric_263)) && !library {
                 Some(format!("perf:{id}"))
             } else if id.starts_with("extra189-") && forge_189 {
                 Some(format!("extra:{id}"))
@@ -805,7 +819,7 @@ fn bundled(state: &Value, profile: &Value) -> Vec<Bundled> {
                 .filter(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric()))
                 .unwrap_or("")
                 .to_string();
-            let bare = id.split_once('-').filter(|(p, _)| *p == "perf12111" || *p == "extra189").map(|(_, r)| r).unwrap_or(&id);
+            let bare = id.split_once('-').filter(|(p, _)| *p == "perf12111" || *p == "perf263" || *p == "extra189").map(|(_, r)| r).unwrap_or(&id);
             let mut names: Vec<String> = [name_key(&title), name_key(bare)].into_iter().filter(|n| !n.is_empty()).collect();
             names.dedup();
             Bundled {
@@ -828,6 +842,8 @@ pub(crate) fn bundled_projects(state: &Value, game: &str, loader: &str) -> HashM
     let profile = json!({ "gameVersion": game, "modLoader": loader });
     let prefix = if game == "1.21.11" && loader.eq_ignore_ascii_case("fabric") {
         "perf12111-"
+    } else if game == "26.3" && loader.eq_ignore_ascii_case("fabric") {
+        "perf263-"
     } else if game == "1.8.9" && loader.eq_ignore_ascii_case("forge") {
         "sourclient-core"
     } else {
@@ -844,10 +860,42 @@ fn entry_for<'a>(file: &str, bundled: &'a [Bundled]) -> Option<&'a Bundled> {
 
 /// The `[Installed]` rows, identifying new jars on the way (and saving the index).
 fn list(api: &dyn Api, instance: &Path, bundled: &[Bundled]) -> Vec<Value> {
+    list_with(api, instance, bundled, None)
+}
+
+/// True when `identify` will have to ask the network about one of these jars: a hash with no answer, a file nobody
+/// has claimed yet this process (a CurseForge miss lives in memory only), or a CurseForge jar whose details are not
+/// in memory (the disk keeps only its ids).
+fn identify_will_ask(jars: &[Jar], hashes: &HashMap<String, String>, index: &Value) -> bool {
+    jars.iter().filter_map(|j| hashes.get(&j.file)).any(|h| {
+        let k = &index["known"][h];
+        match s(k, "source").as_str() {
+            "" => true,
+            "file" => k["cfMiss"].as_bool() != Some(true),
+            "curseforge" => k.get("title").is_none(),
+            _ => false,
+        }
+    })
+}
+
+/// `list`, handing `early` the rows the disk alone can give before anything is asked over the network (only when
+/// something will be asked).
+fn list_with(api: &dyn Api, instance: &Path, bundled: &[Bundled], early: Option<&dyn Fn(Vec<Value>)>) -> Vec<Value> {
+    let who = instance.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let t0 = std::time::Instant::now();
     let jars = scan(instance);
     let mut index = load_index(instance);
+    crate::timing::took(&format!("mods {who}: {} jar(s) found, index read", jars.len()), t0);
+    let t0 = std::time::Instant::now();
     let hashes = hashes(&jars, &mut index);
+    crate::timing::took(&format!("mods {who}: hashes"), t0);
+    if let Some(early) = early.filter(|_| identify_will_ask(&jars, &hashes, &index)) {
+        early(rows(&jars, &hashes, &index, bundled));
+        crate::timing::took(&format!("mods {who}: early rows pushed"), t0);
+    }
+    let t0 = std::time::Instant::now();
     identify(api, &jars, &hashes, &mut index);
+    crate::timing::took(&format!("mods {who}: identify"), t0);
     // Switchable rows with no jar on disk are described from their project id (cached in the index).
     let on_disk: HashSet<&str> = jars.iter().filter(|j| j.core).filter_map(|j| entry_for(&j.file, bundled)).map(|b| b.id.as_str()).collect();
     let need: Vec<String> = bundled
@@ -1933,7 +1981,7 @@ fn crash_fix(api: &dyn Api, instance: &Path, bundled: &[Bundled], target: &crate
     match move_file(&jar.path, &instance.join("mods-disabled")) {
         Ok(to) => {
             lines.push(format!("Mods: {title} crashed the game last time; turned it off."));
-            vec![json!({ "title": title, "detail": "It crashed the game last time and there is no newer version for this profile, so it was turned off.", "kind": "crash", "ops": [op(&jar.path, &to)] })]
+            vec![json!({ "title": title, "detail": "It crashed the game last time and has no newer version for this profile. It was disabled.", "kind": "crash", "ops": [op(&jar.path, &to)] })]
         }
         Err(e) => {
             lines.push(format!("Mods: {title} crashed the game last time and could not be turned off ({e})."));
@@ -2038,6 +2086,19 @@ fn cf_media(url: &str) -> bool {
 }
 
 /// Swap each row's remote `iconUrl` for a cached `file:///` copy, fetching the missing ones (6 at a time).
+/// `localize_icons` without downloading: rows whose icon is already on disk point at it, the rest keep their URL.
+fn localize_icons_offline(rows: &mut [Value], dir: &Path) {
+    for r in rows.iter_mut() {
+        let Some(url) = r["iconUrl"].as_str().map(str::to_string) else { continue };
+        if url.starts_with("https://") && !cf_media(&url) {
+            let file = icon_file(dir, &url);
+            if file.is_file() {
+                r["iconUrl"] = Value::from(crate::shots::file_uri(&file.display().to_string()));
+            }
+        }
+    }
+}
+
 fn localize_icons(api: &dyn Api, rows: &mut [Value], dir: &Path) {
     let mut missing: Vec<String> = rows
         .iter()
@@ -2211,6 +2272,24 @@ mod tests {
         assert_eq!((extra["source"].as_str(), extra["title"].as_str(), extra["author"].as_str()), (Some("modrinth"), Some("Extra"), Some("ann")));
         let api = rows.iter().find(|r| r["file"] == "my-api.jar").unwrap();
         assert_eq!((api["id"].as_str(), api["version"].as_str()), (Some("api"), Some("2.0")));
+        cleanup(&inst);
+    }
+
+    #[test]
+    fn a_list_that_must_ask_the_network_hands_over_the_disk_rows_first() {
+        let inst = temp_instance("early");
+        fs::write(inst.join("mods").join("my-api.jar"), b"api-2").unwrap();
+        let f = fake();
+        let early = RefCell::new(vec![]);
+        let rows = list_with(&f, &inst, &[], Some(&|r: Vec<Value>| early.borrow_mut().push(r)));
+        // first time: nothing known, so the disk rows (unidentified) go first, then the identified answer
+        assert_eq!(early.borrow().len(), 1);
+        assert_eq!(early.borrow()[0].len(), rows.len());
+        assert!(early.borrow()[0][0]["id"] != "api" && rows[0]["id"] == "api", "{:?}", early.borrow()[0][0]);
+        // second time: the Modrinth answer is on disk, nothing to ask, no early rows
+        early.borrow_mut().clear();
+        list_with(&f, &inst, &[], Some(&|r: Vec<Value>| early.borrow_mut().push(r)));
+        assert!(early.borrow().is_empty());
         cleanup(&inst);
     }
 
@@ -2512,7 +2591,7 @@ mod tests {
         index["lastCrashSeen"] = Value::from(since);
         save_index(&inst, &index);
         let items = crash_fix(&f, &inst, &[], &target(), &mut lines, now_ms());
-        assert!(s(&items[0], "detail").contains("turned off"), "{items:?}");
+        assert!(s(&items[0], "detail").contains("disabled"), "{items:?}");
         assert!(inst.join("mods-disabled/extra-0.9.jar").is_file());
         // Damaged: back on, recorded; then its bytes change under the same name -> downloaded again.
         fs::rename(inst.join("mods-disabled/extra-0.9.jar"), inst.join("mods/extra-0.9.jar")).unwrap();

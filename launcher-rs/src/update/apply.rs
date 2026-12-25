@@ -85,7 +85,18 @@ pub fn handle_ask(ask: &serde_json::Value) -> Result<serde_json::Value, String> 
         }
         Err(e) => return Err(format!("{}: {e}", installer.display())),
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        let _ = current;
+        let Some(bundle) = super::macapp::running() else { return Ok(serde_json::json!({ "started": false })) };
+        let started = super::macapp::replace(&installer, &bundle, std::process::id(), &Os);
+        match &started {
+            Ok(()) => slog!("[update] {} replaced; reopening it once this process is gone", bundle.display()),
+            Err(e) => slog!("[update] could not replace {}: {e}", bundle.display()),
+        }
+        return Ok(serde_json::json!({ "started": started.is_ok() }));
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = current;
         let Some(image) = appimage() else { return Ok(serde_json::json!({ "started": false })) };
@@ -105,7 +116,7 @@ pub fn handle_ask(ask: &serde_json::Value) -> Result<serde_json::Value, String> 
 }
 
 /// The AppImage this launcher runs from (`$APPIMAGE`, set by the AppImage runtime), when it is a real file.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn appimage() -> Option<PathBuf> {
     std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|p| p.is_file())
 }
@@ -114,9 +125,12 @@ pub fn appimage() -> Option<PathBuf> {
 /// (the single-instance guard would otherwise hand the new launcher straight back to this one).
 /// Copy to a hidden sibling first, so the swap is one rename on one file system: a launcher killed half-way
 /// leaves the old AppImage whole, never a half-written one.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn replace_appimage(verified: &Path, image: &Path, pid: u32, os: &dyn Spawn) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
+    if !verified.extension().is_some_and(|e| e.eq_ignore_ascii_case("AppImage")) {
+        return Err(format!("{} is not an AppImage", verified.display()));
+    }
     let dir = image.parent().ok_or("the AppImage has no folder")?;
     let name = image.file_name().ok_or("the AppImage has no name")?.to_string_lossy().into_owned();
     let staged = dir.join(format!(".{name}.update"));
@@ -375,7 +389,7 @@ mod tests {
         refuse: Vec<&'static str>,
     }
 
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     #[test]
     fn linux_swaps_the_appimage_in_one_rename_and_waits_to_reopen_it() {
         use std::os::unix::fs::PermissionsExt;
@@ -387,6 +401,10 @@ mod tests {
         let verified = dir.join("cache").join("SourClient-1.3.0.AppImage");
         fs::write(&verified, b"new").unwrap();
         let os = Watch::default();
+        let exe = dir.join("cache").join("SourClient-1.3.0.exe");
+        fs::write(&exe, b"MZ").unwrap();
+        assert!(replace_appimage(&exe, &image, 4242, &os).is_err(), "a Windows installer never takes the AppImage's place");
+        assert_eq!(fs::read(&image).unwrap(), b"old");
         replace_appimage(&verified, &image, 4242, &os).unwrap();
         assert_eq!(fs::read(&image).unwrap(), b"new");
         assert!(fs::metadata(&image).unwrap().permissions().mode() & 0o111 != 0, "the new AppImage must be runnable");

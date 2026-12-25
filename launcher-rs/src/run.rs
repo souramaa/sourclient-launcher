@@ -198,7 +198,10 @@ pub fn install(app: &AppHandle, repair: bool) -> Installed {
 
     // A beta version's Sour jar (26.3) is not in the installer: fetched for an account on its beta list (betajar.rs).
     let core_ask = &facts["coreModsAsk"];
-    for line in crate::betajar::ensure(app, Path::new(&data_abs), core_ask["profile"]["gameVersion"].as_str().unwrap_or("")) {
+    let beta_version = core_ask["profile"]["gameVersion"].as_str().unwrap_or("");
+    let launcher_state = app.state::<crate::state::StateHub>().get(&[]).unwrap_or(Value::Null);
+    for line in crate::betajar::ensure(app, Path::new(&data_abs), beta_version).into_iter()
+        .chain(crate::betajar::ensure_modern_beta(app, &launcher_state, Path::new(&data_abs), beta_version)) {
         log(app, &line);
     }
 
@@ -223,7 +226,14 @@ pub fn install(app: &AppHandle, repair: bool) -> Installed {
     // OptiFine: Forge only.
     if facts["forge"].as_bool() == Some(true) {
         match run_prepare("optifine", json!({ "optifine": facts["optifine"] })) {
-            Ok(lines) => lines.iter().for_each(|l| log(app, l)),
+            Ok(lines) => {
+                lines.iter().for_each(|l| log(app, l));
+                // kept on disk too: a failed download left no trace once the launcher was closed
+                crate::bsession::launcher_log(&data_dir, "launch.log", &lines);
+                if optifine_missing(&lines, Path::new(&instance)) {
+                    app.state::<crate::PushQueue>().push(app, json!({ "type": "optifine.missing" }));
+                }
+            }
             Err(why) => declined!(app, "optifine", why),
         }
     }
@@ -285,6 +295,12 @@ pub enum Launched {
     Failed(String),
 }
 
+/// No Java for this launch: the reason goes to the launcher log, the player gets one line.
+fn no_java(why: &str) -> Launched {
+    crate::slog!("[run] launch stopped (Java download: {why})");
+    Launched::Failed("Could not download Java. Check your internet connection and try again.".into())
+}
+
 macro_rules! decline_launch {
     ($why:expr) => {{
         let why: String = $why;
@@ -314,6 +330,7 @@ pub fn launch(app: &AppHandle, version_id: &str, facts: &Value) -> Launched {
     let game_root = text(&facts["gameRoot"]);
     let instance = std::path::PathBuf::from(text(&facts["instance"]));
     // 1.8.9: Java 21 by default, Java 8 while the profile holds the player's own mods (java189.rs).
+    let java_why = crate::java189::why(&profile, &instance);
     let profile = crate::java189::with_effective(&profile, &instance);
     let merged = match crate::launch::load_merged(&game_root, version_id) {
         Ok(m) => m,
@@ -359,8 +376,8 @@ pub fn launch(app: &AppHandle, version_id: &str, facts: &Value) -> Launched {
                 let mut live = |line: String| log(app, &line);
                 match crate::temurin::handle_ask(&json!({ "major": major, "dataDir": data_dir }), &mut live) {
                     Ok(answer) if answer["java"].is_string() => probe = crate::javasel::Probe::default(),
-                    Ok(answer) => decline_launch!(format!("Java {major} download: {}", text(&answer["error"]))),
-                    Err(why) => decline_launch!(why),
+                    Ok(answer) => return no_java(&format!("Java {major}: {}", text(&answer["error"]))),
+                    Err(why) => return no_java(&why),
                 }
             }
             Ok(crate::javasel::Choice::NeedsDownload(major)) => decline_launch!(format!("Java {major} still missing after its download")),
@@ -418,7 +435,10 @@ pub fn launch(app: &AppHandle, version_id: &str, facts: &Value) -> Launched {
         log(app, &format!("Launch session: {}", session.display()));
     }
 
-    let (pid, mut child) = match start(&command, &instance, &log_file, tools_bin.as_deref()) {
+    // First line of the game log: players send that file, not launch.log.
+    let first_line = java_why.map(|w| format!("[SourLauncher] 1.8.9 asked for {w}; running {java_exec}
+")).unwrap_or_default();
+    let (pid, mut child) = match start(&command, &instance, &log_file, tools_bin.as_deref(), &first_line) {
         Ok(started) => started,
         Err(why) => return Launched::Failed(why),
     };
@@ -430,11 +450,14 @@ pub fn launch(app: &AppHandle, version_id: &str, facts: &Value) -> Launched {
         append_session_log(session, &format!("Process started with PID {pid}."));
     }
     // The exit code is logged by the one holding the child; watch.rs follows the pid for the rest.
+    let started_at = std::time::SystemTime::now();
+    let (combine_instance, combine_log) = (instance.clone(), log_file.clone());
     std::thread::Builder::new()
         .name("sour-run-exit".into())
         .spawn(move || {
             let code = child.wait().ok().and_then(|s| s.code()).unwrap_or(-1);
             crate::slog!("[run] game pid {pid} exited with {code}");
+            crate::gamelog::combine(&combine_instance, &combine_log, started_at, code);
             #[cfg(not(windows))]
             crate::unixproc::record_exit(pid, code);
         })
@@ -468,9 +491,10 @@ fn scrub_old_game_tokens(data_dir: &str) {
 }
 
 /// Start the game with stdout+stderr into the launch log and no console window (spawn.rs's `spawn_game`).
-fn start(command: &[String], instance: &Path, log_file: &Path, tools_bin: Option<&Path>) -> Result<(u32, std::process::Child), String> {
+fn start(command: &[String], instance: &Path, log_file: &Path, tools_bin: Option<&Path>, first_line: &str) -> Result<(u32, std::process::Child), String> {
     let (program, args) = command.split_first().ok_or("empty command")?;
-    let out = std::fs::File::create(log_file).map_err(|e| format!("launch log: {e}"))?;
+    let mut out = std::fs::File::create(log_file).map_err(|e| format!("launch log: {e}"))?;
+    let _ = std::io::Write::write_all(&mut out, first_line.as_bytes());
     let err = out.try_clone().map_err(|e| e.to_string())?;
     let mut process = std::process::Command::new(program);
     process.args(args).current_dir(instance).stdin(std::process::Stdio::null()).stdout(out).stderr(err);
@@ -482,6 +506,9 @@ fn start(command: &[String], instance: &Path, log_file: &Path, tools_bin: Option
     if let Some(key) = crate::gamekey::key_text() {
         process.env(crate::gamekey::ENV, key);
     }
+    if let Some((name, value)) = mesa_glthread_env(cfg!(target_os = "linux"), std::env::var_os(MESA_GLTHREAD).is_some()) {
+        process.env(name, value);
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -489,6 +516,16 @@ fn start(command: &[String], instance: &Path, log_file: &Path, tools_bin: Option
     }
     let child = process.spawn().map_err(|e| format!("could not start {program}: {e}"))?;
     Ok((child.id(), child))
+}
+
+const MESA_GLTHREAD: &str = "mesa_glthread";
+
+/// Mesa's GL threading (more fps on Linux with an AMD or Intel GPU).
+/// Mesa turns it on per application from its driconf list, and its Minecraft entry (Nov 2021, "+30%")
+/// matches the official launcher, not a `java` started by us, so our games ran with it off. Linux only; NVIDIA's
+/// driver ignores the variable. A value the user already set (`mesa_glthread=false` to opt out) is left alone.
+fn mesa_glthread_env(linux: bool, user_set: bool) -> Option<(&'static str, &'static str)> {
+    (linux && !user_set).then_some((MESA_GLTHREAD, "true"))
 }
 
 /// LWJGL 2 (1.8.9, 1.12.2) on Linux reads the screen modes by RUNNING `xrandr`; without it the list is empty and
@@ -637,6 +674,18 @@ fn append_session_log(file: &Path, message: &str) {
     }
 }
 
+/// The OptiFine download failed and the profile has no OptiFine jar from an earlier launch.
+fn optifine_missing(lines: &[String], instance: &Path) -> bool {
+    let has_jar = |dir: &Path| {
+        std::fs::read_dir(dir).into_iter().flatten().flatten().any(|e| {
+            let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+            name.contains("optifine") && name.ends_with(".jar")
+        })
+    };
+    let mods = instance.join("mods");
+    lines.iter().any(|l| l.ends_with("Launch continues without it.")) && !has_jar(&mods) && !has_jar(&mods.join("1.8.9"))
+}
+
 /// The toast for jars `prepare::quarantine_superseded` moved this launch (its "Superseded external mod" lines).
 fn superseded_toast(lines: &[String]) -> Option<String> {
     let moved: Vec<(&str, &str)> = lines
@@ -663,6 +712,13 @@ fn superseded_toast(lines: &[String]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn mesa_glthread_only_on_linux_and_never_over_the_user() {
+        assert_eq!(super::mesa_glthread_env(true, false), Some(("mesa_glthread", "true")));
+        assert_eq!(super::mesa_glthread_env(true, true), None);
+        assert_eq!(super::mesa_glthread_env(false, false), None);
+    }
+
+    #[test]
     fn superseded_jars_get_a_toast() {
         let one = vec![
             "Preparing cloaks...".to_string(),
@@ -673,6 +729,20 @@ mod tests {
         two.push("Superseded external mod (Sour Client module 'fullbright'): moved fb.jar -> sourclient/superseded-mods/fb.jar — Use Mods → Fullbright.".to_string());
         assert!(super::superseded_toast(&two).unwrap().starts_with("Moved 2 mods out of your mods folder"));
         assert!(super::superseded_toast(&["nothing".to_string()]).is_none());
+    }
+
+    #[test]
+    fn optifine_missing_only_when_no_jar_is_there() {
+        let dir = std::env::temp_dir().join(format!("sour-ofmissing-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let failed = vec!["OptiFine download failed: offline Launch continues without it.".to_string()];
+        assert!(super::optifine_missing(&failed, &dir), "no mods folder yet");
+        assert!(!super::optifine_missing(&["OptiFine x.jar ready.".to_string()], &dir));
+        // offline, with the jar from an earlier launch: the game has OptiFine
+        std::fs::create_dir_all(dir.join("mods/1.8.9")).unwrap();
+        std::fs::write(dir.join("mods/1.8.9/OptiFine_1.8.9_HD_U_M5.jar"), b"x").unwrap();
+        assert!(!super::optifine_missing(&failed, &dir));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

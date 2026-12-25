@@ -53,6 +53,10 @@ pub fn build(inp: &Inputs) -> Result<Vec<String>, String> {
         // Drop the Java-8-only flags, then the Java 21 flags in front.
         jvm.retain(|a| a != "-XX:-UseBiasedLocking" && a != "-XX:+UseBiasedLocking");
         let mut flags: Vec<String> = MODERN_189_OPENS.iter().map(|p| format!("--add-opens={p}=ALL-UNNAMED")).collect();
+        if cfg!(target_os = "macos") {
+            // LWJGL 2's Sys.openURL on a Mac calls com.apple.eio.FileManager, which Java 9+ no longer exports.
+            flags.push("--add-exports=java.desktop/com.apple.eio=ALL-UNNAMED".into());
+        }
         flags.push(format!("-Xbootclasspath/a:{}", jpath(boot)));
         flags.push("-Djava.system.class.loader=sourclient.boot.ModernSystemLoader".into());
         flags.push(format!("-Dsour.boot.prepend={}", jpath(shim)));
@@ -68,6 +72,7 @@ pub fn build(inp: &Inputs) -> Result<Vec<String>, String> {
     if let (Some(world), true) = (join.as_deref().and_then(|j| j.strip_prefix(WORLD_PREFIX)), legacy) {
         jvm.push(format!("-Dsour.joinWorld={world}"));
     }
+    jvm.extend(crate::perfshare::launch_flag(settings, inp.home));
     command.extend(jvm);
     command.push(merged.main_class.clone());
     command.extend(game_args(profile, &merged, &vars, &jstr(&settings["gameResolution"])));
@@ -372,7 +377,7 @@ fn jvm_args(inp: &Inputs, profile: &Value, game_version: &str, merged: &Merged, 
     let max = int_or(&profile["maxRamMb"], 4096);
     let min = int_or(&profile["minRamMb"], 1024);
     let mut args = heap_args(game_version, max, min, inp.total_ram_mb, inp.threads);
-    args.extend(tokenize(&extra_java_args_for(profile, game_version, inp.modern_189.is_some())));
+    args.extend(tokenize(&extra_java_args_for(profile, game_version, inp.modern_189.is_some(), inp.total_ram_mb)));
     args.extend(experiment_flags(inp.home));
     // Java4Shell (CVE-2026-114938, OpenJDK advisory 17-11-2026, https://www.cve.org/CVERecord?id=CVE-2026-114938):
     // the AVX-512 Base64 decode intrinsic can write out of bounds on Ice Lake+ / Zen 4+ CPUs.
@@ -443,7 +448,11 @@ pub fn runs_on_modern_java(version: &str) -> bool {
 }
 
 const MODERN_PAUSE_FLAGS: &str = "-XX:-ClassUnloadingWithConcurrentMark -XX:MetaspaceSize=512M";
-const ZGC_VERSION: &str = "1.21.11";
+/// 26.3 too: on G1 its young pauses reached 20 ms, which showed up as frame spikes. Java 25 there: ZGC is generational
+/// anyway, and `-XX:+ZGenerational` is only an "obsolete" warning.
+fn zgc_version(version: &str) -> bool {
+    version == "1.21.11" || version == "26.3"
+}
 /// Pause target 10 ms (was 50).
 const LEGACY_G1: &str = "-XX:+UseG1GC -XX:MaxGCPauseMillis=10 -XX:G1HeapRegionSize=8M -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:SurvivorRatio=32 -XX:MaxTenuringThreshold=1 -XX:-UseBiasedLocking -XX:+ParallelRefProcEnabled";
 const MODERN_G1: &str = "-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=37 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC";
@@ -464,7 +473,7 @@ const OLD_LEGACY_G1_V3: &str = "-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -XX:G1HeapR
 fn default_args(version: &str) -> &'static str {
     if version.starts_with("1.8") || version.starts_with("1.12") {
         LEGACY_G1
-    } else if version == ZGC_VERSION {
+    } else if zgc_version(version) {
         MODERN_ZGC
     } else {
         MODERN_G1
@@ -478,34 +487,40 @@ fn default_args(version: &str) -> &'static str {
 /// Later on the line than the heap flags, so these win; the box's own text still comes after and wins over both.
 /// `cap_mb` is the profile's own "Clean up memory at" (`gcCapMb`, for PCs with 8 GB or less): 0 keeps 5/6 of the
 /// slider capped at 1.5 GB, anything else is clamped to 512 MB..the slider so it can never ask for more than -Xmx allows.
-pub fn zgc_heap_args(version: &str, slider_mb: i64, cap_mb: i64) -> String {
-    if version != ZGC_VERSION {
+/// The 1.5 GB cap is only for machines under 16 GB (`ROOMY_RAM_MB`). On a 16 GB Mac with a
+/// 4 GB slider it cost ~12% on the 1% lows and doubled the clean-ups; it is there for 8 GB PCs, which keep it. `total_ram_mb` 0 (unknown) keeps the cap.
+pub fn zgc_heap_args(version: &str, slider_mb: i64, cap_mb: i64, total_ram_mb: u64) -> String {
+    if !zgc_version(version) {
         return String::new();
     }
-    zgc_heap(slider_mb, cap_mb)
+    zgc_heap(slider_mb, cap_mb, total_ram_mb)
 }
 
-fn zgc_heap(slider_mb: i64, cap_mb: i64) -> String {
+/// 16 GB machines report a little under 16384 MB; same line as `legacy_pinned_mb`'s top step.
+const ROOMY_RAM_MB: u64 = 15000;
+
+fn zgc_heap(slider_mb: i64, cap_mb: i64, total_ram_mb: u64) -> String {
     let max = slider_mb.max(512);
-    let soft = if cap_mb > 0 { cap_mb.clamp(512, max) } else { (max * 5 / 6).min(1536) };
+    let auto = if total_ram_mb >= ROOMY_RAM_MB { max * 5 / 6 } else { (max * 5 / 6).min(1536) };
+    let soft = if cap_mb > 0 { cap_mb.clamp(512, max) } else { auto };
     format!("-Xms{}M -XX:SoftMaxHeapSize={}M -XX:ZUncommitDelay=30", max.min(512), soft)
 }
 
 #[cfg(test)]
 fn extra_java_args(profile: &Value, version: &str) -> String {
-    extra_java_args_for(profile, version, false)
+    extra_java_args_for(profile, version, false, 8000)
 }
 
 /// The profile's extra JVM arguments, or the defaults when its box is empty. `modern_189`: 1.8.9 running on
 /// Java 21, which defaults to LEGACY_ZGC.
-fn extra_java_args_for(profile: &Value, version: &str, modern_189: bool) -> String {
+fn extra_java_args_for(profile: &Value, version: &str, modern_189: bool, total_ram_mb: u64) -> String {
     let boxed = jstr(&profile["extraJavaArgs"]);
     let defaults = || {
         if modern_189 {
-            let heap = zgc_heap(int_or(&profile["maxRamMb"], 4096), int_or(&profile["gcCapMb"], 0));
+            let heap = zgc_heap(int_or(&profile["maxRamMb"], 4096), int_or(&profile["gcCapMb"], 0), total_ram_mb);
             return format!("{LEGACY_ZGC} {heap}");
         }
-        let heap = zgc_heap_args(version, int_or(&profile["maxRamMb"], 4096), int_or(&profile["gcCapMb"], 0));
+        let heap = zgc_heap_args(version, int_or(&profile["maxRamMb"], 4096), int_or(&profile["gcCapMb"], 0), total_ram_mb);
         if heap.is_empty() { default_args(version).to_string() } else { format!("{} {heap}", default_args(version)) }
     };
     let mut args = if boxed.trim().is_empty() {
@@ -517,7 +532,7 @@ fn extra_java_args_for(profile: &Value, version: &str, modern_189: bool) -> Stri
             || trimmed == OLD_MODERN_G1_V1
             || trimmed == OLD_LEGACY_G1_V2
             || trimmed == OLD_LEGACY_G1_V3
-            || ((trimmed == MODERN_G1 || trimmed == MODERN_ZGC) && version == ZGC_VERSION)
+            || ((trimmed == MODERN_G1 || trimmed == MODERN_ZGC) && zgc_version(version))
             // StateStore writes the G1 default into a new 1.8.9 profile's box; on Java 21 that is not a choice either.
             || (modern_189 && trimmed == LEGACY_G1);
         if upgrade {
@@ -619,14 +634,15 @@ fn dedupe_classpath(args: Vec<String>) -> Vec<String> {
 // ---- game arguments --------------------------------------------------------------------------
 
 fn game_args(profile: &Value, merged: &Merged, vars: &[(&str, String)], resolution: &str) -> Vec<String> {
-    let mut args: Vec<String> = if !merged.legacy_args.trim().is_empty() {
+    let legacy = !merged.legacy_args.trim().is_empty();
+    let mut args: Vec<String> = if legacy {
         tokenize(&merged.legacy_args).iter().map(|t| replace_vars(t, vars)).collect()
     } else {
         list(&merged.arguments["game"]).iter().flat_map(|a| argument_object(a, vars)).collect()
     };
     let fullscreen = profile["fullscreen"].as_bool().unwrap_or(false);
-    if fullscreen && !args.iter().any(|a| a == "--fullscreen") {
-        args.push("--fullscreen".into());
+    if fullscreen {
+        add_fullscreen_flag(&mut args, legacy);
     }
     if let Some((w, h)) = parse_resolution(resolution) {
         if !fullscreen && !args.iter().any(|a| a == "--width") {
@@ -634,6 +650,23 @@ fn game_args(profile: &Value, merged: &Merged, vars: &[(&str, String)], resoluti
         }
     }
     args
+}
+
+/// `addFullscreenFlag`: `--fullscreen` goes first. On the legacy (`minecraftArguments`) versions - Forge 1.8.9 / 1.12.2 -
+/// it carries a value, `--fullscreen true`. Forge's FMLTweaker holds a `-`-argument until the next token: a plain token
+/// is its value, but another `-`-argument stores the held one with "" and is itself THROWN AWAY (javap: the held key
+/// becomes `put()`'s return, null). A bare `--fullscreen` last was dropped; a bare one first ate `--username`,
+/// so every default 1.8.9 launch in 1.2.13 came up as Minecraft's own `Player<n>` and servers refused it.
+/// With its own value nothing after it is touched, and Minecraft's parser ignores the stray `true`.
+fn add_fullscreen_flag(args: &mut Vec<String>, legacy: bool) {
+    if args.iter().any(|a| a == "--fullscreen") {
+        return;
+    }
+    if legacy {
+        args.splice(0..0, ["--fullscreen".to_string(), "true".to_string()]);
+    } else {
+        args.insert(0, "--fullscreen".into());
+    }
 }
 
 /// "1280x720" (spaces round the x allowed), 320x240..16384 each, else none.
@@ -1041,6 +1074,60 @@ pub fn threads() -> u32 {
 mod tests {
     use super::*;
 
+    /// FMLTweaker.acceptOptions' loop as forgeBin 1.8.9-11.15.1.2318's bytecode has it: a "-" argument after a held
+    /// key stores the held key with "" and the held key becomes put()'s return (null) - the new "-" argument is lost.
+    fn fml_tweaker(args: &[String]) -> std::collections::HashMap<String, String> {
+        let mut seen = std::collections::HashMap::new();
+        let mut held: Option<String> = None;
+        for arg in args {
+            if arg.starts_with('-') {
+                if let Some(key) = held.take() {
+                    held = seen.insert(key, String::new());
+                } else if let Some((k, v)) = arg.split_once('=') {
+                    held = seen.insert(k.to_string(), v.to_string());
+                } else {
+                    held = Some(arg.clone());
+                }
+            } else if let Some(key) = held.take() {
+                held = seen.insert(key, arg.clone());
+            }
+        }
+        seen
+    }
+
+    fn leftovers() -> Vec<String> {
+        ["--username", "NovaRunner", "--uuid", "u", "--accessToken", "t", "--userType", "msa"].iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn bare_flag_first_eats_the_username_on_forge() {
+        let mut args = leftovers();
+        args.insert(0, "--fullscreen".into()); // 1.2.13
+        assert!(!fml_tweaker(&args).contains_key("--username"));
+    }
+
+    #[test]
+    fn legacy_fullscreen_keeps_every_option_on_forge() {
+        let mut args = leftovers();
+        add_fullscreen_flag(&mut args, true);
+        assert_eq!(&args[..2], ["--fullscreen", "true"]);
+        let seen = fml_tweaker(&args);
+        assert_eq!(seen.get("--fullscreen").map(String::as_str), Some("true"));
+        assert_eq!(seen.get("--username").map(String::as_str), Some("NovaRunner"));
+        assert_eq!(seen.get("--accessToken").map(String::as_str), Some("t"));
+        assert_eq!(seen.len(), 5);
+        add_fullscreen_flag(&mut args, true);
+        assert_eq!(args.iter().filter(|a| *a == "--fullscreen").count(), 1);
+    }
+
+    #[test]
+    fn modern_fullscreen_stays_a_bare_flag() {
+        let mut args = leftovers();
+        add_fullscreen_flag(&mut args, false);
+        assert_eq!(args[0], "--fullscreen");
+        assert_eq!(args.len(), 9);
+    }
+
     #[test]
     fn helpers_match_java() {
         #[cfg(windows)]
@@ -1074,12 +1161,22 @@ mod tests {
         );
         assert_eq!(heap_args("1.8.9", 4096, 1024, 32000, 16), vec!["-Xms4096M", "-Xmx4096M"]);
         assert_eq!(heap_args("1.21.11", 4096, 4096, 8000, 4)[0], "-Xms2048M");
-        assert_eq!(zgc_heap_args("1.21.11", 3072, 0), "-Xms512M -XX:SoftMaxHeapSize=1536M -XX:ZUncommitDelay=30");
-        assert_eq!(zgc_heap_args("1.21.11", 4096, 2048), "-Xms512M -XX:SoftMaxHeapSize=2048M -XX:ZUncommitDelay=30");
-        assert_eq!(zgc_heap_args("1.21.11", 3072, 9000), "-Xms512M -XX:SoftMaxHeapSize=3072M -XX:ZUncommitDelay=30");
-        assert_eq!(zgc_heap_args("1.21.11", 3072, 100), "-Xms512M -XX:SoftMaxHeapSize=512M -XX:ZUncommitDelay=30");
-        assert_eq!(zgc_heap_args("1.21.11", 1536, 0), "-Xms512M -XX:SoftMaxHeapSize=1280M -XX:ZUncommitDelay=30");
-        assert_eq!(zgc_heap_args("1.20.1", 3072, 2048), "");
+        assert_eq!(zgc_heap_args("1.21.11", 3072, 0, 8000), "-Xms512M -XX:SoftMaxHeapSize=1536M -XX:ZUncommitDelay=30");
+        assert_eq!(zgc_heap_args("1.21.11", 4096, 2048, 8000), "-Xms512M -XX:SoftMaxHeapSize=2048M -XX:ZUncommitDelay=30");
+        assert_eq!(zgc_heap_args("1.21.11", 3072, 9000, 8000), "-Xms512M -XX:SoftMaxHeapSize=3072M -XX:ZUncommitDelay=30");
+        assert_eq!(zgc_heap_args("1.21.11", 3072, 100, 8000), "-Xms512M -XX:SoftMaxHeapSize=512M -XX:ZUncommitDelay=30");
+        assert_eq!(zgc_heap_args("1.21.11", 1536, 0, 8000), "-Xms512M -XX:SoftMaxHeapSize=1280M -XX:ZUncommitDelay=30");
+        assert_eq!(zgc_heap_args("1.20.1", 3072, 2048, 8000), "");
+        // 26.3 is on ZGC too, with the same heap shape.
+        assert_eq!(zgc_heap_args("26.3", 4096, 0, 16384), "-Xms512M -XX:SoftMaxHeapSize=3413M -XX:ZUncommitDelay=30");
+        assert_eq!(default_args("26.3"), MODERN_ZGC);
+        assert_eq!(default_args("1.20.1"), MODERN_G1);
+        // 16 GB machines lose the 1.5 GB auto cap; a cap the player set still wins; unknown RAM keeps it.
+        assert_eq!(zgc_heap_args("1.21.11", 4096, 0, 16384), "-Xms512M -XX:SoftMaxHeapSize=3413M -XX:ZUncommitDelay=30");
+        assert_eq!(zgc_heap_args("1.21.11", 4096, 0, 15000), "-Xms512M -XX:SoftMaxHeapSize=3413M -XX:ZUncommitDelay=30");
+        assert_eq!(zgc_heap_args("1.21.11", 4096, 0, 14999), "-Xms512M -XX:SoftMaxHeapSize=1536M -XX:ZUncommitDelay=30");
+        assert_eq!(zgc_heap_args("1.21.11", 4096, 2048, 32768), "-Xms512M -XX:SoftMaxHeapSize=2048M -XX:ZUncommitDelay=30");
+        assert_eq!(zgc_heap_args("1.21.11", 4096, 0, 0), "-Xms512M -XX:SoftMaxHeapSize=1536M -XX:ZUncommitDelay=30");
         let capped = serde_json::json!({"extraJavaArgs": "", "maxRamMb": 4096, "gcCapMb": 2048});
         assert!(extra_java_args(&capped, "1.21.11").ends_with("-XX:SoftMaxHeapSize=2048M -XX:ZUncommitDelay=30"));
         let p = |b: &str| serde_json::json!({"extraJavaArgs": b, "maxRamMb": 3072});
@@ -1092,13 +1189,13 @@ mod tests {
         assert_eq!(extra_java_args(&p(OLD_LEGACY_G1_V3), "1.8.9"), LEGACY_G1);
         // 1.8.9 on Java 21: ZGC for an empty box, a stored G1 default and an old default; Java 8 keeps G1.
         let z189 = format!("{LEGACY_ZGC} -Xms512M -XX:SoftMaxHeapSize=1536M -XX:ZUncommitDelay=30");
-        assert_eq!(extra_java_args_for(&p(""), "1.8.9", true), z189);
-        assert_eq!(extra_java_args_for(&p(LEGACY_G1), "1.8.9", true), z189);
-        assert_eq!(extra_java_args_for(&p(OLD_LEGACY_G1_V3), "1.8.9", true), z189);
-        assert_eq!(extra_java_args_for(&p(LEGACY_G1), "1.8.9", false), LEGACY_G1);
-        assert_eq!(extra_java_args_for(&p(""), "1.8.9", false), LEGACY_G1);
-        assert_eq!(extra_java_args_for(&p("-XX:+UseG1GC -Xmn1G"), "1.8.9", true), "-XX:+UseG1GC -Xmn1G");
-        assert_eq!(extra_java_args_for(&p("-Dx=1"), "1.8.9", true), format!("{z189} -Dx=1"));
+        assert_eq!(extra_java_args_for(&p(""), "1.8.9", true, 8000), z189);
+        assert_eq!(extra_java_args_for(&p(LEGACY_G1), "1.8.9", true, 8000), z189);
+        assert_eq!(extra_java_args_for(&p(OLD_LEGACY_G1_V3), "1.8.9", true, 8000), z189);
+        assert_eq!(extra_java_args_for(&p(LEGACY_G1), "1.8.9", false, 8000), LEGACY_G1);
+        assert_eq!(extra_java_args_for(&p(""), "1.8.9", false, 8000), LEGACY_G1);
+        assert_eq!(extra_java_args_for(&p("-XX:+UseG1GC -Xmn1G"), "1.8.9", true, 8000), "-XX:+UseG1GC -Xmn1G");
+        assert_eq!(extra_java_args_for(&p("-Dx=1"), "1.8.9", true, 8000), format!("{z189} -Dx=1"));
     }
 
     /// Prints the command as one JSON line for the state SOUR_PARITY points at; skipped when unset.

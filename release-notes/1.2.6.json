@@ -1,0 +1,106 @@
+{
+  "date": "2026-11",
+  "summary": "Updates pick up where they stopped if your internet drops, the launcher stops using your GPU in the tray, 1.21.11 runs faster with less memory, Join a friend works on every version, and the 1.8.9 Stats Lookup, Cheat Detector and menus get a long list of upgrades.",
+  "items": [
+    {
+      "type": "fix",
+      "text": "Launcher updates continue from where they stopped when your internet drops, so a flaky connection no longer downloads the same update over and over."
+    },
+    {
+      "type": "perf",
+      "text": "The launcher stops drawing while it sits in the tray or is minimised, so it uses no GPU in the background."
+    },
+    {
+      "type": "fix",
+      "text": "Resource packs and shader packs shared with your .minecraft folder link up reliably after a reinstall, including on Windows accounts with spaces in the name. If it ever fails, the launch log now says why."
+    },
+    {
+      "type": "fix",
+      "text": "Signing in: a login that could not reach Mojang tries again after 5 seconds, so your profile, Gold and tester badges show up much sooner."
+    },
+    {
+      "type": "feat",
+      "text": "Join a friend: the Join button puts you straight into their server on 1.8.9 and 1.21.11, and if your game is already open it switches servers without restarting."
+    },
+    {
+      "type": "feat",
+      "text": "1.21.11 profiles on PCs with 8 GB of RAM or less get a 'Clean up memory at' setting, so the game hands memory back to Windows instead of holding all of it."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: more FPS in busy scenes. Areas full of chests and mobs run 20-50% faster, and the game holds less memory on its own. It is on by default as One Wait Per Frame in Performance > Experiments if you want to compare."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: Skip Hidden Chunks is on by default. Chunks you cannot see behind walls and hills are skipped, and a wall you break open shows what is behind it straight away."
+    },
+    {
+      "type": "perf",
+      "text": "1.21.11: Particles Behind Walls skips particles hidden inside chunks you cannot see. New Sky After Terrain experiment draws the sky last so it only fills the gaps. Find both in Performance > Experiments."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: GUI Blur now looks the same as on 1.8.9, the HUD editor's blur has its own setting, and four new-menu bugs from #suggestions are fixed."
+    },
+    {
+      "type": "fix",
+      "text": "1.21.11: a server resource pack can no longer slip in a font file built to attack the game's font engine. The font is refused and your own packs stay as they are."
+    },
+    {
+      "type": "feat",
+      "text": "Mods search, 1.8.9 and 1.21.11: results come in order of mods, then sub-mods (like Zoom inside Camera), then single settings, then related mods, and clicking one opens exactly what you searched for."
+    },
+    {
+      "type": "fix",
+      "text": "All versions: the FPS counter updates once a second like F3 does, and Drop Confirm starts off."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9 Stats Lookup: a new grid card with three coloured columns, each stat name over a bold number. /daily, /weekly and /monthly use it too and now track Beds Lost. Rows keeps the old one-line card."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9 main menu: the panorama behind the menu is softly blurred. Turn it off with Blur Main Menu Panorama in Appearance."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9 Hypixel Utils: Slumber Limits shows (picked up / cap) after each item on 'You picked up' lines."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9: turning on a mod that needs another one turns that one on too, and turning off a mod others depend on shows a card that says so."
+    },
+    {
+      "type": "feat",
+      "text": "1.8.9 Cheat Detector: new Velocity (No Push) check. Velocity, Aim Lock, AutoBlock and NoSlow now judge properly inside combos and team fights, and Snap Scaffold reads other players' real look angle."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9 Cheat Detector: fewer false flags. A legit forward jump-bridge no longer trips AutoClutch, Jump Reset waits for the right moment after landing, and Check Yourself stops flagging you for OmniSprint."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9 Denicker: Check Their Stats skips names matched by skin alone, since those are often wrong, and any line it did not look up gets a clickable button."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: GUI blur no longer stays stuck on for the whole session after a yes/no card on the server list, the settings page remembers which categories you folded, and the HUD Snap row stops jumping."
+    },
+    {
+      "type": "fix",
+      "text": "1.8.9: kill messages keep Hypixel's own line for void and self deaths, and turning Replay Mod on mid-session shows a card telling you to restart to start recording."
+    },
+    {
+      "type": "perf",
+      "text": "1.8.9: lobbies full of players are cheaper to draw. Entity data and lighting are looked up once per player per frame."
+    },
+    {
+      "type": "fix",
+      "text": "Your account details inside game folders are now encrypted, and the launcher and mod check they are official Sour Client builds."
+    },
+    {
+      "type": "fix",
+      "text": "Launcher chat: the message box clears after you press Enter."
+    }
+  ]
+}
