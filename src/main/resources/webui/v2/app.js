@@ -359,6 +359,8 @@ function Home() {
 const WG_MINW = 360, WG_GAP = 12, WG_ROWH = 166, WG_HEAD = 42;
 // the default (the old board): two columns against the right edge, counted from the right so a wide window keeps it there
 const WG_DEF = { week: [-2, 0], friends: [-1, 0], quick: [-1, 1], news: [-2, 2], shots: [-1, 2] };
+// free accounts: News beside the tall week card, the Gold banner across the row under both
+const WG_FREE = { week: [-2, 0], friends: [-1, 0], news: [-1, 1], gold: [-2, 2] };
 const wgSpan = (k) => { const sz = (!homeGold() && FREE_WSIZE[k]) || S.wsize[k]; return sz === 'w' ? [2, 1] : sz === 't' ? [1, 2] : [1, 1]; };
 let wgHero = null; // the greeting's box in grid-layer px, measured after each render (wgMeasure)
 function wgGeo() {
@@ -408,7 +410,7 @@ function wgLayout(g, skip) {
   const later = [];
   ks.forEach((k) => { const p = wgAbs(g, cells[k]), [sc, sr] = wgSpan(k);
     if (Array.isArray(p) && wgFits(g, used, p[0], p[1], sc, sr)) { out[k] = p; wgTake(used, p[0], p[1], sc, sr); } else later.push(k); });
-  later.forEach((k) => { const [sc, sr] = wgSpan(k), d = WG_DEF[k] ? [g.cols + WG_DEF[k][0], WG_DEF[k][1]] : [g.cols - sc, 0], p = wgNearest(g, used, d[0], d[1], sc, sr);
+  later.forEach((k) => { const [sc, sr] = wgSpan(k), def = homeGold() ? WG_DEF : WG_FREE, d = def[k] ? [g.cols + def[k][0], def[k][1]] : [g.cols - sc, 0], p = wgNearest(g, used, d[0], d[1], sc, sr);
     if (p) { out[k] = p; wgTake(used, p[0], p[1], sc, sr); } });
   return { out, used };
 }
@@ -1580,7 +1582,7 @@ const goldAd = () => `<div class="gad"><span class="gad-ad">Ad</span><div class=
   <button class="btn sm gold" style="align-self:flex-start;margin-top:6px" data-a="dlg" data-v="goldUpsell">${GOLD_AD.btn} ${ic('right', 14, 2.2)}</button></div></div>`;
 // Free players get Week, Friends, News, then the Gold banner - no Quick join, no Latest screenshots. Free players
 // cannot arrange the home (wedit is Gold), so neither a saved layout nor the Gold default applies.
-const FREE_HOME = ['week', 'friends', 'news', 'gold'], FREE_WSIZE = { week: 't', friends: 's', news: 's' };
+const FREE_HOME = ['week', 'friends', 'news', 'gold'], FREE_WSIZE = { week: 't', friends: 's', news: 's', gold: 'w' };
 const homeWidgets = () => (homeGold() ? S.widgets : FREE_HOME);
 
 /* --- first-run splash: brand and a rotating tip, bottom-left behind the setup card */

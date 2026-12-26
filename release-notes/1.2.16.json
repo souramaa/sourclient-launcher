@@ -35,6 +35,10 @@
       "text": "**1.8.9** starts faster."
     },
     {
+      "type": "improvement",
+      "text": "**No Camera Shake** is now in Camera and on by default."
+    },
+    {
       "type": "feature",
       "text": "**Performance data.** Share performance data to help improve FPS. Disabled by default. You can change it any time in Settings, under Privacy."
     },
@@ -48,6 +52,14 @@
     },
     {
       "type": "fix",
+      "text": "**Far-away mobs** on 1.8.9 no longer freeze and then jump, and their names no longer show late or out of date."
+    },
+    {
+      "type": "fix",
+      "text": "**Desktop shortcut.** If you deleted it, updates no longer put it back."
+    },
+    {
+      "type": "fix",
       "text": "**Sneaking.** Sneaking once no longer looks like sneaking twice."
     },
     {
@@ -57,6 +69,30 @@
     {
       "type": "fix",
       "text": "**1.8.9 block overlay:** The fill now shows when you look straight at a block, on OpenGL, on Vulkan and with shader packs."
+    },
+    {
+      "type": "fix",
+      "text": "**Toggle Sprint** on 1.21.11 no longer turns off when you change servers."
+    },
+    {
+      "type": "fix",
+      "text": "**Fast Render** on 1.8.9 no longer freezes the game or turns the screen white after closing a menu or leaving a world."
+    },
+    {
+      "type": "fix",
+      "text": "**1.8.9** no longer sometimes leaves old frames in the sky."
+    },
+    {
+      "type": "fix",
+      "text": "**HUD.** One broken HUD mod no longer freezes the rest."
+    },
+    {
+      "type": "fix",
+      "text": "**HUD editor** on 1.21.11 shows your items in Inventory again."
+    },
+    {
+      "type": "fix",
+      "text": "**Home page.** Fixed the missing Gold card and the gap in the widgets on free accounts."
     }
   ]
 }

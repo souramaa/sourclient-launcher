@@ -155,6 +155,18 @@
       <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="SourLaunchApp" Order="1">WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed</Publish>
     </UI>
 
+    <!--
+      SOURCLIENT: an update leaves the desktop as it was. Deleted the shortcut: it stays gone. Still
+      there: it is kept, because its component has the same id in every version. A first install always makes one.
+      JP_INSTALL_DESKTOP_SHORTCUT is jpackage's own condition on that component, read at CostFinalize.
+    -->
+    <Property Id="SOUR_DESKTOP_SHORTCUT" Secure="yes">
+      <DirectorySearch Id="SourDesktop" Path="[DesktopFolder]" Depth="0">
+        <FileSearch Id="SourDesktopShortcut" Name="$(var.JpAppName).lnk"/>
+      </DirectorySearch>
+    </Property>
+    <CustomAction Id="SourKeepDesktopClean" Property="JP_INSTALL_DESKTOP_SHORTCUT" Value="{}" />
+
     <UIRef Id="JpUI"/>
 
     <InstallExecuteSequence>
@@ -179,6 +191,7 @@
       <Custom Action="JpDisallowDowngrade" After="JpFindRelatedProducts">JP_DOWNGRADABLE_FOUND</Custom>
       <?endif?>
       <LaunchConditions Before="AppSearch"/>
+      <Custom Action="SourKeepDesktopClean" Before="CostInitialize">JP_UPGRADABLE_FOUND AND NOT SOUR_DESKTOP_SHORTCUT</Custom>
       <!-- After InstallExecute, not before CostInitialize: the old version is removed once the new one is in,
            so files that did not change are kept rather than deleted and copied back, and the exe the taskbar pin
            points at is never gone. Needs SourDisarmOldFolderWipe above, or the old uninstall empties the folder. -->

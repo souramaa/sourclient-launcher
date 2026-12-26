@@ -152,5 +152,7 @@ Query "SELECT Property, Value FROM Property WHERE Property='UpgradeCode' OR Prop
 Query "SELECT Directory, DefaultDir FROM Directory WHERE Directory='INSTALLDIR'" | ForEach-Object { Write-Host ("  INSTALLDIR = {0}" -f $_.B) }
 Query "SELECT FileName, FileSize FROM File" | Where-Object { $_.A -match 'SourClient\.exe$' } |
     ForEach-Object { Write-Host ("  launcher file = {0}, {1:N1} MB" -f $_.A, ([double]$_.B / 1MB)) }
+# main.wxs turns this property off when an update finds no desktop shortcut. Another jpackage could rename it.
+if (@(Query "SELECT Component, Condition FROM Component WHERE Condition='JP_INSTALL_DESKTOP_SHORTCUT'").Count -ne 1) { throw 'The desktop shortcut no longer hangs on JP_INSTALL_DESKTOP_SHORTCUT - fix SourKeepDesktopClean in main.wxs' }
 Write-Host ("  files: {0}" -f @(Query 'SELECT File, FileName FROM File').Count)
 [void][Runtime.InteropServices.Marshal]::ReleaseComObject($db)
