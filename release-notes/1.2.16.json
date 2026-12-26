@@ -72,7 +72,7 @@
     },
     {
       "type": "fix",
-      "text": "**Toggle Sprint** on 1.21.11 no longer turns off when you change servers."
+      "text": "**Toggle Sprint** on 1.21.11 no longer turns off when you change worlds on a server."
     },
     {
       "type": "fix",
