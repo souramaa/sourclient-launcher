@@ -32,7 +32,7 @@
     },
     {
       "type": "improvement",
-      "text": "**Cloaks.** Each account now remembers its own cloak."
+      "text": "**Cloaks.** Swapping accounts no longer equips the cloak from your previous account."
     },
     {
       "type": "improvement",
