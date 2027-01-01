@@ -55,8 +55,8 @@ struct FabricBuild {
 const FABRIC: [FabricBuild; 2] = [
     FabricBuild {
         mc: "1.21.11",
-        loader: "0.19.5",
-        json: include_str!("../../src/main/resources/fabric/fabric-loader-0.19.5-1.21.11.json"),
+        loader: "0.20.1",
+        json: include_str!("../../src/main/resources/fabric/fabric-loader-0.20.1-1.21.11.json"),
         public: true,
     },
     // 26.3 (dev only until it is launch-proved through the launcher): Fabric meta's profile json.
@@ -431,11 +431,11 @@ mod tests {
         let d = temp("fabric");
         let n = net();
         let (r, lines) = go(&n, &d, "1.21.11", "Fabric");
-        assert_eq!(r.unwrap(), "fabric-loader-0.19.5-1.21.11");
-        assert_eq!(lines, vec!["Fabric Loader 0.19.5 for 1.21.11 installed as fabric-loader-0.19.5-1.21.11.", "Fetching version metadata for 1.21.11..."]);
-        assert_eq!(fs::read_to_string(d.join("minecraft/versions/fabric-loader-0.19.5-1.21.11/fabric-loader-0.19.5-1.21.11.json")).unwrap(), FABRIC[0].json);
+        assert_eq!(r.unwrap(), "fabric-loader-0.20.1-1.21.11");
+        assert_eq!(lines, vec!["Fabric Loader 0.20.1 for 1.21.11 installed as fabric-loader-0.20.1-1.21.11.", "Fetching version metadata for 1.21.11..."]);
+        assert_eq!(fs::read_to_string(d.join("minecraft/versions/fabric-loader-0.20.1-1.21.11/fabric-loader-0.20.1-1.21.11.json")).unwrap(), FABRIC[0].json);
         let (_, lines) = go(&n, &d, "1.21.11", "fabric");
-        assert_eq!(lines, vec!["Fabric Loader 0.19.5 for 1.21.11 already installed."]);
+        assert_eq!(lines, vec!["Fabric Loader 0.20.1 for 1.21.11 already installed."]);
         let _ = fs::remove_dir_all(&d);
     }
 

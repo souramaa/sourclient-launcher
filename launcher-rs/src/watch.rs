@@ -96,6 +96,17 @@ fn reconcile_pending_with(data: &str, running: &dyn Fn(u32, i64) -> bool) {
     }
 }
 
+/// A start marker in `folder`'s data folder says a game runs in an instance `same` accepts, and that game is alive.
+pub fn marked_running(folder: &Path, same: &dyn Fn(&str) -> bool) -> bool {
+    let Some(entries) = folder.ancestors().nth(2).and_then(|data| fs::read_dir(data.join("stats")).ok()) else { return false };
+    entries.flatten().filter(|e| e.file_name().to_string_lossy().starts_with(PENDING_PREFIX)).any(|e| {
+        let text = fs::read_to_string(e.path()).unwrap_or_default();
+        let parts: Vec<&str> = text.lines().next().unwrap_or("").split('\t').collect();
+        let (Some(Ok(start)), Some(Ok(pid)), Some(instance)) = (parts.first().map(|s| s.trim().parse()), parts.get(1).map(|s| s.trim().parse()), parts.get(4)) else { return false };
+        same(instance.trim()) && process_still_running(pid, start)
+    })
+}
+
 fn reconcile_marker(data: &str, marker: &Path, running: &dyn Fn(u32, i64) -> bool) {
     let parsed = (|| -> Option<(i64, u32, Vec<String>)> {
         let text = fs::read_to_string(marker).ok()?;

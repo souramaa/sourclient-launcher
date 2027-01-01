@@ -530,6 +530,8 @@ pub fn read_layout(client: &str, root: &Path, profile: &str, home: &Path) -> Lay
     } else if name.contains("dawn") || name.contains("feather") {
         // `profile` here is Dawn's LAUNCHER profile id; the mod settings profile is the one current.profile names
         read_dawn(root, &mut result, None)
+    } else if name.contains("oneclient") {
+        read_oneclient(root, &mut result)
     } else {
         result.skipped.push(format!("{client} does not store a HUD layout we can read"));
         Ok(())
@@ -590,6 +592,224 @@ fn read_dawn(root: &Path, result: &mut Layout, wanted: Option<&str>) -> Result<(
     result.elements.extend(by.0);
     if !moved.is_empty() {
         result.skipped.push(format!("HUD positions from Dawn are not carried yet ({})", moved.join(", ")));
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------
+// OneClient
+//
+// One game folder for every version. `config/huds/*.json` holds one file per HUD element on the screen (an element the
+// player does not have has no file), `config/<mod>.json` one file per mod. An element hangs off a ninth of the screen
+// (`section`): `relativeX/Y` are GUI pixels from that ninth's edge, or from the middle of the screen, to a point on the
+// element, and that point is the matching edge or middle unless a snap edge or growth anchor names another.
+
+/// {HUD class, our module, a typical width and height for the points that are not our own corner}
+const ONECLIENT_HUDS: &[(&str, &str, f64, f64)] = &[
+    ("evergreenhud.client.hud.FpsHud", "fps", 50.0, 18.0),
+    ("evergreenhud.client.hud.CpsHud", "cps", 50.0, 18.0),
+    ("evergreenhud.client.hud.PingHud", "ping", 60.0, 18.0),
+    ("evergreenhud.client.hud.PositionHud", "coordinates", 80.0, 40.0),
+    ("evergreenhud.client.hud.clock.DigitalClockHud", "clock", 60.0, 18.0),
+    ("evergreenhud.client.hud.MemoryHud", "memory", 80.0, 18.0),
+    ("evergreenhud.client.hud.FacingHud", "direction", 60.0, 18.0),
+    ("evergreenhud.client.hud.direction.DirectionHud", "compass", 180.0, 24.0),
+    ("evergreenhud.client.hud.keystrokes.KeystrokesHud", "keystrokes", 70.0, 90.0),
+    ("evergreenhud.client.hud.mouse.MouseStrokesHud", "mouse_strokes", 60.0, 60.0),
+    ("evergreenhud.client.hud.SpeedHud", "speed", 70.0, 18.0),
+    ("evergreenhud.client.hud.TpsHud", "tps", 50.0, 18.0),
+    ("evergreenhud.client.hud.ServerAddressHud", "server_address", 100.0, 18.0),
+    ("evergreenhud.client.hud.ItemCounterHud", "item_counter", 40.0, 20.0),
+    ("evergreenhud.client.hud.ReachHud", "reach_display", 70.0, 18.0),
+    ("evergreenhud.client.hud.ArmorHud", "armor_status", 50.0, 80.0),
+    ("evergreenhud.client.hud.InventoryHud", "inventory", 170.0, 62.0),
+    ("evergreenhud.client.hud.potion.PotionEffectsHud", "potion_status", 100.0, 60.0),
+    ("evergreenhud.client.hud.ComboHud", "combo_counter", 60.0, 18.0),
+    ("evergreenhud.client.hud.ResourcePackHud", "pack_display", 120.0, 34.0),
+    ("evergreenhud.client.hud.BlockAboveHud", "block_above", 60.0, 18.0),
+    ("evergreenhud.client.hud.SaturationHud", "saturation", 70.0, 18.0),
+    ("evergreenhud.client.hud.PlayTimeHud", "play_time", 90.0, 18.0),
+    ("evergreenhud.client.hud.media.MediaHud", "spotify", 160.0, 50.0),
+    ("vanillahud.hud.ScoreboardHud", "scoreboard", 100.0, SCOREBOARD_TYPICAL_HEIGHT as f64),
+];
+
+/// 0 = the element's left / top edge, 0.5 = its middle, 1 = its right / bottom edge. The two axes are read alike.
+fn oneclient_part(name: &str, low: &str, high: &str) -> f64 {
+    if name.contains(low) {
+        0.0
+    } else if name.contains(high) {
+        1.0
+    } else {
+        0.5
+    }
+}
+
+/// One axis: {far corner?, fraction of the screen, pixels from that corner or nudge after the fraction}.
+fn oneclient_axis(section: f64, relative: f64, point: f64, size: f64) -> (bool, Option<f64>, i32) {
+    let px = |v: f64| java_round(v) as i32;
+    if section == 0.5 {
+        // from the middle of the screen: keep the edge the point is on, so the element grows the same way
+        return if point == 1.0 { (true, Some(0.5), px(-relative)) } else { (false, Some(0.5), px(relative - point * size)) };
+    }
+    let into = if section == 1.0 { 1.0 - point } else { point };
+    (section == 1.0, None, px(jmax(0.0, relative - into * size)))
+}
+
+fn oneclient_colour(raw: Option<&J>) -> Option<String> {
+    if let Some(argb) = raw.and_then(J::int_value) {
+        return Some(format!("#{:08X}", argb as u32));
+    }
+    let Some(J::List(c)) = raw?.get("value") else { return None };
+    let ch = |i: usize| c.get(i).and_then(J::int_value).map(|v| v & 0xFF);
+    Some(format!("#{:02X}{:02X}{:02X}{:02X}", ch(3)?, ch(0)?, ch(1)?, ch(2)?))
+}
+
+fn read_oneclient(root: &Path, result: &mut Layout) -> Result<(), String> {
+    let config = root.join("config");
+    let huds = config.join("huds");
+    let mut by = ByModule::default();
+    let mut unread = Vec::new();
+    let files: Vec<PathBuf> = sorted_paths(list(&huds).unwrap_or_default()).into_iter().filter(|p| p.extension().is_some_and(|e| e == "json")).collect();
+    for file in &files {
+        let Ok(h) = read_text(file).and_then(|t| jjson::parse(&t)) else {
+            unread.push(file_name(file)); // one broken file is not the whole layout
+            continue;
+        };
+        let class = h.get("hudClass").and_then(J::str).unwrap_or("");
+        let Some((_, sour, w, hh)) = ONECLIENT_HUDS.iter().find(|(c, ..)| class.ends_with(c)) else { continue };
+        if by.0.iter().any(|e| e.id == *sour) {
+            continue; // a second copy of the same element: we have one of each
+        }
+        let word = |key: &str| h.get(key).and_then(|v| v.get("value")).and_then(J::str).unwrap_or("").to_string();
+        let on = h.get("hidden").and_then(J::bool).map(|hidden| !hidden).or(Some(true));
+        let mut e = Elem::state(sour, on);
+        let section = word("section");
+        if let (false, Some(rx), Some(ry)) = (section.is_empty(), h.get("relativeX").and_then(J::num), h.get("relativeY").and_then(J::num)) {
+            let scale = h.get("customScale").and_then(J::num).filter(|s| *s > 0.0).unwrap_or(1.0);
+            let (sx, sy) = (oneclient_part(&section, "Left", "Right"), oneclient_part(&section, "Top", "Bottom"));
+            let grow = word("growthAnchor");
+            let point = |snap: &str, low: &str, high: &str, own: f64| match word(snap).as_str() {
+                "Start" => 0.0,
+                "Center" => 0.5,
+                "End" => 1.0,
+                _ if grow.is_empty() || grow == "Auto" => own,
+                _ => oneclient_part(&grow, low, high),
+            };
+            let (right, fx, x) = oneclient_axis(sx, rx, point("snapEdgeX", "Left", "Right", sx), w * scale);
+            let (bottom, fy, y) = oneclient_axis(sy, ry, point("snapEdgeY", "Top", "Bottom", sy), hh * scale);
+            e.anchor = Some(format!("{}_{}", if bottom { "BOTTOM" } else { "TOP" }, if right { "RIGHT" } else { "LEFT" }));
+            (e.fx, e.px, e.dx) = if fx.is_some() { (fx, None, Some(x)) } else { (None, Some(x), None) };
+            (e.fy, e.py, e.dy) = if fy.is_some() { (fy, None, Some(y)) } else { (None, Some(y), None) };
+        }
+        by.fold(e);
+        if on == Some(true) && class.contains("evergreenhud") && !OWN_STYLE.contains(sour) {
+            let out = &mut result.settings;
+            let background = h.get("showBackground").and_then(J::bool);
+            put_bool(out, &format!("{sour}.background"), background);
+            if background == Some(true) {
+                absent(out, &format!("{sour}.background_color"), oneclient_colour(h.get("bgColor")));
+                if let Some(r) = h.get("bgRadius").and_then(J::num) {
+                    put_bool(out, &format!("{sour}.rounded_box"), Some(r > 0.0));
+                    absent(out, &format!("{sour}.box_corner_radius"), whole(Some(r).filter(|r| *r > 0.0), 1, 14));
+                }
+            }
+            put_bool(out, &format!("{sour}.border"), h.get("borderEnabled").and_then(J::bool));
+            absent(out, &format!("{sour}.border_color"), oneclient_colour(h.get("borderColor")));
+            let text = oneclient_colour(h.get("textColor"));
+            absent(out, &format!("{sour}.text_color"), text.clone());
+            absent(out, &format!("{sour}.label_color"), text);
+            put_bool(out, &format!("{sour}.brackets"), h.get("brackets").and_then(J::bool));
+            absent(out, &format!("{sour}.scale"), hud_scale(h.get("customScale").and_then(J::num)));
+        }
+    }
+    // An element that is not on their screen has no file, so ours is off too - but only where its HUD mod has run.
+    if read_text(&config.join("hud-registry.json")).is_ok_and(|t| t.contains("evergreenhud")) {
+        for (class, sour, ..) in ONECLIENT_HUDS {
+            if class.starts_with("evergreenhud") && !by.0.iter().any(|e| e.id == *sour) {
+                by.fold(Elem::state(sour, Some(false)));
+            }
+        }
+    }
+    let mut mod_file = |name: &str| -> Option<J> {
+        let file = config.join(format!("{name}.json"));
+        if !file.is_file() {
+            return None;
+        }
+        let read = read_text(&file).and_then(|t| jjson::parse(&t));
+        if read.is_err() {
+            unread.push(format!("{name}.json"));
+        }
+        read.ok()
+    };
+    let out = &mut result.settings;
+    let flag = |m: &J, key: &str| m.get(key).and_then(J::bool);
+    let num = |m: &J, key: &str| m.get(key).and_then(J::num);
+    for (file, key, sour) in [
+        ("fullbright", "enable", "fullbright"),
+        ("polyblur", "isEnabled", "motion_blur"),
+        ("polyweather", "isEnabled", "weather_changer"),
+        ("skinlayers", "enabled", "skin_layers_3d"),
+        ("polyhitbox", "enabled", "hitboxes"),
+    ] {
+        if let Some(on) = mod_file(file).and_then(|m| flag(&m, key)) {
+            by.fold(Elem::state(sour, Some(on)));
+        }
+    }
+    if let Some(m) = mod_file("polytime") {
+        let on = flag(&m, "isEnabled");
+        by.fold(Elem::state("time_changer", on));
+        if let Some(hour) = num(&m, "time").filter(|_| on == Some(true) && flag(&m, "isIrlTime") != Some(true)) {
+            out.put("time_changer.mode", "custom".into());
+            out.put("time_changer.custom_ticks", (java_round(hour * 1000.0) + 18000).rem_euclid(24000).to_string()); // 6:00 is tick 0
+        }
+    }
+    if let Some(m) = mod_file("polysprint") {
+        let on = flag(&m, "isEnabled") == Some(true);
+        let (sprint, sneak) = (on && flag(&m, "toggleSprint") == Some(true), on && flag(&m, "toggleSneak") == Some(true));
+        by.fold(Elem::state("toggle_movement", Some(sprint || sneak)));
+        if sprint || sneak {
+            put_bool(out, "toggle_movement.sprint", Some(sprint));
+            put_bool(out, "toggle_movement.sneak", Some(sneak));
+        }
+    }
+    if let Some(m) = mod_file("nametag") {
+        let on = flag(&m, "isEnabled");
+        by.fold(Elem::state("name_tags", on));
+        if on == Some(true) {
+            put_bool(out, "name_tags.show_in_f5", flag(&m, "isShowOwnNametag"));
+            put_bool(out, "name_tags.background", flag(&m, "background"));
+            absent(out, "name_tags.background_color", oneclient_colour(m.get("backgroundColor")));
+            put_bool(out, "name_tags.text_color_override", flag(&m, "overrideTextColor"));
+            absent(out, "name_tags.text_color", oneclient_colour(m.get("textColor")));
+            let radius = if flag(&m, "rounded") == Some(true) { num(&m, "cornerRadius") } else { Some(0.0) };
+            absent(out, "name_tags.rounding", whole(radius, 0, 5));
+            absent(out, "name_tags.scale", hud_scale(num(&m, "scale")));
+        }
+    }
+    if let Some(m) = mod_file("damagetint") {
+        let on = flag(&m, "enabled");
+        by.fold(Elem::state("hit_color", on));
+        if on == Some(true) {
+            absent(out, "hit_color.color", oneclient_colour(m.get("colorV2")));
+        }
+    }
+    if let Some(m) = mod_file("chatting").filter(|m| flag(m, "modEnabled") != Some(false)) {
+        put_bool(out, "chat_cleaner.smooth_chat", flag(&m, "smoothChat"));
+        absent(out, "chat_cleaner.smooth_chat_ms", whole(num(&m, "smoothChatMs"), 40, 400));
+        put_bool(out, "chat_cleaner.chat_heads", flag(&m, "showChatHeads"));
+        put_bool(out, "chat_cleaner.chat_tabs", flag(&m, "chatTabs"));
+        put_bool(out, "chat_cleaner.rounded_box", flag(&m, "roundedChatCorners"));
+    }
+    if let Some(m) = mod_file("overflowparticles").filter(|m| flag(m, "modEnabled") == Some(true)) {
+        let size = m.get("minecraft:crit").and_then(|c| num(c, "size"));
+        absent(out, "particles.crit_scale", clamped(size.filter(|s| *s != 1.0), 0.5, 2.5));
+    }
+    result.elements.extend(by.0);
+    if !unread.is_empty() {
+        result.skipped.push(format!("OneClient settings that could not be read: {}", unread.join(", ")));
+    }
+    if result.elements.is_empty() {
+        result.skipped.push("HUD layout — no OneClient HUD or mod settings found".into());
     }
     Ok(())
 }

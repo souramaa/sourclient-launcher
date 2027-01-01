@@ -82,22 +82,24 @@
     'uniform sampler2D uTex;',
     'uniform float uUseTex;',
     'uniform float uSmooth;',
+    'uniform vec4 uTint;',
     'varying vec3 vCol;',
     'varying vec2 vUv;',
     'void main() {',
     '  vec4 t = uUseTex > 0.5 ? texture2D(uTex, vUv) : vec4(1.0);',
+    '  vec3 c = t.rgb * vCol; c = mix(c, uTint.rgb * dot(c, vec3(0.3, 0.6, 0.1)) * 1.9, uTint.a);',
     '  if (uSmooth > 1.5) {',
     '    if (t.a < 0.5) { discard; }',
-    '    gl_FragColor = vec4(t.rgb * vCol, 1.0);',
+    '    gl_FragColor = vec4(c, 1.0);',
     '    return;',
     '  }',
     '  if (uSmooth > 0.5) {',
     '    if (t.a < 0.02) { discard; }',
-    '    gl_FragColor = vec4(t.rgb * vCol, t.a);',
+    '    gl_FragColor = vec4(c, t.a);',
     '    return;',
     '  }',
     '  if (t.a < 0.5) { discard; }',
-    '  gl_FragColor = vec4(t.rgb * vCol, 1.0);',
+    '  gl_FragColor = vec4(c, 1.0);',
     '}'
   ].join('\n');
 
@@ -451,7 +453,7 @@
       var w = image.naturalWidth || image.width, h = image.naturalHeight || image.height;
       var canvas = document.createElement('canvas');
       canvas.width = w; canvas.height = h;
-      var g = canvas.getContext('2d');
+      var g = canvas.getContext('2d', { willReadFrequently: true });
       g.drawImage(image, 0, 0);
       var data = g.getImageData(0, 0, w, h).data, k = w / 64, legacy = h * 2 <= w;
       var any = function (x0, y0, x1, y1) {
@@ -476,7 +478,7 @@
       var canvas = document.createElement('canvas');
       canvas.width = w;
       canvas.height = h;
-      var g = canvas.getContext('2d');
+      var g = canvas.getContext('2d', { willReadFrequently: true });
       g.drawImage(image, 0, 0);
       var data = g.getImageData(0, 0, w, h).data;
       for (var r = 0; r < OUTER_REGIONS.length; r++) {
@@ -606,6 +608,7 @@
     var accMvp = gl.getUniformLocation(accProgram, 'uMvp');
     var accTexU = gl.getUniformLocation(accProgram, 'uTex');
     var accUseTex = gl.getUniformLocation(accProgram, 'uUseTex');
+    var accTint = gl.getUniformLocation(accProgram, 'uTint');
     var accSmooth = gl.getUniformLocation(accProgram, 'uSmooth');
     /* One GL texture per model atlas, keyed by its data URL. */
     var accTextures = {};
@@ -622,7 +625,7 @@
         try {
           var cv = document.createElement('canvas');
           cv.width = w; cv.height = h;
-          var g2 = cv.getContext('2d');
+          var g2 = cv.getContext('2d', { willReadFrequently: true });
           g2.drawImage(img, 0, 0);
           px = g2.getImageData(0, 0, w, h).data;
         } catch (ignored) { return; }
@@ -679,7 +682,7 @@
         try {
           var cv = document.createElement('canvas');
           cv.width = img.width; cv.height = img.height;
-          var g2 = cv.getContext('2d');
+          var g2 = cv.getContext('2d', { willReadFrequently: true });
           g2.drawImage(img, 0, 0);
           var px = g2.getImageData(0, 0, img.width, img.height).data;
           acc.list.forEach(function (it) { if (it.model.textureUrl === url) it.model.setPixels(img.width, img.height, px); });
@@ -795,8 +798,10 @@
       gl.uniform2f(uniformUvScale, 1, 1);
       gl.uniform2f(uniformUvOffset, 0, 0);
       gl.bindTexture(gl.TEXTURE_2D, textures.skin);
-      drawGroup('base');
-      drawGroup('overlay');
+      poseBody();
+      drawParts('base', ['head', 'body', 'armR', 'body', 'armL', 'body']);
+      drawParts('overlay', ['head', 'body', 'armR', 'armL', 'body', 'body']);
+      gl.uniformMatrix4fv(uniformMvp, false, viewProjection);
 
       drawAccessories();
 
@@ -968,10 +973,14 @@
           var ap = accPixels[m.textureUrl];
           m.setPixels(ap.w, ap.h, ap.data);
         }
+        multiply(partMvp, viewProjection, m.wings ? body.body : m.anchor === 'head' ? body.head : arm > 0 ? body.armL : arm < 0 ? body.armR : body.body);
+        gl.uniformMatrix4fv(accMvp, false, partMvp);
+        var tn = it.tint; gl.uniform4f(accTint, tn ? (tn >> 16 & 255) / 255 : 0, tn ? (tn >> 8 & 255) / 255 : 0, tn ? (tn & 255) / 255 : 0, tn ? 1 : 0);
         var smooth = it.type === 'necklace' || it.type === 'bracelet' || it.type === 'watch' || !!m.smooth;
         // the walls of an extruded plane still need the pixels, read by the nearest texture's loader
         var t = accTexture(m.textureUrl, m);
         if (smooth) t = accTexture(m.textureUrl, m, true);
+        if (m.textureUrl && !t) return; // its picture is still loading: the untextured parts alone are a flash of plain colour
         [[it.geo.nPlain, null, it.geo.bufPlain, false], [it.geo.nTex, t, it.geo.bufTex, true]].forEach(function (pair) {
           var count = pair[0];
           if (!count || (pair[3] && !pair[1])) return;
@@ -999,6 +1008,7 @@
           gl.drawArrays(gl.TRIANGLES, 0, count / 8);
         });
       });
+      gl.uniformMatrix4fv(accMvp, false, viewProjection); gl.uniform4f(accTint, 0, 0, 0, 0);
       if (sparks.length) drawSparks(sparks);
       gl.disable(gl.BLEND);
       gl.disableVertexAttribArray(accCol);
@@ -1053,7 +1063,33 @@
       });
     }
 
-    function drawGroup(name) {
+    /* Round 8: the figure is alive. Same boxes, drawn one by one, each about its own joint. */
+    var body = { head: identity(), armR: identity(), armL: identity(), body: identity() }, gazeTo = [0, 0], gazeAt = [0, 0], partMvp = identity();
+    function joint(out, px, py, pz, rx, ry, rz) { // T(p) * Rz * Ry * Rx * T(-p)
+      var a = Math.cos(rx), b = Math.sin(rx), c = Math.cos(ry), d = Math.sin(ry), e = Math.cos(rz), f = Math.sin(rz);
+      out[0] = c * e; out[1] = c * f; out[2] = -d; out[3] = 0;
+      out[4] = b * d * e - a * f; out[5] = b * d * f + a * e; out[6] = b * c; out[7] = 0;
+      out[8] = a * d * e + b * f; out[9] = a * d * f - b * e; out[10] = a * c; out[11] = 0;
+      out[12] = px - (out[0] * px + out[4] * py + out[8] * pz); out[13] = py - (out[1] * px + out[5] * py + out[9] * pz);
+      out[14] = pz - (out[2] * px + out[6] * py + out[10] * pz); out[15] = 1;
+    }
+    function poseBody() {
+      var still = document.body.classList.contains('no-motion') || (home && home.still), t = still ? 0 : (Date.now() - startedAt) / 50;
+      if (still) gazeAt = gazeTo.slice(); else { gazeAt[0] += (gazeTo[0] - gazeAt[0]) * 0.09; gazeAt[1] += (gazeTo[1] - gazeAt[1]) * 0.09; }
+      joint(body.head, 0, 24, 0, gazeAt[1], gazeAt[0], 0);
+      var lean = still ? 0 : 0.05 + Math.cos(t * 0.09) * 0.05, swing = Math.sin(t * 0.067) * 0.05; // the game's own idle arms
+      joint(body.armR, -5, 22, 0, swing, 0, -lean); joint(body.armL, 5, 22, 0, -swing, 0, lean);
+    }
+    function drawParts(name, order) {
+      if (!counts[name]) return;
+      var all = counts[name];
+      for (var i = 0; i * 36 < all; i++) {
+        multiply(partMvp, viewProjection, body[order[i] || 'body']);
+        gl.uniformMatrix4fv(uniformMvp, false, partMvp);
+        drawGroup(name, i * 36, 36);
+      }
+    }
+    function drawGroup(name, from, many) {
       if (!counts[name]) {
         return;
       }
@@ -1065,7 +1101,7 @@
       gl.vertexAttribPointer(attrUv, 2, gl.FLOAT, false, stride, 3 * 4);
       gl.enableVertexAttribArray(attrShade);
       gl.vertexAttribPointer(attrShade, 1, gl.FLOAT, false, stride, 5 * 4);
-      gl.drawArrays(gl.TRIANGLES, 0, counts[name]);
+      gl.drawArrays(gl.TRIANGLES, from || 0, many || counts[name]);
     }
 
     function tick() {
@@ -1085,10 +1121,9 @@
       // A still model needs one frame, not sixty a second. Only the cape earns the loop — its sway,
       // or its animation if the cloak is a GIF — so a no-motion page, or a figure with no cape at
       // all, draws once and stops.
-      if ((document.body.classList.contains('no-motion') && !acc.list.length)
-          || (!textures.cape && !textures.sheet && !(acc.list.length && acc.playing))) {
-        draw();
+      if ((document.body.classList.contains('no-motion') && !acc.list.length) || (home && home.still)) {
         running = false;
+        nudge();
         return;
       }
       frame = window.requestAnimationFrame(tick);
@@ -1102,6 +1137,7 @@
 
     /** Redraw now, whether or not the loop is running — every interaction ends here. */
     function nudge() {
+      if (home && home.still) return; // the card pictures: drawn once, by frame(), when everything is on
       if (!running) {
         draw();
       }
@@ -1247,11 +1283,12 @@
       }
       applied.cape = data.cape || null;
       loadImage(data.cape, function (image) {
+        if (applied.cape !== (data.cape || null)) return;   // another one was asked for while this decoded
+        applied.capeOn = applied.cape;
         if (!image) {
           setTexture('cape', null);
           if (!textures.sheet) {
             counts.cape = 0;
-            stop();
           }
           nudge();
           return;
@@ -1273,7 +1310,7 @@
      */
     function applyCapeSheet(data) {
       if (!data.capeSheet) {
-        if (!data.cape) {
+        if (!data.cape || data.capeSheet === null) {   // null: another cloak, one that does not move
           setTexture('sheet', null);
           applied.sheet = null;
           animation.frames = 0;
@@ -1347,7 +1384,7 @@
         // the page calls this on every render: an item still worn keeps its built geometry (its key decides reuse)
         var was = geos[it.type + '|' + it.model], geo = null;
         if (was) { geo = was.geo; delete geos[it.type + '|' + it.model]; }
-        return { text: it.model, model: model, type: it.type, fit: it.fit || null, geo: geo };
+        return { text: it.model, model: model, type: it.type, fit: it.fit || null, tint: it.tint || 0, geo: geo };
       }).filter(function (it) { return !!it.model; });
       Object.keys(geos).forEach(function (k) { dropGeo(geos[k]); });
       acc.last = 0;
@@ -1450,9 +1487,12 @@
       /* The WebGL canvas (preserveDrawingBuffer), so the locker can stop a leader line at the figure's silhouette. */
       canvas: function () { return canvas; },
       setModel: setModel,
+      capeReady: function () { return (applied.capeOn || null) === (applied.cape || null); },
       start: start,
       stop: stop,
       spin: spin,
+      /* Where the head looks: yaw and pitch in radians, eased. */
+      gaze: function (y, p) { gazeTo = [y, p]; },
       /* Read back by the automation hook. A still shows a silhouette; this shows whether the model
          is actually there and where its texture landed. */
       probe: function () {

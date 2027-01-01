@@ -51,8 +51,19 @@ pub fn extract_natives(game_root: &str, libraries: &[Value], natives_dir: &Path)
             if let Some(parent) = target.parent() {
                 std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
             }
-            let mut out = std::fs::File::create(&target).map_err(|e| format!("{}: {e}", target.display()))?;
-            std::io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
+            let mut bytes = Vec::new();
+            entry.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+            if let Err(e) = std::fs::write(&target, &bytes) {
+                // Held by a game that is still closing: fine when it is this very file.
+                if std::fs::read(&target).ok().as_ref() != Some(&bytes) {
+                    crate::slog!("[natives] {}: {e}", target.display());
+                    return Err(if target.exists() && matches!(e.raw_os_error(), Some(5 | 32 | 1224)) {
+                        IN_USE.into()
+                    } else {
+                        format!("{}: {e}", target.display())
+                    });
+                }
+            }
             written += 1;
         }
     }
@@ -76,7 +87,10 @@ fn native_artifact_path(lib: &Value) -> Option<String> {
     None
 }
 
-/// Delete everything inside `dir` (creating it if absent), keeping the dir itself.
+const IN_USE: &str = "A game file is still in use. Close Minecraft and try again, or end javaw.exe in Task Manager.";
+
+/// Delete everything inside `dir` (creating it if absent), keeping the dir itself. A file that can't be
+/// deleted stays: one locked leftover of a crashed game stopped every later launch (1.2.16, 1 Jan).
 fn clear_dir(dir: &Path) -> Result<(), String> {
     if !dir.exists() {
         return std::fs::create_dir_all(dir).map_err(|e| e.to_string());
@@ -84,7 +98,9 @@ fn clear_dir(dir: &Path) -> Result<(), String> {
     for entry in std::fs::read_dir(dir).map_err(|e| e.to_string())? {
         let path = entry.map_err(|e| e.to_string())?.path();
         let result = if path.is_dir() && !path.is_symlink() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
-        result.map_err(|e| format!("{}: {e}", path.display()))?;
+        if let Err(e) = result {
+            crate::slog!("[natives] left {}: {e}", path.display());
+        }
     }
     Ok(())
 }
@@ -168,7 +184,41 @@ mod tests {
         assert_eq!(index_of_only(b"ab", b"abc"), None);
     }
 
-    /// Writes real files on request: `SOUR_PARITY_FILES` = {"data":..., "version":..., "nativesTo":...,
+    /// A crashed game still holds a native: the launch goes on when the file is the right one, else says why.
+    #[cfg(windows)]
+    #[test]
+    fn a_locked_native_only_stops_the_launch_when_it_is_the_wrong_file() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("sour-lockednative-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (root, natives) = (dir.join("mc"), dir.join("natives"));
+        std::fs::create_dir_all(root.join("libraries")).unwrap();
+        std::fs::create_dir_all(&natives).unwrap();
+        let mut jar = zip::ZipWriter::new(std::fs::File::create(root.join("libraries/n.jar")).unwrap());
+        jar.start_file("lwjgl64.dll", zip::write::SimpleFileOptions::default()).unwrap();
+        jar.write_all(b"right").unwrap();
+        jar.finish().unwrap();
+        let libs = [serde_json::json!({ "name": "a:n:1", "natives": { "windows": "w" }, "downloads": { "classifiers": { "w": { "path": "n.jar" } } } })];
+        let run = || extract_natives(root.to_str().unwrap(), &libs, &natives);
+        // Reading is shared, writing and deleting are not: how Windows holds a loaded dll.
+        let hold = |name: &str| std::fs::OpenOptions::new().read(true).share_mode(1).open(natives.join(name)).unwrap();
+
+        std::fs::write(natives.join("lwjgl64.dll"), b"right").unwrap();
+        std::fs::write(natives.join("other.dll"), b"x").unwrap();
+        let held = (hold("lwjgl64.dll"), hold("other.dll"));
+        assert_eq!(run(), Ok(1));
+        drop(held);
+
+        std::fs::write(natives.join("lwjgl64.dll"), b"wrong").unwrap();
+        let held = hold("lwjgl64.dll");
+        assert_eq!(run(), Err(IN_USE.to_string()));
+        drop(held);
+        assert_eq!(run(), Ok(1));
+        assert_eq!(std::fs::read(natives.join("lwjgl64.dll")).unwrap(), b"right");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Rust half of the file parity. `SOUR_PARITY_FILES` = {"data":..., "version":..., "nativesTo":...,
     /// "lwjgl": [jar, target]}; prints PARITY-FILES with what it wrote.
     #[test]
     fn parity_files() {

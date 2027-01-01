@@ -92,7 +92,7 @@ pub fn scan_later(app: &AppHandle) {
             None => (Vec::new(), None),
             Some(profile) => match rows(&state, &profile, replay_offered()) {
                 Ok(rows) => (rows, None),
-                Err(e) => (Vec::new(), Some(format!("Could not read the mods folder: {e}"))),
+                Err(e) => (Vec::new(), Some(format!("Couldn’t read the mods folder: {e}"))),
             },
         };
         if GENERATION.load(Ordering::SeqCst) != generation {
@@ -558,14 +558,14 @@ fn cmp_ci(a: &str, b: &str) -> std::cmp::Ordering {
 /// classes and no mod metadata), else a warning when its own metadata names another loader.
 fn check_jar(path: &Path, profile_loader: &str) -> Result<Option<String>, String> {
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-    let zip = zip::ZipArchive::new(file).map_err(|_| "it is not a mod jar (the file could not be opened as one)".to_string())?;
+    let zip = zip::ZipArchive::new(file).map_err(|_| "it isn’t a mod jar (the file couldn’t be opened as one)".to_string())?;
     let looks_like_mod = zip.file_names().any(|n| n.ends_with(".class") || n == "fabric.mod.json" || n == "mcmod.info" || n == "META-INF/mods.toml" || n == "quilt.mod.json");
     if !looks_like_mod {
-        return Err("it is not a mod jar (there is no mod code inside)".to_string());
+        return Err("it isn’t a mod jar (there is no mod code inside)".to_string());
     }
     let mut entry = Entry::default();
     inspect(path, &mut entry);
-    Ok(loader_mismatch(profile_loader, &entry.loader).then(|| format!("it is made for {}, and this profile uses {profile_loader}, so it will not load", entry.loader)))
+    Ok(loader_mismatch(profile_loader, &entry.loader).then(|| format!("it is made for {}, and this profile uses {profile_loader}, so it won’t load", entry.loader)))
 }
 
 /// A file name the mods folder can take: the last path part, `.jar`, no characters Windows refuses.
@@ -573,10 +573,10 @@ fn jar_name(raw: &str) -> Result<String, String> {
     let raw = if crate::jjson::java_blank(raw) { "mod.jar" } else { raw };
     let safe = raw.rsplit(['/', '\\']).next().unwrap_or(raw).trim().to_string();
     if !safe.to_lowercase().ends_with(".jar") {
-        return Err(format!("Only .jar files go in the mods folder - {safe} isn't one"));
+        return Err(format!("Only .jar files go in the mods folder - {safe} isn’t one"));
     }
     if safe.chars().any(|c| "<>:\"|?*".contains(c) || c < ' ') || safe.starts_with('.') {
-        return Err(format!("Could not add that mod: illegal character in the file name {safe}"));
+        return Err(format!("Couldn’t add that mod: illegal character in the file name {safe}"));
     }
     Ok(safe)
 }
@@ -597,7 +597,7 @@ fn put_jar(mods: &Path, name: &str, write: &dyn Fn(&Path) -> std::io::Result<()>
     replace_move(&part, &mods.join(name)).map_err(|e| {
         let _ = std::fs::remove_file(&part);
         if e.kind() == std::io::ErrorKind::PermissionDenied {
-            format!("{name} is in use - close the game and try again")
+            format!("{name} is in use. Close the game and try again")
         } else {
             e.to_string()
         }
@@ -613,7 +613,7 @@ fn put_jar(mods: &Path, name: &str, write: &dyn Fn(&Path) -> std::io::Result<()>
 /// another loader goes in with a warning (the player may be about to change the profile's loader).
 pub fn add(instance: &Path, profile_name: &str, profile_loader: &str, name: &str, data: &str, pick: &dyn Fn() -> Result<Vec<String>, String>) -> Option<String> {
     let mods = instance.join("mods");
-    let fail = |name: &str, detail: String| Some(format!("Could not add {name}: {detail}"));
+    let fail = |name: &str, detail: String| Some(format!("Couldn’t add {name}: {detail}"));
     if !crate::jjson::java_blank(data) {
         let safe = match jar_name(name) {
             Ok(safe) => safe,
@@ -627,12 +627,12 @@ pub fn add(instance: &Path, profile_name: &str, profile_loader: &str, name: &str
         return Some(match put_jar(&mods, &safe, &|to| std::fs::write(to, &bytes), profile_loader) {
             Ok(None) => format!("Added {safe} to {profile_name}"),
             Ok(Some(warning)) => format!("Added {safe} to {profile_name}, but {warning}"),
-            Err(e) => format!("Could not add {safe}: {e}"),
+            Err(e) => format!("Couldn’t add {safe}: {e}"),
         });
     }
     let picked = match pick() {
         Ok(picked) => picked,
-        Err(e) => return Some(format!("Could not add that mod: {e}")),
+        Err(e) => return Some(format!("Couldn’t add that mod: {e}")),
     };
     if picked.is_empty() {
         return None;
@@ -644,7 +644,7 @@ pub fn add(instance: &Path, profile_name: &str, profile_loader: &str, name: &str
         let safe = match jar_name(&raw) {
             Ok(safe) if from.is_file() => safe,
             Ok(safe) => {
-                problems.push(format!("{safe} could not be found"));
+                problems.push(format!("{safe} couldn’t be found"));
                 continue;
             }
             Err(message) => {
@@ -715,15 +715,15 @@ pub fn mutate(state: &Value, r: &Value, toggle: bool) -> (Value, Option<Value>) 
         std::fs::create_dir_all(&target).and_then(|_| replace_move(&file, &target.join(&name))).map_err(|e| e.to_string())
     } else {
         match std::fs::remove_file(&file) {
-            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Err(format!("\"{name}\" is in use \u{2014} close the game (and any window with the file open) and try again.")),
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Err(format!("“{name}” is in use. Close the game and try again.")),
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
-            _ if file.exists() => Err(format!("\"{name}\" could not be deleted; it is still in the folder.")),
+            _ if file.exists() => Err(format!("\"{name}\" couldn’t be deleted; it’s still in the folder.")),
             _ => Ok(()),
         }
     };
     match done {
         Ok(()) => (json!({ "ok": true }), None),
-        Err(detail) => (json!({ "error": format!("{}{detail}", if toggle { "Could not change that mod: " } else { "Could not remove that mod: " }) }), None),
+        Err(detail) => (json!({ "error": format!("{}{detail}", if toggle { "Couldn’t change that mod: " } else { "Couldn’t remove that mod: " }) }), None),
     }
 }
 
@@ -811,7 +811,7 @@ mod tests {
     fn small_things_read_like_java() {
         assert_eq!(guess_version("OptiFine_1.8.9_HD_U_M5.jar"), "1.8.9_HD_U_M5");
         assert_eq!(guess_version("sodium-fabric-0.6.13+mc1.21.4.jar"), "0.6.13+mc1.21.4");
-        assert_eq!(guess_version("mod-2.jar"), "", "one number is not a version");
+        assert_eq!(guess_version("mod-2.jar"), "", "one number isn’t a version");
         assert_eq!(guess_version("plain.jar"), "");
         assert_eq!(guess_version("name-1.2.zip"), "");
         assert_eq!(guess_version("a-1.2 beta.jar"), "", "a space ends it");
@@ -851,7 +851,7 @@ mod tests {
 
         let list = list(&inst, "Forge").unwrap();
         let by = |file: &str| list.iter().find(|e| e.file == file).unwrap();
-        assert_eq!(list.len(), 7, "the managed jar and the text file are not listed");
+        assert_eq!(list.len(), 7, "the managed jar and the text file aren’t listed");
         assert_eq!((by("zeta-1.0.jar").name.as_str(), by("zeta-1.0.jar").requires.clone(), by("zeta-1.0.jar").duplicate), ("Zeta Mod", vec!["libx".to_string()], true));
         assert!(by("zeta-copy.jar").duplicate);
         assert_eq!(by("zeta-1.0.jar").warning, "Duplicate enabled mod | Missing dependencies: libx");
@@ -881,7 +881,7 @@ mod tests {
         let state = state_for(&data, "Fabric", "1.21.11");
         std::fs::create_dir_all(data.join("instances").join("Main")).unwrap();
         let rows = rows(&state, &state["profiles"][0], true).unwrap();
-        assert_eq!(rows.len(), 2, "never a library, never the core, never another version's extra");
+        assert_eq!(rows.len(), 2, "never a library, never the core, never another version’s extra");
         assert_eq!(
             rows[0].to_string(),
             "{\"path\":\"perf:perf12111-sodium\",\"name\":\"Sodium\",\"file\":\"mc1.21.11-0.8.0 \u{b7} PolyForm Shield 1.0.0 \u{b7} from Modrinth\",\"size\":\"\",\"enabled\":true,\"version\":\"mc1.21.11-0.8.0\",\"duplicate\":false,\"mark\":\"SO\",\"included\":true,\"tip\":\"Faster rendering.\"}"
@@ -934,10 +934,10 @@ mod tests {
         assert_eq!(add(&inst, "Main", "Forge", "C:\\fake\\Cool Mod.jar", &b64, &none).unwrap(), "Added Cool Mod.jar to Main");
         assert_eq!(std::fs::read(inst.join("mods").join("Cool Mod.jar")).unwrap(), cool);
         assert!(!inst.join("mods").join("Cool Mod.jar.part").exists());
-        assert_eq!(add(&inst, "Main", "Forge", "notes.txt", &b64, &none).unwrap(), "Only .jar files go in the mods folder - notes.txt isn't one");
-        assert!(add(&inst, "Main", "Forge", "x.jar", "!!!", &none).unwrap().starts_with("Could not add x.jar: "));
+        assert_eq!(add(&inst, "Main", "Forge", "notes.txt", &b64, &none).unwrap(), "Only .jar files go in the mods folder - notes.txt isn’t one");
+        assert!(add(&inst, "Main", "Forge", "x.jar", "!!!", &none).unwrap().starts_with("Couldn’t add x.jar: "));
         let junk = base64::engine::general_purpose::STANDARD.encode(b"not a zip");
-        assert!(add(&inst, "Main", "Forge", "junk.jar", &junk, &none).unwrap().contains("not a mod jar"));
+        assert!(add(&inst, "Main", "Forge", "junk.jar", &junk, &none).unwrap().contains("isn’t a mod jar"));
         assert!(!inst.join("mods").join("junk.jar").exists() && !inst.join("mods").join("junk.jar.part").exists(), "a refused file leaves nothing");
         jar(&src, "fab.jar", &[("fabric.mod.json", r#"{"id":"fab","name":"Fab"}"#)]);
         let fab = base64::engine::general_purpose::STANDARD.encode(std::fs::read(src.join("fab.jar")).unwrap());
@@ -952,7 +952,7 @@ mod tests {
         assert!(inst.join("mods").join("picked.jar").is_file());
         let two = || Ok(vec![picked.to_string_lossy().into_owned(), src.join("bad.jar").to_string_lossy().into_owned()]);
         let said = add(&inst, "Main", "Forge", "", "", &two).unwrap();
-        assert!(said.starts_with("Added picked.jar to Main. bad.jar: ") && said.contains("not a mod jar"), "{said}");
+        assert!(said.starts_with("Added picked.jar to Main. bad.jar: ") && said.contains("isn’t a mod jar"), "{said}");
         // a switched-off copy of the same file goes, or switching it back on would load the mod twice
         std::fs::create_dir_all(inst.join("mods-disabled")).unwrap();
         std::fs::copy(&picked, inst.join("mods-disabled").join("picked.jar")).unwrap();

@@ -52,7 +52,7 @@ pub async fn handle(app: &AppHandle, action: &str, r: &Value) -> Option<Result<S
         "packs.set" => {
             let on: Vec<String> = r["on"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
             if let Err(e) = set(&instance, modern, &on) {
-                return Some(Ok(json!({ "error": format!("Could not save the pack order: {e}") }).to_string()));
+                return Some(Ok(json!({ "error": format!("Couldn’t save the pack order: {e}") }).to_string()));
             }
             let mut reply = listing(&instance, modern, &profile_id);
             reply["running"] = json!(crate::play::game_alive());
@@ -61,7 +61,7 @@ pub async fn handle(app: &AppHandle, action: &str, r: &Value) -> Option<Result<S
         "packs.openFolder" => {
             let dir = instance.join("resourcepacks");
             if let Err(e) = std::fs::create_dir_all(&dir).map_err(|e| e.to_string()).and_then(|_| crate::profiles::open_folder(&dir)) {
-                return Some(Ok(json!({ "error": format!("Could not open the folder: {e}") }).to_string()));
+                return Some(Ok(json!({ "error": format!("Couldn’t open the folder: {e}") }).to_string()));
             }
             json!({ "ok": true }).to_string()
         }
@@ -72,7 +72,7 @@ pub async fn handle(app: &AppHandle, action: &str, r: &Value) -> Option<Result<S
                 let picked = crate::appearance::pick_files(owner, &format!("Add resource packs to {name}"), "Resource packs (zip)", "*.zip");
                 let message = match picked {
                     Ok(files) => add(&instance.join("resourcepacks"), &files),
-                    Err(e) => Some(format!("Could not add that pack: {e}")),
+                    Err(e) => Some(format!("Couldn’t add that pack: {e}")),
                 };
                 let queue = a.state::<crate::PushQueue>();
                 if let Some(message) = message {
@@ -420,17 +420,17 @@ fn add(dir: &Path, picked: &[String]) -> Option<String> {
         return None;
     }
     if let Err(e) = std::fs::create_dir_all(dir) {
-        return Some(format!("Could not add that pack: {e}"));
+        return Some(format!("Couldn’t add that pack: {e}"));
     }
     let mut added = Vec::new();
     for file in picked {
         let from = Path::new(file);
         let Some(name) = from.file_name() else { continue };
         if !from.is_file() || read_pack(from).is_none() {
-            return Some(format!("{} is not a resource pack (it has no pack.mcmeta)", title_of(&name.to_string_lossy())));
+            return Some(format!("{} isn’t a resource pack (it has no pack.mcmeta)", title_of(&name.to_string_lossy())));
         }
         if let Err(e) = std::fs::copy(from, dir.join(name)) {
-            return Some(format!("Could not add that pack: {e}"));
+            return Some(format!("Couldn’t add that pack: {e}"));
         }
         added.push(title_of(&name.to_string_lossy()));
     }

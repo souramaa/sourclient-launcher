@@ -3830,6 +3830,7 @@ version = "0.1.0"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
+ "block2",
  "cairo-rs",
  "chrono",
  "getrandom 0.2.17",
@@ -3839,6 +3840,7 @@ dependencies = [
  "libc",
  "md-5",
  "objc2-app-kit",
+ "objc2-foundation",
  "png 0.17.16",
  "rsa",
  "serde",

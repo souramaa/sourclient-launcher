@@ -49,7 +49,7 @@
   function start() {
     mark('script start');
     const V = window.V2;
-    if (!V) { console.error('v2: app.js did not start'); return; }
+    if (!V) { console.error('v2: app.js didn’t start'); return; }
     const { S, D, ACT, HOOK, render, toast, openDlg } = V;
     let staff = false, staffFor = null, active = null, launcherVersion = '';
 
@@ -65,10 +65,12 @@
         const sc = Math.min(window.innerWidth / 1440, window.innerHeight / 880) * (window.UI_SCALE || 1);
         if (!(sc > 0)) return;
         document.documentElement.style.setProperty('--macpad', Math.ceil(86 / sc) + 'px');
-        soft(call('window.macLights', { scale: sc }));
+        // Full screen puts the buttons in macOS's own bar, so the logo takes their place.
+        soft(call('window.macLights', { scale: sc })).then((r) => document.documentElement.classList.toggle('macfull', !!(r && r.fullscreen)));
       };
       macLights();
-      window.addEventListener('resize', () => { clearTimeout(macT); macT = setTimeout(macLights, 60); });
+      // The last resize of the full screen animation comes before macOS says it is over, so ask again after it.
+      window.addEventListener('resize', () => { clearTimeout(macT); macT = setTimeout(() => { macLights(); let n = 0; const again = () => { macLights(); if (++n < 5) macT = setTimeout(again, 400); }; macT = setTimeout(again, 400); }, 60); });
     }
     ACT.wmin = () => { call('window.minimize'); return false; };
     // the maximise button shows Restore while the window is maximised (window.state at start)
@@ -86,12 +88,12 @@
     };
     // The top bar moves the window wherever nothing clickable is under the pointer.
     document.getElementById('win').addEventListener('mousedown', (e) => {
-      const top = e.target.closest('.top');
+      const top = e.target.closest('.top9');
       if (!top || e.target.closest('button, a, input, [data-a], [role=button]')) return;
       gesture(e, 0);
     });
     document.getElementById('win').addEventListener('dblclick', (e) => {
-      if (e.target.closest('.top') && !e.target.closest('button, a, input, [data-a]')) call('window.maximizeToggle');
+      if (e.target.closest('.top9') && !e.target.closest('button, a, input, [data-a]')) call('window.maximizeToggle');
     });
     document.querySelectorAll('.grip').forEach((g) => g.addEventListener('mousedown', (e) => gesture(e, +g.dataset.edges)));
 
@@ -105,10 +107,12 @@
         if (ok.length || saved.widgets.length === 0) S.widgets = ok;
         if (saved.wsize && typeof saved.wsize === 'object') Object.keys(saved.wsize).forEach((k) => { if (['s', 't', 'w'].includes(saved.wsize[k])) S.wsize[k] = saved.wsize[k]; });
         // the home grid: each moved widget's [col, row]; anything else is dropped
-        if (saved.wcell && typeof saved.wcell === 'object') { const p = {}; Object.keys(saved.wcell).forEach((k) => { const v = saved.wcell[k]; if (V.WDEF[k] && Array.isArray(v) && v.length === 2 && v.every((n) => Number.isInteger(n) && n > -40 && n < 40)) p[k] = v; }); S.wcell = p; S.wcellOld = saved.wv !== 2; }
+        if (saved.wcell && typeof saved.wcell === 'object') { const p = {}; Object.keys(saved.wcell).forEach((k) => { const v = saved.wcell[k]; if (V.WDEF[k] && Array.isArray(v) && v.length === 2 && v.every((n) => Number.isInteger(n) && n > -40 && n < 40)) p[k] = v; }); S.wcell = p; S.wcellOld = saved.wv < 2; }
+        // the new Home has another grid: positions start over once, News has its own page, the week card is small
+        if (saved.wv !== 3) { S.wcell = null; S.wcellOld = false; S.widgets = S.widgets.filter((k) => k !== 'news'); S.wsize.week = 's'; }
       }
-      let last = JSON.stringify({ widgets: S.widgets, wsize: S.wsize, wcell: S.wcell, wv: 2 });
-      setInterval(() => { const now = JSON.stringify({ widgets: S.widgets, wsize: S.wsize, wcell: S.wcell, wv: 2 }); if (now !== last) { last = now; store.set('home', JSON.parse(now)); } }, 1000);
+      let last = JSON.stringify({ widgets: S.widgets, wsize: S.wsize, wcell: S.wcell, wv: 3 });
+      setInterval(() => { const now = JSON.stringify({ widgets: S.widgets, wsize: S.wsize, wcell: S.wcell, wv: 3 }); if (now !== last) { last = now; store.set('home', JSON.parse(now)); } }, 1000);
     })();
 
     /* ---------------- account ---------------- */
@@ -164,17 +168,24 @@
       const act = (list || []).find((p) => p.active);
       active = act ? act.id : (D.profiles[0] && D.profiles[0].id) || null;
       if (!D.profiles.some((p) => p.id === S.sel)) S.sel = active;
+      V.artShare();
       const ids = D.profiles.map((p) => p.id);
       S.pins = (store.get('pins', null) || ids.slice(0, 2)).filter((id) => ids.includes(id));
     }
+    // The last profile switch. ACT.pick marks the profile active before the launcher has switched, so anything that acts on
+    // the active profile waits for it (Play right after a pick could start the old one).
+    let picking = Promise.resolve();
+    const makeActive = (id) => id === active ? picking : (picking = call('home.setProfile', { id })).then(() => { active = id; });
     const origPin = ACT.pin;
     ACT.pin = (v, el, e) => { const r = origPin(v, el, e); store.set('pins', S.pins); return r; };
     HOOK.pinsChanged = () => store.set('pins', S.pins);
     ACT.pick = (v) => {
-      S.sel = v; S.menu = null;
+      if (S.page === 'profiles' && S.dirty && v !== S.sel) { openDlg('unsaved', { then: 'pick:' + v }); return; }
+      S.sel = v; S.menu = null; if (S.page === 'discover') ACT.discto(v);
       if (v === active) return;
       active = v;
-      call('home.setProfile', { id: v }).then(() => call('launch.state')).then(applyLaunchState).catch((e) => toast(String(e.message || e)));
+      picking = call('home.setProfile', { id: v });
+      picking.then(() => call('launch.state')).then(applyLaunchState).catch((e) => { if (active === v) active = null; toast(String(e.message || e), true); });
     };
 
     /* ---------------- Play ---------------- */
@@ -186,7 +197,8 @@
       S.prefs.multi = !!st.canLaunchAnother;
       if (st.gameAlive && applyGames(st.games)) { render(); return; }
       if (st.gameAlive) { const id = launching || active; if (id && S.runs[id] !== 'run') { S.runs[id] = 'run'; S.popHidden[id] = true; } }
-      else if (!st.running) { for (const id of running()) delete S.runs[id]; launching = null; }
+      // This answer can be older than a Play pressed since (pick a profile, press Play): launch.start and launch.done settle that one.
+      else if (!st.running) { for (const id of running()) if (id !== launching) delete S.runs[id]; }
       render();
     }
     // Rust names running games by profile NAME (launch.done games[]); the page keys them by id.
@@ -205,21 +217,21 @@
       if (S.runs[id] === 'run' && server && !String(server).startsWith('world:')) {
         const p = D.profiles.find((x) => x.id === id);
         call('launch.joinRunning', { profile: p ? p.name : '', server }).then((r) => {
-          if (!r || !r.joined) toast((r && r.error) || 'Could not reach the open game.');
-        }).catch((e) => toast('Could not reach the open game. ' + (e.message || '')));
+          if (!r || !r.joined) toast((r && r.error) || 'Couldn’t reach the open game.', true);
+        }).catch((e) => toast('Couldn’t reach the open game. ' + (e.message || ''), true));
         return;
       }
       if (S.runs[id]) return;
       // No Gold: say so straight away (otherwise the "Run both" dialog opens for a free account, and its
-      // Always allow toggle cannot turn on, because Rust stores the setting as off without Gold).
-      if (running().length && !force && !V.gold()) { openDlg('goldUpsell', { why: 'Running more than one game is part of Sour Gold' }); render(); return; }
+      // Always allow toggle could not turn on, because Rust stores the setting as off without Gold).
+      if (running().length && !force && !V.gold()) { openDlg('goldUpsell', { why: 'multi' }); render(); return; }
       if (running().length && !S.prefs.multi && !force) { openDlg('another', { x: id, others: running(), srv: server }); render(); return; }
       launching = id;
       S.runs[id] = { i: 0, p: 0, pct: 0, steps, label: 'Preparing…' }; S.popHidden[id] = false; render();
-      const go = id === active ? Promise.resolve() : call('home.setProfile', { id }).then(() => { active = id; });
+      const go = makeActive(id);
       go.then(() => call('launch.start', server ? { server } : {})).then((r) => {
-        if (!r || !r.started) { delete S.runs[id]; launching = null; render(); toast((r && r.error) || 'The game could not be launched.'); }
-      }).catch((e) => { delete S.runs[id]; launching = null; render(); toast('The game could not be launched. ' + (e.message || '')); });
+        if (!r || !r.started) { delete S.runs[id]; launching = null; render(); toast((r && r.error) || 'The game couldn’t be launched.', true); }
+      }).catch((e) => { delete S.runs[id]; launching = null; render(); toast('The game couldn’t be launched. ' + (e.message || ''), true); });
     };
     // A running game stops on its own (the other keeps going); a launch still starting is cancelled.
     HOOK.stopRun = (id) => {
@@ -302,7 +314,7 @@
     const sessionsIn = (parts) => new Set(parts.map((p) => p.r)).size;
     function applyPlaytime(list) {
       const rows = (list || []).filter((r) => r.startMs).map((r) => ({ t: r.startMs, m: Number(r.minutes) || 0, prof: r.profile || '', srv: Array.isArray(r.serverList) ? r.serverList : [] })).sort((a, b) => b.t - a.t);
-      ptRows = rows;
+      ptRows = rows; if (D.wait) D.wait.pt = false;
       ptParts = splitDays(rows);
       const today = dayStart(Date.now());
       const sum = (a, b) => ptParts.filter((p) => p.t >= a && p.t < b).reduce((x, p) => x + p.m, 0);
@@ -341,7 +353,7 @@
       D.profiles.forEach((p) => {
         const m = byProf[p.name] || 0, last = rows.find((r) => r.prof === p.name);
         p.hours = Math.round(m / 60) + 'h';
-        p.last = last ? when(last.t).replace(/, \d\d:\d\d$/, '') : 'Never';
+        p.lastT = last ? last.t : 0; p.last = last ? when(last.t).replace(/, \d\d:\d\d$/, '') : 'Never';
         p.mins = m; p.lastT = last ? last.t : 0;   // the Profiles page sorts by these
       });
     }
@@ -441,7 +453,7 @@
 
     D.heads = {};
     function applyFriends(snap) {
-      const list = (snap && snap.friends) || [];
+      const list = (snap && snap.friends) || []; if (D.wait) D.wait.fr = false;
       D.friends = list.map((f) => {
         const pr = f.presence || { state: 'offline' };
         const st = pr.state === 'in-game' ? 'Playing ' + (pr.version || 'Minecraft') + (pr.server ? ' on ' + pr.server : '')
@@ -456,7 +468,7 @@
     on('friends.heads', (p) => { Object.assign(D.heads, p.heads || {}); D.friends.forEach((f) => { if (D.heads[f.n]) f.head = D.heads[f.n]; }); render(); });
     on('friends.presence', () => soft(call('friends.get')).then((r) => { if (r && r.snapshot) { applyFriends(r.snapshot); render(); } }));
 
-    let lastShots = null;
+    let lastShots = null, shotAdd = null;
     function applyShots(p) {
       lastShots = p; D.shotsLoading = false;
       const hidden = new Set(store.get('shotHidden', []));
@@ -465,19 +477,24 @@
       D.shotSrc = Object.fromEntries(srcs.map((x) => [x.label || x.name || 'Folder', { key: x.key, custom: !!x.custom, path: x.customPath || x.path || '' }]));
       const items = (p.items || []).filter((it) => !hidden.has(it.src)).sort((a, b) => (b.t || 0) - (a.t || 0));
       D.shots = items.map((it) => { const d = new Date(it.t || 0); return [it.id, src[it.src] || 'Screenshots', `${d.getDate()} ${MO[d.getMonth()]}, ${clock(d)}`, it.thumb || it.url, it.url, it.t || 0]; });
-      D.shotFolders = ['All', ...new Set(D.shots.map((s) => s[1]))];
+      // A folder somebody added shows even while it is empty; a profile's own folder shows once it has something.
+      D.shotFolders = ['All', ...new Set(D.shots.map((s) => s[1]).concat(srcs.filter((x) => x.custom || x.key === shotAdd).map((x) => src[x.key])))];
+      if (shotAdd && src[shotAdd]) { S.shotF = src[shotAdd]; S.shotN = null; shotAdd = null; }
       if (!D.shotFolders.includes(S.shotF)) S.shotF = 'All';
     }
     // Taking a folder off the page: one the player added goes off the launcher's list; a profile's own folder is
     // hidden here (its files stay where they are, and "Add folder" on the same path brings it back).
     ACT.shotrmf = (v) => {
-      const f = (D.shotSrc || {})[v]; if (!f) return false;
+      if (!(D.shotSrc || {})[v] || !lastShots) return false;
       V.closeDlg(() => {
-        if (f.custom) call('screenshots.removeFolder', { path: f.path }).catch(shotFail);
-        else { const h = store.get('shotHidden', []); if (!h.includes(f.key)) h.push(f.key); store.set('shotHidden', h); }
-        if (lastShots) applyShots(lastShots);
+        // Folders with the same name share one tab, so all of them go with it.
+        const gone = lastShots.sources.filter((x) => (x.label || x.name || 'Folder') === v), keys = gone.map((x) => x.key);
+        gone.filter((x) => x.custom).reduce((p, x) => p.then(() => call('screenshots.removeFolder', { path: x.customPath || x.path })), Promise.resolve()).catch(shotFail);
+        const own = gone.filter((x) => !x.custom).map((x) => x.key);
+        if (own.length) store.set('shotHidden', [...new Set(store.get('shotHidden', []).concat(own))]);
+        const added = keys.filter((k) => !own.includes(k));
+        lastShots = Object.assign({}, lastShots, { sources: lastShots.sources.filter((x) => !added.includes(x.key)), items: lastShots.items.filter((x) => !added.includes(x.src)) }); applyShots(lastShots);
         if (S.shotF === v) S.shotF = 'All';
-        toast(v + ' is off your screenshots');
         render();
       });
     };
@@ -489,7 +506,7 @@
     window.addEventListener('focus', shotsAgain);
     setInterval(() => { if (Object.keys(S.runs).length) shotsAgain(); }, 20000);
     on('launch.done', () => setTimeout(shotsAgain, 1500));
-    /* ---------------- Report a cape (report.rs: report.submit, category "cape") ----------------
+    /* ---------------- Report a cloak (report.rs: report.submit, category "cape") ----------------
        Chat reports are friends.report and come with the Friends and chat section. */
     let rpBusy = false;
     ACT.rpcapesend = () => {
@@ -499,9 +516,9 @@
       if (rpBusy) return false;
       rpBusy = true;
       call('report.submit', { name, category: 'cape', notes: ((notes && notes.value) || '').trim() }).then((r) => {
-        if (r && r.ok === false) { toast(r.error || 'The report could not be sent.'); return; } // dialog stays open to fix the name
+        if (r && r.ok === false) { toast(r.error || 'The report couldn’t be sent.', true); return; } // dialog stays open to fix the name
         V.closeDlg(() => toast((r && r.message) || 'Report sent. Thank you.'));
-      }, (e) => toast(String((e && e.message) || e).replace(/^\d{3}: /, ''))).finally(() => { rpBusy = false; });
+      }, (e) => toast(String((e && e.message) || e).replace(/^\d{3}: /, ''), true)).finally(() => { rpBusy = false; });
       return false;
     };
     /* ---- Update pill (update.rs: shell.updateState answers by a shell.update push, shell.applyUpdate runs the
@@ -525,7 +542,7 @@
         window.LIVE_UPD.next = p.version || 'A new version';
         window.LIVE_UPD.notes = String(p.notes || '').split(/\r?\n/).map((l) => l.replace(/^\s*[-*•]\s*/, '').trim()).filter(Boolean).slice(0, 6);
       }
-      if (was) say(S.hasUpdate ? 'Sour Client ' + window.LIVE_UPD.next + ' is ready to install' : 'Checked. You have the newest version');
+      if (was) say(S.hasUpdate ? 'Sour Client ' + window.LIVE_UPD.next + ' is ready to install' : 'Checked. Up to date');
       render();
     });
     ACT.updcheck = () => {
@@ -533,14 +550,14 @@
       if (updDownloading) { say('Downloading Sour Client ' + updDownloading + '…'); return false; }
       updChecking = true;
       say('Checking for updates…');
-      call('shell.updateState').catch(() => { updChecking = false; say('Could not check for updates'); });
+      call('shell.updateState').catch(() => { updChecking = false; say('Couldn’t check for updates'); });
       // a check that downloads a whole installer can take a while; stop saying "checking" after 60 s
       updTimer = setTimeout(() => { updChecking = false; }, 60000);
       return false;
     };
     const restart = (thenPlay) => {
       call('shell.applyUpdate', { thenPlay }).then((r) => {
-        if (!r || r.ok === false) { say((r && r.error) || 'The update could not be started.'); return; }
+        if (!r || r.ok === false) { say((r && r.error) || 'The update couldn’t be started.'); return; }
         // the updater takes over once this window is gone
         call('window.close');
       }, (e) => say(String((e && e.message) || e).replace(/^\d{3}: /, '')));
@@ -703,14 +720,14 @@
       too_many_tries: ['Too many attempts', 'Use /link in Discord to get a new code.'],
       banned: ['Account can’t be linked', 'This account is banned from Sour Client.'],
     };
-    const DC_ERR = { offline: 'Could not connect to Sour Client. Check your connection and try again.' };
+    const DC_ERR = { offline: 'Couldn’t connect to Sour Client. Check your connection and try again.' };
     const dcFail = (d, p) => {
       const g = DC_GONE[p.error];
       d.busy = false;
       if (g) { d.phase = 'gone'; d.title = g[0]; d.msg = g[1]; dcDone(d.id); return; }
       if (p.error === 'wrong_code') { d.err = `Incorrect code. ${p.left} ${p.left === 1 ? 'attempt' : 'attempts'} left.`; return; }
       const msg = DC_ERR[p.error] || 'Something went wrong. Try again.';
-      if (d.phase === 'ask') d.err = msg; else { d.phase = 'gone'; d.title = 'Could not load request'; d.msg = msg; }
+      if (d.phase === 'ask') d.err = msg; else { d.phase = 'gone'; d.title = 'Couldn’t load request'; d.msg = msg; }
     };
     const dcOpen = (id) => { V.openDlg('dclink', { id, phase: 'load' }); call('discord.link.request', { id }).catch(() => { const d = dcDlg(id); if (d) { dcFail(d, { error: 'offline' }); render(); } }); };
     on('discord.link.request', (p) => { const d = dcDlg(p && p.id); if (!d || d.phase === 'gone' || d.busy) return; if (d.phase === 'ask') { if (!p.ok && DC_GONE[p.error]) { dcFail(d, p); render(); } return; } if (p.ok) { d.phase = 'ask'; d.name = p.discordName; d.user = p.discordUser; } else dcFail(d, p); render(); });
@@ -719,7 +736,7 @@
       if (p.ok) { DC.linked = true; DC.name = p.discordName; DC.user = p.discordUser; dcDone(p.id); const done = () => say('Discord account linked'); if (dcDlg(p.id)) V.closeDlg(done); else done(); return; }
       const d = dcDlg(p.id); if (d) { dcFail(d, p); render(); }
     });
-    on('discord.link', (p) => { if (!p) return; if (!p.ok) { if (DC.busy) { DC.busy = false; say('Could not unlink Discord. Try again.'); } return; }
+    on('discord.link', (p) => { if (!p) return; if (!p.ok) { if (DC.busy) { DC.busy = false; say('Couldn’t unlink Discord. Try again.'); } return; }
       const was = DC.busy; DC.busy = false; DC.linked = !!p.linked; DC.name = p.discordName; DC.user = p.discordUser; if (was && !DC.linked) say('Discord account unlinked'); else render(); });
     ACT.dcconfirm = () => {
       const d = dcDlg(); if (!d || d.busy || d.phase !== 'ask') return;
@@ -729,7 +746,7 @@
       call('discord.link.confirm', { id: d.id, code }).catch(() => { dcFail(d, { error: 'offline' }); render(); });
     };
     ACT.dcnotme = () => { const d = dcDlg(); if (!d) return false; soft(call('discord.link.dismiss', { id: d.id })); dcDone(d.id); V.closeDlg(() => toast('Link request declined')); return false; };
-    ACT.dcunlinkok = () => { DC.busy = true; V.closeDlg(() => call('discord.link.remove').catch(() => { DC.busy = false; say('Could not unlink Discord. Try again.'); })); return false; };
+    ACT.dcunlinkok = () => { DC.busy = true; V.closeDlg(() => call('discord.link.remove').catch(() => { DC.busy = false; say('Couldn’t unlink Discord. Try again.'); })); return false; };
     // A link and a request belong to one Minecraft account: switching drops both before the new status loads.
     on('account', () => { DC.linked = false; DC.name = DC.user = null; if (dcDlg()) V.closeDlg(); soft(call('discord.link.status')); });
     soft(call('discord.link.status'));
@@ -791,9 +808,9 @@
     ACT.signoutok = (name) => {
       const a = D.accounts.find((x) => x.n === name);
       V.closeDlg(() => {
-        if (!a) { toast('That account has been removed from this PC.'); render(); return; }
+        if (!a) { toast('That account has been removed from this ' + window.PCW + '.'); render(); return; }
         call('account.remove', { id: a.id }).then(() => { toast('Signed out of ' + name); refresh(); soft(call('shell.boot')).then((b) => { if (b) applyAccount(b.account); render(); }); },
-          (e) => { toast(String((e && e.message) || e).replace(/^\d{3}: /, '')); render(); });
+          (e) => { toast(String((e && e.message) || e).replace(/^\d{3}: /, ''), true); render(); });
       });
       return false;
     };
@@ -808,7 +825,8 @@
       soft(call('firstRun.step', { step }));
       if (step === 1) { S.obs.upd = false; soft(call('shell.updateState')); setTimeout(() => { if (S.ob === 1 && !S.obs.upd) { S.obs.upd = true; render(); } }, 20000); }
       if (step === 3) soft(call('privacy.get'));
-      if (step === 5) soft(call('profiles.importSources'));
+      if (step === 5) { V.UIP.hsAsked = 1; V.saveUIP(); }
+      if (step === 6) soft(call('profiles.importSources'));
     };
     const obOpen = (step, last) => {
       S.ob = step; S.page = 'home'; S.menu = null; S.drawer = null; S.tour = null;
@@ -865,10 +883,10 @@
       if (reask) { obLeave(from).then(() => obFinish(false)); return false; }
       // a profile for each version picked that has none yet
       const want = Object.keys(S.obs.games || {}).filter((ver) => S.obs.games[ver] && !D.profiles.some((p) => p.ver === ver));
-      const make = want.reduce((chain, ver) => chain.then(() => call('profiles.create').then((r) => {
+      const make = want.reduce((chain, ver) => chain.then(() => call('profiles.create', { name: 'Sour ' + ver }).then((r) => {
         const s = r && r.selected; if (!s) return;
-        return call('profiles.save', { name: 'Sour ' + ver, loader: ver === '1.21.11' ? 'Fabric' : 'Forge', version: ver, ramMb: s.ramMb || 4096, fullscreen: !!s.fullscreen, jvmArgs: s.jvmArgs || '' });
-      })), Promise.resolve()).catch((e) => toast(String((e && e.message) || e)));
+        return call('profiles.save', { name: s.name, loader: ver === '1.21.11' ? 'Fabric' : 'Forge', version: ver, ramMb: s.ramMb || 4096, fullscreen: !!s.fullscreen, jvmArgs: s.jvmArgs || '' });
+      })), Promise.resolve()).catch((e) => toast(String((e && e.message) || e), true));
       make.then(() => { if (v === 'import' && window.LIVE_IMPORT_RUN) window.LIVE_IMPORT_RUN(); return refresh(); });
       obFinish(true);
       return false;
@@ -898,7 +916,7 @@
       code_full: () => 'This code has reached its limit.',
       rate_limited: () => 'Too many attempts. Try again later.',
       signed_out: () => 'Sign in first.',
-      unreachable: () => 'Could not reach Sour Client. Try again.',
+      unreachable: () => 'Couldn’t reach Sour Client. Try again.',
     };
     const ccLoad = () => { ccAsked = Date.now(); soft(call('creators.data')); };
     on('creators', (p) => { CC = p; render(); trialNudge(); });
@@ -935,12 +953,12 @@
         CC.seen = Object.assign({}, seen, { ended: true });
         soft(call('creators.nudged', { kind: 'ended', endsAt: ends }));
         const left = me.offer && me.offer.until ? me.offer.until - now : 0;
-        V.openDlg('trialEnded', { trial: 1, v: left > 0 ? 'trial' : 'trialNo', g: left > 0 ? { o: 'This offer ends in ' + spanWords(left) } : {} });
+        V.openDlg('trialEnded', { trial: 1, v: left > 0 ? 'trial' : 'trialNo', g: left > 0 ? { o: 'Ends in ' + spanWords(left) } : {} });
         render();
       } else if (me.trial === 'active' && ends - now < DAY && ends > now && !seen.ending) {
         CC.seen = Object.assign({}, seen, { ending: true });
         soft(call('creators.nudged', { kind: 'ending', endsAt: ends }));
-        V.openDlg('trialEnding', { trial: 1, v: 'ending', g: { s: 'Your trial ends in <b>' + spanWords(ends - now) + '</b>, ' + atWords(ends) + '.' } });
+        V.openDlg('trialEnding', { trial: 1, v: 'ending', g: { f: [['Ends', atWords(ends).replace(/^./, (x) => x.toUpperCase()).replace(/^On /, '')], ['Time left', spanWords(ends - now)]] } });
         render();
       }
     }
@@ -956,8 +974,8 @@
     }, 60000);
     on('creators.redeem', (p) => {
       CC = p; ccBusy = false;
-      if (p.ok) { S.ccode = { st: 'done', code: p.code, by: p.creator || p.code, err: '' }; S.ccIn = ''; }
-      else { const c = String(p.error || 'unreachable'); S.ccode.err = (CC_ERR[c] || (() => 'Something went wrong (' + c.replace(/_/g, ' ') + ').'))(p.code || S.ccIn.trim().toUpperCase()); }
+      if (p.ok) { S.ccode = { st: 'done', code: p.code, by: p.creator || p.code, err: '' }; S.ccIn = ''; codeDlg(p); }
+      else { const c = String(p.error || 'unreachable'); S.ccode.err = (CC_ERR[c] || (() => 'Something went wrong (' + c.replace(/_/g, ' ') + ').'))(p.code || S.ccIn.trim().toUpperCase()); codeDlg(); }
       render();
     });
     ACT.ccredeem = () => {
@@ -966,19 +984,27 @@
       if (!/^[A-Z0-9_]{2,20}$/.test(c)) { S.ccode.err = 'Creator codes are 2 to 20 letters, numbers or underscores.'; return; }
       if (ccBusy) return false;
       ccBusy = true; S.ccode.err = '';
-      call('creators.redeem', { code: c }).then((r) => { if (r && r.ok === false) { ccBusy = false; S.ccode.err = r.error || 'Something went wrong.'; render(); } }, () => { ccBusy = false; S.ccode.err = CC_ERR.unreachable(); render(); });
+      call('creators.redeem', { code: c }).then((r) => { if (r && r.ok === false) { ccBusy = false; S.ccode.err = r.error || 'Something went wrong.'; codeDlg(); render(); } }, () => { ccBusy = false; S.ccode.err = CC_ERR.unreachable(); codeDlg(); render(); });
     };
-    ACT.cccopy = (v) => { try { navigator.clipboard.writeText(v).then(() => say('Copied ' + v), () => say('Could not copy')); } catch (e) { say('Could not copy'); } return false; };
+    // the same code box as a pop-up (from the Sour Gold offer): it asks the server too and shows the server's answer
+    const codeDlg = (done) => { const d = S.dialog; if (d && d.type === 'redeem' && d.step === 'check') Object.assign(d, done ? { step: 'done', by: done.creator || done.code, code: done.code || d.code, days: (CC && CC.me && CC.me.days) || 3 } : { step: 'enter', err: S.ccode.err }); };
+    ACT.doredeem = () => {
+      const f = document.getElementById('codein'), d = S.dialog; if (!f || !d || ccBusy) return false;
+      S.ccode.err = ''; S.ccIn = f.value; d.code = f.value.trim().toUpperCase(); ACT.ccredeem();
+      d.err = S.ccode.err; d.step = d.err ? 'enter' : 'check';
+    };
+    window.LIVE_CCOK = () => !(CC && !CC.hidden && CC.me && !CC.me.eligible);
+    ACT.cccopy = (v) => { try { navigator.clipboard.writeText(v).then(() => say('Copied ' + v), () => say('Couldn’t copy')); } catch (e) { say('Couldn’t copy'); } return false; };
     window.LIVE_CC = () => {
       if (!ccAsked || Date.now() - ccAsked > 60000) ccLoad();
       if (!CC || CC.hidden || !CC.me) return '';
       const me = CC.me, red = me.redeemed, mine = CC.mine || [];
       const chip = (c) => `<span class="ccchip">${esc(c)}</span>`;
       let b;
-      if (S.ccode.st === 'done') b = `<div class="ccok">${ic('gift', 18)}<span><b>${esc(S.ccode.by)}</b> has gifted you ${me.days || 3} days of Sour Gold! They start the next time you launch the game.</span></div>
+      if (S.ccode.st === 'done') b = `<div class="ccok">${ic('gift', 18)}<span><b>${esc(S.ccode.by)}</b> gave you ${me.days || 3} days of Sour Gold. They start the next time you launch the game.</span></div>
         <div class="ccrow2">${chip(S.ccode.code)}<span class="ccst"><i class="wait"></i>Waiting for your first launch</span></div><span class="ccfoot">Redeemed today · one creator code per account.</span>`;
       else if (red) b = `<div class="ccrow2">${chip(red.code)}<span class="ccst">${red.startedAt ? '<i></i>Gold started ' + day(red.startedAt) : '<i class="wait"></i>Waiting for your first launch'}</span></div><span class="ccfoot">Redeemed ${day(red.redeemedAt)} · one creator code per account.</span>`;
-      else if (me.eligible) b = `<p class="ccp">Got a code from a creator? Enter it for ${me.days || 3} days of Sour Gold, starting the next time you launch the game. One code per account.</p>
+      else if (me.eligible) b = `<p class="ccp">Enter a creator’s code to get ${me.days || 3} days of Sour Gold. They start the next time you launch the game.</p>
         <div class="ccrow"><input class="field ccin" data-in="ccIn" maxlength="20" placeholder="CODE" value="${esc(S.ccIn)}" autocomplete="off"><button class="btn gold" data-a="ccredeem" ${ccBusy ? 'disabled' : ''}>${ccBusy ? 'Redeeming…' : 'Redeem'}</button></div>${S.ccode.err ? `<span class="ccerr">${ic('alert', 14, 2.2)}${esc(S.ccode.err)}</span>` : ''}`;
       else b = `<p class="ccp">This account has already had Sour Gold. Creator codes are for new Sour Gold accounts only.</p>`;
       const own = mine.map((c) => { const cap = c.cap || 0, pct = cap ? Math.min(100, (c.redeemed / cap) * 100) : 0;
@@ -993,119 +1019,65 @@
     /* ---- The Creator page. Only people in the Creator Program get the tab; `program` is
        what the backend shows a member of themselves (/creators/program/me, memberView): the month, the code, Gold,
        and for a Sour Creator every sale with its share, the payouts and whether payouts are set up. */
-    const pm = () => (CC && !CC.hidden && D.me && CC.name === D.me.n && CC.program && CC.program.status === 'active' ? CC.program : null);
+    const pmReal = () => (CC && !CC.hidden && D.me && CC.name === D.me.n && CC.program && CC.program.status === 'active' ? CC.program : null);
+    /* This account's own page, then the partner pages shared with it. */
+    const crPages = () => { const own = pmReal(), l = CC && !CC.hidden && D.me && CC.name === D.me.n ? CC.shared || [] : []; return own ? [own, ...l] : l; };
+    const pm = () => { const l = crPages(); return l.find((x) => x.code === S.crPage) || l[0] || null; };
+    ACT.crpage = (v) => { S.crPage = v; S.crTab = 'overview'; };
+    /* Time periods, shared by this page and Admin. `days` are UTC days with something on them (creatorprogram.js daily). */
+    const SPANS = [['7', '7 days'], ['30', '30 days'], ['90', '90 days'], ['365', '12 months']], DAYMS = 864e5;
+    const spanOf = (n) => { const now = new Date(), t0 = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()), out = [];
+      if (+n > 90) for (let i = Math.ceil(n / 31) - 1; i >= 0; i--) { const a = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1); out.push([a, new Date(a).toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' }), new Date(a).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })]); }
+      else { const step = +n > 30 ? 7 : 1, c = Math.ceil(n / step); for (let i = c - 1; i >= 0; i--) { const a = t0 - (i * step + step - 1) * DAYMS, d = new Date(a).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }); out.push([a, d, step > 1 ? 'Week from ' + d : i ? d : 'Today']); } }
+      return out; };
+    const spanSum = (days, n, k) => { const from = new Date(spanOf(n)[0][0]).toISOString().slice(0, 10); return (days || []).reduce((t, d) => t + (d.day >= from ? d[k] || 0 : 0), 0); };
+    V.span20 = { SPANS, spanSum };
+    ACT.crspan = (v) => { S.crSpan = v; };
     const monthOf = (k) => { const p = String(k || '').split('-'); return p.length < 2 ? '' : new Date(+p[0], +p[1] - 1, 1).toLocaleDateString('en-GB', { month: 'long' }); };
     const monthYr = (k) => { const p = String(k || '').split('-'); return p.length < 2 ? esc(String(k || '')) : new Date(+p[0], +p[1] - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }); };
     const cash = (c, cur) => (String(cur).toUpperCase() === 'NZD' ? 'NZ$' : String(cur).toUpperCase() === 'EUR' ? '€' : String(cur).toUpperCase() === 'GBP' ? '£' : '$') + ((c || 0) / 100).toFixed(2);
-    const CP = '#6C63FF';
-    const bar = (n, of) => `<div class="track" style="width:100%;height:8px;border-radius:4px"><i style="width:${Math.min(100, (n / Math.max(1, of)) * 100).toFixed(1)}%;background:${CP};border-radius:4px"></i></div>`;
-    const card = (h, b, side) => `<section class="pt-card frost" style="gap:12px"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px"><h3 style="margin:0">${h}</h3>${side ? `<span style="font-size:12.5px;color:var(--faint)">${side}</span>` : ''}</div>${b}</section>`;
-    const para = (t) => `<p class="anote" style="margin:0">${t}</p>`;
-    const site = (t, url, cls) => `<button class="btn ${cls || ''}" data-a="openurl" data-v="${url}">${t} ${ic('ext', 14)}</button>`;
+    const site = (t, url, cls) => `<button class="btn sm ${cls || ''}" data-a="openurl" data-v="${url}">${t}${ic('ext', 13)}</button>`;
     const SALE_ST = { held: ['On hold', 'var(--faint)'], payable: ['In next payout', 'var(--zest-hi)'], paid: ['Paid', 'var(--zest)'], refunded: ['Refunded', 'var(--danger)'],
       pending_amounts: ['Processing', 'var(--faint)'], disputed: ['Disputed', 'var(--danger)'] };
     const itemName = (id) => { const it = V.BY && V.BY[id]; return esc((it && (it.n || it.name)) || String(id || 'Item').replace(/_/g, ' ')); };
     S.crTab = S.crTab || 'overview';
     ACT.crtab = (v) => { S.crTab = v; };
-    window.LIVE_CREATOR = {
-      on: () => !!pm(),
-      page: (once) => {
-        if (!ccAsked || Date.now() - ccAsked > 60000) ccLoad();
-        const m = pm();
-        if (!m) return `<div data-key="pg-creator" class="page"><div class="phead"><h1>Creator</h1></div><p class="anote" style="padding:0 28px">This account is not in the Creator Program.</p></div>`;
-        const isC = m.tier === 'creator', tm = m.thisMonth || {}, lm = m.lastMonth || {}, cs = m.code_stats || {}, need = tm.need || 10, n = tm.qualifying || 0;
-        const left = Math.max(0, need - n), guide = m.creatorGuide || 25, l90 = m.last90 || 0, link = 'https://sourclient.com/c/' + encodeURIComponent(m.code);
-        const gold = m.goldUntil === 'lifetime' ? 'Lifetime' : m.goldUntil ? 'Until ' + day(m.goldUntil) : 'Not right now';
-        const tot = m.totals || {}, curs = Object.keys(tot), sales = m.sales || [], pays = (m.payouts || []).slice().reverse();
-        const tab = isC ? S.crTab : (S.crTab === 'money' ? 'overview' : S.crTab);
-        const tabs = [['overview', 'Overview'], isC ? ['money', 'Sales and payouts'] : null, ['account', 'Program']].filter(Boolean);
-        const cn = m.connect;
-        const payoutSetup = !isC || !cn ? '' : cn.ready ? para(`${ic('check', 13, 2.6)} Payouts are set up${cn.country ? ' (' + esc(cn.country) + ')' : ''}. They are sent around the 5th of each month.`)
-          : `${para(cn.onboarded ? 'Stripe needs more details before it can send payouts.' + (cn.due ? ' Due ' + day(cn.due) + '.' : '') : 'Set up payouts to receive your share of cloak sales.')}<div>${site(cn.onboarded ? 'Finish payout setup' : 'Set up payouts', 'https://sourclient.com/creators', 'pri')}</div>`;
-        let body = '';
-        if (tab === 'money') {
-          body = `<div class="pt"><div style="display:flex;flex-direction:column;gap:16px;min-width:0">
-            ${card('Your cloak sales', sales.length ? `<table class="atbl crtbl"><thead><tr><th>Date</th><th>Item</th><th>Status</th><th class="num">Your share</th></tr></thead><tbody>${sales.map((x) => { const st = SALE_ST[x.status] || [esc(x.status || ''), 'var(--faint)'];
-                return `<tr><td>${day(x.at)}</td><td>${itemName(x.itemId)}</td><td><span style="color:${st[1]};font-weight:700">${st[0]}</span>${x.status === 'held' && x.payableAt ? `<span class="crsub">until ${day(x.payableAt)}</span>` : ''}</td><td class="num">${x.status === 'refunded' ? '–' : cash(x.shareCents, x.currency)}</td></tr>`; }).join('')}</tbody></table>`
-                : para('No sales yet.'), sales.length ? sales.length + (sales.length === 1 ? ' sale' : ' sales') + (sales.length >= 100 ? ', newest 100' : '') : '')}
-          </div><div style="display:flex;flex-direction:column;gap:16px">
-            ${card('Totals', curs.length ? curs.map((c) => `<div class="ycs">${[[cash(tot[c].held, c), 'On hold (' + (m.holdDays || 30) + ' days)'], [cash(tot[c].payable, c), 'Next payout'], [cash(tot[c].paid, c), 'Paid out']].map(([v, l]) => `<div><b class="num">${v}</b><span>${l}</span></div>`).join('')}</div>`).join('') : para('No sales yet.'),
-              m.sharePct ? m.sharePct + '% share' : '')}
-            ${card('Payouts', pays.length ? `<div class="crlist">${pays.map((p) => `<div><span>${monthYr(p.month)}</span><b class="num">${cash(p.cents, p.currency)}</b></div>`).join('')}</div>` : para('No payouts yet. A sale is paid out on the 5th after its hold period ends.'))}
-            ${payoutSetup ? card('Payout setup', payoutSetup) : ''}
-          </div></div>`;
-        } else if (tab === 'account') {
-          const ag = m.agreement || {}, gl = (m.gold || []).slice().reverse();
-          body = `<div class="pt"><div style="display:flex;flex-direction:column;gap:16px;min-width:0">
-            ${card('Your details', `<div class="crlist">${[['Level', isC ? 'Sour Creator' : 'Sour Partner'], ['Joined', day(m.joinedAt)], isC && m.creatorSince ? ['Sour Creator since', day(m.creatorSince)] : null, ['Code', esc(m.code)]].filter(Boolean).map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('')}</div>`)}
-            ${card('Creator Agreement', ag.needsAccept ? para('The agreement has been updated. Accept the new version to keep Sour Gold and your place in the program.') + `<div>${site('Read and accept', 'https://sourclient.com/creators', 'pri')}</div>`
-              : para(`Latest version accepted${ag.accepted ? ' (' + esc(ag.accepted) + ')' : ''}.`) + `<div>${site('Read agreement', 'https://sourclient.com/creator-agreement')}</div>`)}
-          </div><div style="display:flex;flex-direction:column;gap:16px">
-            ${card('Sour Gold history', gl.length ? `<div class="crlist">${gl.map((g) => `<div><span>${g.label === 'join' ? 'Joined' : monthYr(g.label)}</span><b>${g.skipped ? 'Skipped' : 'Until ' + day(g.until)}</b></div>`).join('')}</div>` : para('Your first month is added when you accept the agreement.'))}
-            ${card('Support', para('Contact us on Discord or open a ticket on the website.') + `<div style="display:flex;gap:8px">${site('Open a ticket', 'https://sourclient.com/support')}</div>`)}
-          </div></div>`;
-        } else {
-          /* The dashboard (a standing card with the
-             tier and the way to tier 2, this month's goal, charts over time, the funnel, and earnings only at tier 2).
-             `history` (six months, oldest first) and `funnel` (this month) come from memberView; a card whose data
-             is missing is left out instead of drawn empty. */
-          const H = (m.history || []).slice(-6), F = m.funnel || null;
-          const mShort = (k) => { const q = String(k || '').split('-'); return q.length < 2 ? '' : new Date(+q[0], +q[1] - 1, 1).toLocaleDateString('en-GB', { month: 'short' }); };
-          // Plain HTML, not an SVG: a viewBox stretched to the card scaled its 11px labels up to ~15px on a wide window.
-          const chart = (val, goal, fmt, tint) => {
-            const vals = H.map(val), top = Math.max(goal || 0, ...vals, 1), max = top * 1.18, pct = (v) => (v / max * 100).toFixed(2) + '%';
-            const grid = [0, .5, 1].map((f) => { const v = Math.round(top * f); return `<i style="bottom:${pct(v)}"><span>${fmt(v)}</span></i>`; }).join('');
-            const bars = H.map((h, i) => `<div class="${i === H.length - 1 ? 'now' : ''}"><b>${fmt(vals[i])}</b><s style="height:${pct(vals[i])};background:${tint}"></s></div>`).join('');
-            const gl = goal ? `<i class="crc-goal" style="bottom:${pct(goal)};border-color:${tint}"><span>Goal ${goal}</span></i>` : '';
-            const xs = H.map((h, i) => `<span>${mShort(h.month)}${i === H.length - 1 ? ' so far' : ''}</span>`).join('');
-            return `<div class="crchart"><div class="crc-plot">${grid}<div class="crc-bars">${bars}</div>${gl}</div><div class="crc-x">${xs}</div></div>`;
-          };
-          const ring = (v, of) => { const r = 38, c = 2 * Math.PI * r, f = Math.min(1, v / Math.max(1, of));
-            return `<svg class="crring" viewBox="0 0 96 96"><circle cx="48" cy="48" r="${r}" stroke="rgba(255,255,255,.08)"/><circle cx="48" cy="48" r="${r}" stroke="${CP}" stroke-dasharray="${(c * f).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 48 48)"/><text x="48" y="50">${v}</text><text x="48" y="66" class="of">of ${of}</text></svg>`; };
-          const pctOf = (a, b) => (b ? Math.round(a / b * 100) + '%' : '–');
-          const standing = isC
-            ? `<div class="crst-tier">Sour Creator</div><div class="crst-steps"><span class="on">Partner</span><i style="--f:100%"></i><span class="on">Creator</span></div>`
-              + para(`Your cloak is in the store. You receive ${m.sharePct || 30}% of each sale.${m.creatorSince ? ' Creator since ' + day(m.creatorSince) + '.' : ''}`)
-            : `<div class="crst-tier">Sour Partner</div><div class="crst-steps"><span class="on">Partner</span><i style="--f:${Math.min(100, l90 / guide * 100).toFixed(1)}%"></i><span>Creator</span></div>`
-              + para(l90 >= guide ? `${l90} new players in the last 90 days. We will contact you about Sour Creator.`
-                : `${l90} of ${guide} new players in the last 90 days. At ${guide}, your account is considered for Sour Creator, which adds your own cloak to the store.`);
-          const funnel = F ? (() => { const st = [['Redeemed code', F.redeemed || 0], ['Started Gold trial', F.started || 0], ['Launched Sour Client', F.qualifying || 0]], top = Math.max(1, st[0][1]);
-            return `<div class="crfun">${st.map(([l, v], i) => `${i ? `<div class="crfun-x">${pctOf(v, st[i - 1][1])}</div>` : ''}<div class="crfun-r"><span>${l}</span><div class="crfun-b"><i style="width:${Math.max(3, v / top * 100).toFixed(1)}%;opacity:${[1, .8, .62][i]}"></i></div><b class="num">${v}</b></div>`).join('')}</div>`
-              + para('Players count toward your monthly goal once they launch Sour Client.'); })() : '';
-          const earned = isC && H.length ? H.reduce((t, h) => t + (h.cents || 0), 0) : 0;
-          body = `<div class="crd">
-            ${m.agreement && m.agreement.needsAccept ? card('Creator Agreement updated', para('Accept the new version to keep Sour Gold and your place in the program.') + `<div>${site('Read and accept', 'https://sourclient.com/creators', 'pri')}</div>`) : ''}
-            <div class="crd-a">
-              ${card('Level', standing)}
-              ${card(monthOf(tm.month), `<div class="crgoal">${ring(n, need)}<div style="display:flex;flex-direction:column;gap:6px"><b class="crgoal-n">${left ? left + ' left' : 'Goal reached'}</b>${para(left ? 'A player counts when they first launch Sour Client with your code.' : `${n} players this month.`)}</div></div>`
-                + (tm.goodStanding === false ? para('This month is skipped for the goal. Contact us if this looks wrong.') : ''), `Last month: ${lm.qualifying || 0}`)}
-              ${card('Sour Gold', `<b style="font-size:20px;color:var(--gold-hi);font-family:var(--display)">${gold}</b>` + para(m.goldOn === false ? 'Paused. Contact us if this looks wrong.' : m.goldUntil === 'lifetime' ? 'No end date.' : 'Renewed on the 1st of each month while you are in the program.'))}
-            </div>
-            <div class="crd-b">
-              ${H.length ? card('New players', chart((h) => h.qualifying || 0, need, (v) => v, CP), 'Last 6 months') : ''}
-              ${funnel ? card('Code funnel', funnel, 'This month') : ''}
-            </div>
-            <div class="crd-b">
-              ${isC ? card('Earnings', (H.length ? chart((h) => Math.round((h.cents || 0) / 100), 0, (v) => '$' + v, 'var(--zest)') : '')
-                  + (curs.length ? curs.map((c) => `<div class="ycs">${[[cash(tot[c].held, c), 'On hold (' + (m.holdDays || 30) + ' days)'], [cash(tot[c].payable, c), 'Next payout'], [cash(tot[c].paid, c), 'Paid out']].map(([v, l]) => `<div><b class="num">${v}</b><span>${l}</span></div>`).join('')}</div>`).join('') : para('No sales yet.'))
-                  + para(`${sales.length ? `<button class="linkb" data-a="crtab" data-v="money">All sales</button> · ` : ''}Payouts are sent around the 5th of each month.`), earned ? cash(earned, 'usd') + ' in the last 6 months' : '')
-                : card('Code redemptions', H.length ? chart((h) => h.redeemed || 0, 0, (v) => v, 'rgba(108,99,255,.5)') + para('Every player who entered your code.') : para('No redemptions yet.'), 'Last 6 months')}
-              <div style="display:flex;flex-direction:column;gap:16px">
-                ${card('Your code', `<div class="ccrow2"><span class="ccchip">${esc(m.code)}</span><div class="sp" style="flex:1"></div><button class="btn sm" data-a="cccopy" data-v="${esc(m.code)}">${ic('copy', 14)}Copy code</button></div>
-                  <div class="ccrow2"><span style="font-size:13px;color:var(--mute)">sourclient.com/c/${esc(m.code)}</span><div class="sp" style="flex:1"></div><button class="btn sm" data-a="cccopy" data-v="${esc(link)}">${ic('copy', 14)}Copy link</button></div>` + para('New players who use your code get 3 days of Sour Gold.'))}
-                ${payoutSetup && !(cn && cn.ready) ? card('Payout setup', payoutSetup) : ''}
-                ${card('Tips', para('Add your code to stream titles and video descriptions, and pin your link in chat and on Discord.'))}
-              </div>
-            </div>
-          </div>`;
-        }
-        return `<div data-key="pg-creator" class="page ${once('pg-creator', 'enter')}"><div class="scroll" data-sk="creator" style="height:100%">
-          <div class="phead"><h1>Creator</h1><span class="pill c">${isC ? 'Sour Creator' : 'Sour Partner'}</span><div class="sp"></div>
-            <div class="seg crtabs">${tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-a="crtab" data-v="${k}">${l}</button>`).join('')}</div>
-            ${site('Open website', 'https://sourclient.com/creators')}</div>
-          ${body}</div></div>`;
-      },
+    /* The page of the 29-12 look: a row of numbers, one chart, the steps from code to player, and the code itself. */
+    const crPage = (once) => {
+      if (!ccAsked || Date.now() - ccAsked > 60000) ccLoad();
+      const { st16, sec16, seg16, line16, area9 } = V, m = pm();
+      if (!m) return `<div data-key="pg-creator" class="page cr16"><div class="phead you9"><h1>Creator</h1></div><div class="scroll bd16"><p class="pnone">This account isn’t in the Creator Program.</p></div></div>`;
+      const isC = m.tier === 'creator', tm = m.thisMonth || {}, cs = m.code_stats || {}, need = tm.need || 10, n = tm.qualifying || 0, left = Math.max(0, need - n), guide = m.creatorGuide || 25, l90 = m.last90 || 0;
+      const link = 'sourclient.com/c/' + encodeURIComponent(m.code), tot = m.totals || {}, curs = Object.keys(tot), sales = m.sales || [], pays = (m.payouts || []).slice().reverse(), cn = m.connect, H = (m.history || []).slice(-6), F = m.funnel;
+      const tab = m.shared ? 'overview' : isC || S.crTab !== 'money' ? S.crTab || 'overview' : 'overview', mShort = (k) => monthOf(k).slice(0, 3), p = (t) => `<p>${t}</p>`;
+      const cp = (t, v, full) => `<div class="cd16"><span><small>${t}</small><b>${esc(v)}</b></span><button class="btn sm" data-a="cccopy" data-v="${esc(full || v)}">${ic('copy', 14)}Copy</button></div>`;
+      const ag = m.agreement || {}, notice = (ag.needsAccept ? sec16('Creator agreement updated', p('Accept the new version to keep Sour Gold and your place in the program.') + site('Read and accept', 'https://sourclient.com/creators', 'pri')) : '')
+        + (isC && cn && !cn.ready ? sec16('Payout setup', p(cn.onboarded ? 'Stripe needs more details before it can send payouts.' + (cn.due ? ' Due ' + day(cn.due) + '.' : '') : 'Set up payouts to receive your share of cloak sales.') + site(cn.onboarded ? 'Finish payout setup' : 'Set up payouts', 'https://sourclient.com/creators', 'pri')) : '');
+      let b;
+      if (tab === 'money') b = `<div class="g16"><div>${sec16('Sales', sales.length ? `<table class="atbl"><thead><tr><th>Date</th><th>Item</th><th>Status</th><th class="r">Your share</th></tr></thead><tbody>${sales.map((x) => `<tr><td>${day(x.at)}</td><td>${itemName(x.itemId)}</td><td>${(SALE_ST[x.status] || [esc(x.status || '')])[0]}${x.status === 'held' && x.payableAt ? `<small>Until ${day(x.payableAt)}</small>` : ''}</td><td class="r num">${x.status === 'refunded' ? '–' : cash(x.shareCents, x.currency)}</td></tr>`).join('')}</tbody></table>` : p('No sales yet.'), sales.length >= 100 ? '<small>Newest 100</small>' : '')}</div>
+        <div>${sec16('Payouts', pays.length ? pays.map((x) => line16(monthYr(x.month), cash(x.cents, x.currency))).join('') : p('No payouts yet. A sale is paid out on the 5th after its hold period ends.'))}${cn && cn.ready ? sec16('Payout account', line16('Status', 'Ready') + (cn.country ? line16('Country', esc(cn.country)) : '') + p('Payouts are sent around the 5th of each month.')) : ''}</div></div>`;
+      else if (tab === 'account') b = `<div class="g16 even"><div>${sec16('Membership', line16('Level', isC ? 'Sour Creator' : 'Sour Partner') + line16('Joined', day(m.joinedAt)) + (isC && m.creatorSince ? line16('Sour Creator since', day(m.creatorSince)) : '') + (isC && m.sharePct ? line16('Share of sales', m.sharePct + '%') : ''))}${sec16('Creator agreement', (ag.accepted ? line16('Accepted version', esc(ag.accepted)) : '') + site('Read agreement', 'https://sourclient.com/creator-agreement'))}</div>
+        <div>${sec16('Sour Gold', (m.gold || []).slice().reverse().map((g) => line16(g.label === 'join' ? 'Joined' : monthYr(g.label), g.skipped ? 'Skipped' : 'Until ' + day(g.until))).join('') || p('Your first month is added when you accept the agreement.'))}${sec16('Support', p('Open a ticket for questions about your code, sales or payouts.') + site('Open a ticket', 'https://sourclient.com/support'))}</div></div>`;
+      else {
+        const usd = (c) => cash(c, curs[0] || 'usd'), pay = curs.map((c) => cash(tot[c].payable, c)).join(' + ') || '$0.00';
+        // An older server only knows whole months: six of them, without a choice of period.
+        const days = m.days || H.map((h) => Object.assign({ day: h.month + '-01' }, h)), span = m.days ? S.crSpan || '30' : '180', sum = (k) => spanSum(days, span, k), buckets = spanOf(span);
+        const sold = sum('sales') > 0 || (m.days || []).some((d) => d.sales), figs = [['redeemed', 'Code uses', 'code use', 'code uses'], ['started', 'Trials started', 'trial', 'trials'], ['qualifying', 'New players', 'new player', 'new players'],
+          ...(m.days && (sold || isC) ? [['sales', 'Cloaks sold', 'cloak sold', 'cloaks sold']] : []), ...(isC && !m.shared ? [['cents', 'Earnings']] : [])];
+        const on = figs.find((f) => f[0] === S.crCh) || figs[2], money = on[0] === 'cents', keys = buckets.map((x) => new Date(x[0]).toISOString().slice(0, 10));
+        const vals = keys.map((k, i) => days.reduce((t, d) => t + (d.day >= k && (!keys[i + 1] || d.day < keys[i + 1]) ? d[on[0]] || 0 : 0), 0)), gap = Math.ceil(vals.length / 7), last = vals.length - 1;
+        const top = Math.max(1, sum('redeemed'), sum('started'), sum('qualifying'));
+        b = `${m.shared ? '' : st16([['New players in ' + monthOf(tm.month), n + '<em> of ' + need + '</em>', tm.goodStanding === false ? 'This month is skipped. Contact support for details' : left ? left + ' more to reach your goal' : 'Goal reached'],
+          isC ? ['Next payout', pay, 'Around the 5th'] : ['Sour Creator', l90 + '<em> of ' + guide + '</em>', 'New players in the last 90 days'],
+          ['Sour Gold', m.goldOn === false ? 'Paused' : m.goldUntil === 'lifetime' ? 'Lifetime' : m.goldUntil ? 'Active' : 'Inactive', m.goldOn === false ? 'Contact support for details' : m.goldUntil && m.goldUntil !== 'lifetime' ? 'Until ' + day(m.goldUntil) : '']])}
+        <div class="g16"><div>${sec16('Stats', `<div class="fg20">${figs.map(([k, l]) => `<button class="${k === on[0] ? 'on' : ''}" data-a="crch" data-v="${k}" aria-pressed="${k === on[0]}"><span>${l}</span><b class="num">${k === 'cents' ? usd(sum(k)) : sum(k).toLocaleString('en-GB')}</b></button>`).join('')}</div>${area9(vals, buckets.map((x, i) => ((last - i) % gap ? '' : x[1])), buckets.map((x, i) => [x[2], money ? usd(vals[i]) : vals[i] + ' ' + (vals[i] === 1 ? on[2] : on[3])]), last, { card: 1, fmt: money ? usd : String })}`, m.days ? seg16('crspan', span, SPANS) : '<small>Last 6 months</small>')}
+          ${sec16('From code to player', `<div class="fn16">${[['Entered your code', 'redeemed'], ['Started the trial', 'started'], ['Launched Sour Client', 'qualifying']].map(([l, k]) => [l, sum(k)]).map(([l, v]) => `<div><span>${m.shared ? l.replace('your', 'the') : l}</span><i><em style="width:${Math.min(100, v / top * 100)}%"></em></i><b class="num">${v}</b></div>`).join('')}</div>`, `<small>${m.days ? (SPANS.find((x) => x[0] === span) || SPANS[1])[1] : 'Last 6 months'}</small>`)}</div>
+          <div>${notice}${sec16(m.shared ? 'Code' : 'Your code', cp('Code', m.code) + cp('Link', link, 'https://' + link) + line16('Used in total', (cs.redeemed || 0).toLocaleString('en-GB')) + p('New players who use it get 3 days of Sour Gold.'))}${(m.team || []).length ? sec16('Who can see this', m.team.map((x) => `<div class="tm20">${V.head(x)}<b>${esc(x)}</b></div>`).join('')) : ''}${isC && !m.shared ? sec16('Balance', curs.map((c) => line16('On hold', cash(tot[c].held, c)) + line16('Next payout', cash(tot[c].payable, c)) + line16('Paid out', cash(tot[c].paid, c))).join('') || p('No sales yet.')) : ''}</div></div>`;
+      }
+      return `<div data-key="pg-creator" class="page cr16 ${once('pg-creator', 'enter')}"><div class="phead you9"><h1>${esc(m.page || (m.shared ? m.name : '') || 'Creator')}</h1><div class="tabs">${m.shared ? '' : [['overview', 'Overview'], ...(isC ? [['money', 'Sales and payouts']] : []), ['account', 'Program']].map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-a="crtab" data-v="${k}">${l}</button>`).join('')}</div><i class="sp"></i>${m.demo ? '<small>Sample data</small>' + seg16('crdemotier', S.crDemo, [['p', 'Partner'], ['c', 'Creator'], ['s', 'Shared page']]) : ''}${crPages().length > 1 ? seg16('crpage', m.code, crPages().map((x) => [x.code, esc(x.page || x.code)])) : ''}${m.shared ? '' : site('Open website', 'https://sourclient.com/creators')}</div><div class="scroll bd16" data-sk="cr-${tab}">${b}</div></div>`;
     };
+    window.LIVE_CREATOR = { on: () => !!pm(), label: () => (pm().shared && !pm().demo ? 'Partner stats' : 'Creator'), page: crPage };
+
 
     /* ---- Game log page. Every game the
        launcher starts is announced by gamelog.rs (`gamelog.started {pid, profile, log}`) and this page follows its log
@@ -1224,7 +1196,7 @@
     function glFileTick(g) {
       if (g.gone) return;
       call('gamelog.file', g.started ? { path: g.path, from: g.from } : { path: g.path }).then((r) => {
-        if (!r || r.ok === false) { g.err = (r && r.error) || 'That log could not be read.'; g.stopped = true; if (S.page === 'gamelog') render(); return; }
+        if (!r || r.ok === false) { g.err = (r && r.error) || 'That log couldn’t be read.'; g.stopped = true; if (S.page === 'gamelog') render(); return; }
         if (!g.started) { g.started = true; g.cut = r.start > 0; }
         const more = r.next > g.from && r.text.length > 0;
         g.from = r.next;
@@ -1271,6 +1243,8 @@
       if (!p || !p.pid) return;
       const g = glTrack(p.pid, p.profile, true, p.log); g.follow = true;
       S.glSel = null; // the newest running game is the one shown
+      // Starting a game opens its log. Not over a dialog or unsaved settings.
+      if (!S.dialog && !S.dirty && S.ob == null && !S.editing) ACT.go('gamelog');
       render();
     });
     setTimeout(() => {
@@ -1289,12 +1263,12 @@
     ACT.glclear = (v) => { const g = glOf(v); if (g) { g.box.textContent = ''; g.n = { i: 0, w: 0, e: 0 }; g.follow = true; } };
     ACT.glsave = (v) => {
       const g = glOf(v); if (!g) return false;
-      call('gamelog.save', glWho(g)).then((r) => { if (r && r.ok === false) V.toast(r.error || 'Could not save the log', true); else if (r && r.path) V.toast('Log saved'); }, (e) => V.toast(String(e.message || e), true));
+      call('gamelog.save', glWho(g)).then((r) => { if (r && r.ok === false) V.toast(r.error || 'Couldn’t save the log', true); else if (r && r.path) V.toast('Log saved'); }, (e) => V.toast(String(e.message || e), true));
       return false;
     };
     ACT.glfolder = (v) => {
       const g = glOf(v); if (!g) return false;
-      call('gamelog.folder', glWho(g)).then((r) => { if (r && r.ok === false) V.toast(r.error || 'Could not open the folder', true); }, (e) => V.toast(String(e.message || e), true));
+      call('gamelog.folder', glWho(g)).then((r) => { if (r && r.ok === false) V.toast(r.error || 'Couldn’t open the folder', true); }, (e) => V.toast(String(e.message || e), true));
       return false;
     };
     const prevAfterGl = V.HOOK.afterRender;
@@ -1332,10 +1306,10 @@
         return `<div data-key="pg-gamelog" class="page glpage ${once('pg-gamelog', 'enter')}">
           <div class="phead">${back}<h1>Game logs</h1><div class="sp"></div>
             <div class="seg gllv" role="group" aria-label="Show">${chip('all', 'All')}${chip('i', 'Info')}${chip('w', 'Warnings')}${chip('e', 'Errors')}</div>
-            <input class="field glfind" data-in="glQ" type="search" placeholder="Search" spellcheck="false" autocomplete="off" value="${esc(S.glQ || '')}"></div>
+            <input class="field glfind" data-in="glQ" type="search" placeholder="Search this log" spellcheck="false" autocomplete="off" value="${esc(S.glQ || '')}"></div>
           <div class="glbody">
-            <div class="glside frost"><div class="glside-list">${side}</div></div>
-            ${g ? `<div class="glpane frost">
+            <div class="glside"><div class="glside-list">${side}</div></div>
+            ${g ? `<div class="glpane">
               <div class="glph"><i class="glst-dot ${g.alive ? '' : 'off'}"></i><b>${esc(g.profile)}</b><span>${esc(sub)}${g.cut ? ' · showing the last 2 MB' : ''}</span><div style="flex:1"></div>
                 ${g.alive ? `<button class="btn sm ghost" data-a="glclear" data-v="${esc(g.key)}" title="Clears the lines shown. New lines still appear.">${ic('x', 13, 2.2)}Clear</button>` : ''}
                 <button class="btn sm ghost" data-a="glsave" data-v="${esc(g.key)}" title="Save the whole log as a text file">${ic('download', 14)}Download</button>
@@ -1376,7 +1350,7 @@
       has: () => CL_ALL.length > 0,
       page: (once) => {
         const back = `<button class="back" data-a="go" data-v="home">${ic('left', 16, 2.2)}Home</button>`;
-        if (!CL_ALL.length) return `<div data-key="pg-changelog" class="page clpage"><div class="phead">${back}<h1>Changelog</h1></div><p class="anote" style="padding:0 28px">The notes could not be loaded.</p></div>`;
+        if (!CL_ALL.length) return `<div data-key="pg-changelog" class="page clpage"><div class="phead">${back}<h1>Changelog</h1></div><p class="anote" style="padding:0 28px">The notes couldn’t be loaded.</p></div>`;
         const q = String(S.clQ || '').trim().toLowerCase();
         const rows = q ? CL_ALL.filter((r) => clHay(r).indexOf(q) >= 0) : CL_ALL;
         const cur = window.LIVE_UPD && window.LIVE_UPD.ver;
@@ -1386,8 +1360,8 @@
           <div class="phead">${back}<h1>Changelog</h1><div class="sp"></div>
             <input class="field glfind" data-in="clQ" type="search" placeholder="Search all versions" spellcheck="false" autocomplete="off" value="${esc(S.clQ || '')}"></div>
           <div class="glbody">
-            <div class="glside frost"><div class="glside-list">${side || '<p class="anote" style="padding:10px">Nothing matches.</p>'}</div></div>
-            <div class="glpane frost">${r ? `<div class="clmain"><div class="clhead"><h2>Sour Client ${esc(r.version)}</h2><span>${clMonth(r.notes.date)}</span></div>${clBody(r, q)}</div>` : ''}</div>
+            <div class="glside"><div class="glside-list">${side || '<p class="anote" style="padding:10px">Nothing matches.</p>'}</div></div>
+            <div class="glpane">${r ? `<div class="clmain"><div class="clhead"><h2>Sour Client ${esc(r.version)}</h2><span>${clMonth(r.notes.date)}</span></div>${clBody(r, q)}</div>` : ''}</div>
           </div>
         </div>`;
       },
@@ -1395,7 +1369,7 @@
         if (d.type !== 'whatsnew') return null;
         const r = clFind(d.version);
         if (!r) return null;
-        return dlgFrame(`<h2>What's new in ${esc(r.version)}</h2><div class="clpop scroll">${clBody(r)}</div>`,
+        return dlgFrame(`<h2>What’s new in ${esc(r.version)}</h2><div class="clpop scroll">${clBody(r)}</div>`,
           B('ghost', 'All versions', 'changelog', esc(r.version)) + B('pri', 'Done', 'dlgclose'), 600);
       },
     };
@@ -1420,7 +1394,7 @@
     window.__cl = { CL_ALL, show: (v) => { V.openDlg('whatsnew', { version: v || CL_ALL[0].version }); render(); } }; // test hook (cdp)
 
     /* the mods folder, from the mod menu (profiles.openModsFolder acts on the active profile) */
-    ACT.modsfolder = () => { S.menu = null; const id = S.detail; const go = id ? call('home.setProfile', { id }) : Promise.resolve(); go.then(() => call('profiles.openModsFolder')).catch((e) => toast(String(e.message || e))); };
+    ACT.modsfolder = () => { S.menu = null; const id = S.detail; const go = id ? call('home.setProfile', { id }) : Promise.resolve(); go.then(() => call('profiles.openModsFolder')).catch((e) => toast(String(e.message || e), true)); };
 
     // The prototype's demo shortcuts: nothing in the page reaches them, and they start fake runs.
     ['modfixdemo', 'modfixdemo2', 'launchdemo', 'launchtwo', 'crashdemo'].forEach((k) => { delete ACT[k]; });
@@ -1438,8 +1412,8 @@
     const uuidOf = (n) => { const k = String(n || '').toLowerCase(); const hit = Object.values(FR.byUuid).find((x) => x.name && x.name.toLowerCase() === k); return hit ? hit.uuid : null; };
     const groupOf = (id) => (S.grps || []).find((g) => g.id === id);
     const FR_ERR = {
-      not_a_sour_player: (n) => (n || 'They') + ' is not on Sour Client yet. They need it to be your friend here',
-      requests_closed: (n) => (n || 'They') + ' is not taking friend requests',
+      not_a_sour_player: (n) => (n || 'They') + ' doesn’t use Sour Client yet',
+      requests_closed: (n) => (n || 'They') + ' isn’t accepting friend requests',
       you_blocked_them: (n) => 'You blocked ' + (n || 'them') + '. Unblock them in Friends settings first',
       friends_full: () => 'Your friends list is full',
       too_many_pending: () => 'Too many pending requests. Cancel some and try again',
@@ -1447,13 +1421,13 @@
       cannot_friend_self: () => 'That is you',
       cannot_block_self: () => 'That is you',
       bad_name: () => 'That isn’t a valid Minecraft name',
-      social_muted: () => 'Your account cannot send friend requests or messages right now',
+      social_muted: () => 'Your account can’t send friend requests or messages right now',
       not_friends: () => 'You can only message friends',
       bad_message: () => 'Messages are 1 to ' + ((FR.snap && FR.snap.limits && FR.snap.limits.maxMessage) || 256) + ' characters',
       no_conversation: () => 'This chat has no messages to report',
-      no_request: () => 'That request no longer exists',
-      not_blocked: () => 'They are not blocked',
-      offline: () => 'Cannot reach Sour Client. Check your connection',
+      no_request: () => 'This request no longer exists',
+      not_blocked: () => 'This player isn’t blocked',
+      offline: () => 'Couldn’t reach Sour Client. Check your connection',
       group_full: () => 'Groups can have up to 10 people',
       groups_full: () => 'You’re in too many groups. Leave one and try again',
       their_groups_full: () => 'They’re in too many groups',
@@ -1494,7 +1468,7 @@
     const refreshSnap = () => soft(call('friends.get')).then((r) => { if (r && r.snapshot) { applySnap(r.snapshot); render(); } });
     on('friends', (p) => { applySnap(p.snapshot); render(); });
     on('friends.group', () => refreshSnap());
-    on('friends.groupGone', (p) => { if (p && S.chatGroup === p.id) { S.chatGroup = null; toast('That group is gone'); } refreshSnap(); });
+    on('friends.groupGone', (p) => { if (p && S.chatGroup === p.id) { S.chatGroup = null; toast('This group no longer exists'); } refreshSnap(); });
 
     /* chats */
     function toLog(key, isGroup) {
@@ -1531,7 +1505,7 @@
     };
     on('friends.history', (p) => {
       if (!p || !p.uuid) return;
-      if (!p.ok) { FR.asked[p.uuid] = false; if (openKey() === p.uuid) say('Could not load this chat'); return; }
+      if (!p.ok) { FR.asked[p.uuid] = false; if (openKey() === p.uuid) say('Couldn’t load this chat'); return; }
       const pend = (FR.hist[p.uuid] || []).filter((m) => m.st);
       FR.hist[p.uuid] = (p.older ? (p.messages || []).concat(FR.hist[p.uuid] || []) : (p.messages || []).concat(pend));
       if (p.theirReadAt != null) FR.theirRead[p.uuid] = p.theirReadAt;
@@ -1662,8 +1636,8 @@
       if (p.groupOp === 'create' && p.group && wantOpen) { wantOpen = false; refreshSnap().then(() => { if (groupOf(p.group.id)) { ACT.grpopen(p.group.id); render(); } }); return; }
       if (p.groupOp === 'leave') say('You left the group');
       else if (p.groupOp === 'delete') say('Group deleted');
-      else if (p.groupOp === 'rename') say('Group renamed');
-      else if (p.groupOp === 'icon') say('Group icon updated');
+      else if (p.groupOp === 'rename') render();
+      else if (p.groupOp === 'icon') render();
       refreshSnap();
     };
     ACT.dogrprename = () => { const g = groupOf(S.dialog.x), n = ((document.getElementById('grpren') || {}).value || '').trim(); if (V.grpRenameErr(g, n) !== null) return false; V.closeDlg(); group({ op: 'rename', group: 'g:' + g.id, name: n }); return false; };
@@ -1741,7 +1715,7 @@
     };
     on('privacy', (p) => {
       if (!p || (p.call && p.call !== 'privacy.get' && p.call !== 'privacy.save')) return;
-      if (p.ok === false || p.error) { if (p.call === 'privacy.save') say(p.error || 'Could not save your profile settings'); SD.priv = SD.priv || { error: p.error || 'Could not read your profile settings' }; render(); return; }
+      if (p.ok === false || p.error) { if (p.call === 'privacy.save') say(p.error || 'Couldn’t save your profile settings'); SD.priv = SD.priv || { error: p.error || 'Couldn’t read your profile settings' }; render(); return; }
       if (p.hidden === undefined) return;
       SD.priv = { on: !p.hidden, playtime: p.showPlaytime !== false, plan: p.showPlan !== false, cosmetics: p.showCosmetics !== false, joined: p.showJoined !== false };
       if (S.ob == null) S.pub = Object.assign({}, SD.priv);
@@ -1753,13 +1727,13 @@
     const perfLoad = () => call('perf.get').then((r) => { SD.perf = r || {}; render(); return r; }, (e) => { SD.perf = { error: fail(e) }; render(); });
     const perfSet = (want) => call('perf.set', { on: want }).then(() => { SD.perf = Object.assign({}, SD.perf, { ask: false, on: want }); });
     ACT.perfshare = () => {
-      perfSet(true).then(() => V.closeDlg(() => toast('Performance data enabled')), (e) => say('Could not save: ' + fail(e)));
+      perfSet(true).then(() => V.closeDlg(() => toast('Performance data enabled')), (e) => say('Couldn’t save: ' + fail(e)));
       return false;
     };
     ACT.perftog = () => {
       if (!SD.perf || SD.perf.error) return false;
       const want = !SD.perf.on; SD.perf.on = want;
-      perfSet(want).then(() => say(want ? 'Performance data enabled' : 'Performance data disabled'), (e) => { SD.perf.on = !want; say('Could not save: ' + fail(e)); });
+      perfSet(want).then(render, (e) => { SD.perf.on = !want; say('Couldn’t save: ' + fail(e)); });
     };
     const perfWhen = (t) => { const d = new Date(t), at = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase(); return (d.toDateString() === new Date().toDateString() ? 'today' : 'on ' + d.toLocaleDateString([], { day: 'numeric', month: 'long' })) + ' at ' + at; };
     ACT.perflast = () => { const l = SD.perf && SD.perf.last; if (!l) return false; openDlg('perfRep', { last: l.reports, sent: perfWhen(l.at) }); };
@@ -1771,6 +1745,14 @@
       perfSet(false).then(() => { openDlg('perfAsk'); render(); }, () => {});
     };
     window.V2_READY.then(perfLoad).then((r) => { if (r && r.ask) perfT = setInterval(perfAsk, 5000); });
+    /* Large or small profile cards: asked once after the update. Setup asks new players, and someone already on small cards has chosen. */
+    const cardsT = setInterval(() => {
+      if (V.UIP.hsAsked || V.UIP.hsize === 'small') { clearInterval(cardsT); return; }
+      if (S.ob != null || S.tour != null || S.page !== 'home' || S.dialog || S.editing || !(D.me && D.me.n) || Object.keys(S.runs || {}).length) return;
+      clearInterval(cardsT);
+      V.UIP.hsAsked = 1; V.saveUIP();
+      openDlg('homeCards'); render();
+    }, 4000);
     on('notifs', (p) => { if (p && p.prefs) { SD.nt = Object.assign({}, p.prefs); render(); } });
     // settings.selectJava answers by push once the picker closes
     on('settings', (p) => { if (p && Array.isArray(p.toggles)) { const b = Object.assign({}, p); delete b.type; SD.data = b; render(); } });
@@ -1784,34 +1766,48 @@
     document.addEventListener('change', (e) => {
       const t = e.target; if (!t || !t.dataset || t.dataset.set !== 'uiScale') return;
       const v = t.value; applyScale(v);
-      call('appearance.set', { key: 'uiScale', value: v }).then((r) => { if (r && r.uiScale) { SD.look = Object.assign({}, SD.look, r); applyScale(r.uiScale); } render(); }, (er) => say('Could not save: ' + fail(er)));
+      call('appearance.set', { key: 'uiScale', value: v }).then((r) => { if (r && r.uiScale) { SD.look = Object.assign({}, SD.look, r); applyScale(r.uiScale); } render(); }, (er) => say('Couldn’t save: ' + fail(er)));
     });
     ACT.dorestoreall = () => {
       V.closeDlg(() => Promise.all([call('settings.reset'), call('appearance.reset')]).then(() => {
         applyScale(100); loadSet(); ACT.dorestore(); toast('Settings restored to default');
-      }, (e) => say('Could not restore: ' + fail(e))));
+      }, (e) => say('Couldn’t restore: ' + fail(e))));
       return false;
     };
     ACT.setjava = () => { soft(call('settings.selectJava')); return false; };
-    ACT.setjavaauto = () => { if (SD.data) SD.data.javaPath = 'java'; setData('javaPath', 'java').then(() => tell('Java is set to automatic')); return false; };
+    ACT.setjavaauto = () => { if (SD.data) SD.data.javaPath = 'java'; setData('javaPath', 'java').then(render); return false; };
     on('appearance', (p) => {
       const b = Object.assign({}, p); delete b.type; SD.look = b;
-      if (b.backgroundPath) { S.bg = 'custom'; S.bgUrl = assetUrl(b.backgroundPath); saveLook(); say('Background added'); }
+      if (b.added) { ACT.setart(b.profile, { dataset: { x: 'up:' + b.added } }); render(); return; }
+      if (b.backgroundPath) { S.bg = 'custom'; S.bgUrl = assetUrl(b.backgroundPath); saveLook(); render(); }
       render();
     });
 
     /* the look */
     const LOOK = ['bg', 'frost', 'fblur', 'tint', 'vig', 'dim', 'bgblur', 'accent', 'bgUrl'];
-    const assetUrl = (path) => 'http://asset.localhost/' + encodeURIComponent(path);
-    const saveLook = () => { const o = {}; LOOK.forEach((k) => { o[k] = S[k]; }); if (wantCustomBg) { o.bg = 'custom'; o.bgUrl = null; } store.set('look', o); };
-    (() => { const o = store.get('look', null); if (o) LOOK.forEach((k) => { if (o[k] !== undefined) S[k] = o[k]; }); if (S.bg !== 'custom') S.bgUrl = null; if (String(S.accent).toUpperCase() === '#2FC24A') S.accent = '#087815'; })();
+    const assetUrl = (path) => window.__TAURI__.core.convertFileSrc(path).replace(/[()']/g, (c) => '%' + c.charCodeAt(0).toString(16));   // these three would end a CSS url(). The address differs between Windows and Mac/Linux
+    window.LIVE_UPURL = assetUrl;
+    window.LIVE_BGS = () => ((SD.look && SD.look.gallery) || []).map((g) => ({ k: g.path, n: g.name.replace(/\.[a-z]+$/i, ''), url: assetUrl(g.path) }));
+    // The file is the launcher's own copy, so the picture the person picked stays where it is.
+    ACT.updel = (path) => {
+      call('appearance.deleteBackground', { path }).then((r) => {
+        if (r && r.error) { toast(r.error, true); return; }
+        SD.look = Object.assign({}, SD.look, r);
+        if (S.bg === 'custom' && S.bgUrl === assetUrl(path)) { S.bg = 'profile'; S.bgUrl = null; saveLook(); }
+        const art = V.UIP.art || {}; Object.keys(art).forEach((id) => { if (art[id] === 'up:' + path) delete art[id]; }); V.saveUIP();
+        render();
+      }, (e) => say('Couldn’t remove: ' + fail(e)));
+      return false;
+    };
+    const saveLook = () => { const o = { v16: 1 }; LOOK.forEach((k) => { o[k] = S[k]; }); if (wantCustomBg) { o.bg = 'custom'; o.bgUrl = null; } store.set('look', o); };
+    (() => { const o = store.get('look', null); if (o) LOOK.forEach((k) => { if (o[k] !== undefined) S[k] = o[k]; }); if (o && !o.v16 && S.bg === 'autumn') S.bg = 'profile'; if (!['profile', 'autumn', 'custom'].includes(S.bg)) S.bg = 'profile'; if (S.bg !== 'custom') S.bgUrl = null; if (String(S.accent).toUpperCase() === '#2FC24A') S.accent = '#087815'; })();
     // appearance.data is what lets the page read the picture's folder (asset scope), so ask it at start too
     // A saved custom background is only shown once the launcher knows the player is Gold - and at start it does NOT know yet
     // (the Gold check lands a moment after the page). This used to fall back to Autumn AND SAVE it on that first
     // "not Gold" answer, so a Gold player's background was wiped on every restart. Now the
     // fallback is shown but never saved, and it asks again once the account has loaded and on every account change.
     let wantCustomBg = S.bg === 'custom';
-    if (wantCustomBg) { S.bg = 'autumn'; S.bgUrl = null; }
+    if (wantCustomBg) { S.bg = 'profile'; S.bgUrl = null; }
     const tryCustomBg = () => {
       if (!wantCustomBg) return;
       soft(call('appearance.data')).then((r) => {
@@ -1824,46 +1820,50 @@
     window.__sourBgRecheck = tryCustomBg; // the account code lives in another scope
     document.addEventListener('change', (e) => { const t = e.target; if (t && t.dataset && (t.dataset.in === 'ap' || t.dataset.in === 'accentc')) { saveLook(); if (t.dataset.in === 'accentc') render(); } });
     const origBg = ACT.bg, origAccent = ACT.accent, origRestore = ACT.dorestore;
-    ACT.bg = (v, el, e) => { wantCustomBg = false; if (v === 'custom') { const p = SD.look && SD.look.backgroundPath; if (!p) return; S.bg = 'custom'; S.bgUrl = assetUrl(p); saveLook(); return; } const r = origBg(v, el, e); S.bgUrl = null; saveLook(); return r; };
+    ACT.bg = (v, el, e) => { wantCustomBg = false; if (v === 'custom') {
+        const p = el.dataset.x;
+        call('appearance.selectBackground', { path: p }).then((r) => { if (r && r.error) { toast(r.error, true); return; } SD.look = Object.assign({}, SD.look, r); S.bg = 'custom'; S.bgUrl = assetUrl(p); saveLook(); render(); }, (er) => say('Couldn’t save: ' + fail(er)));
+        return false;
+      } const r = origBg(v, el, e); S.bgUrl = null; saveLook(); return r; };
     ACT.accent = (v, el, e) => { const r = origAccent(v, el, e); saveLook(); return r; };
     ACT.dorestore = (v, el, e) => { wantCustomBg = false; const r = origRestore(v, el, e); S.bgUrl = null; saveLook(); return r; };
-    ACT.setbgpick = () => { if (!V.gold()) { openDlg('goldUpsell', { why: 'Your own background is part of Sour Gold' }); return; } soft(call('appearance.browse')); return false; };
+    ACT.setbgpick = () => { if (!V.gold()) { openDlg('goldUpsell', { why: 'background' }); return; } soft(call('appearance.browse')); return false; };
 
     /* writes */
     ACT.setopen = (url) => { soft(call('shell.open', { url })); return false; };
     // The launch dialog's "Run both" / "Always allow this": the real setting, so Rust lets the second game start.
     V.HOOK.setMulti = (want) => call('settings.set', { key: 'multiInstance', value: !!want }).then((r) => {
       if (r && Array.isArray(r.toggles)) { SD.data = r; syncPrefs(); } else S.prefs.multi = !!want;
-      if (want && !S.prefs.multi) throw 'Running more than one game is part of Sour Gold';
-    }, (e) => { throw 'Could not save: ' + fail(e); });
+      if (want && !S.prefs.multi) throw 'Playing several games at once needs Sour Gold';
+    }, (e) => { throw 'Couldn’t save: ' + fail(e); });
     ACT.settog = (key) => {
       const t = togOf(key); if (!t) return false;
-      if (t.locked) { openDlg('goldUpsell', { why: 'Running more than one game is part of Sour Gold' }); return; }
+      if (t.locked) { openDlg('goldUpsell', { why: 'multi' }); return; }
       const want = !t.on; t.on = want;
       call('settings.set', { key, value: want }).then((r) => {
         if (r && Array.isArray(r.toggles)) { SD.data = r; syncPrefs(); }
         const now = togOf(key);
-        if (key === 'startOnBoot' && now && now.on !== want) say('Windows could not apply that setting. Try again.');
+        if (key === 'startOnBoot' && now && now.on !== want) say('Windows couldn’t apply that setting. Try again.');
         render();
-      }, (e) => { t.on = !want; say('Could not save: ' + fail(e)); });
+      }, (e) => { t.on = !want; say('Couldn’t save: ' + fail(e)); });
     };
     const tell = (m) => { toast(m); render(); };
-    const setData = (key, value) => call('settings.set', { key, value }).then((r) => { if (r && Array.isArray(r.toggles)) SD.data = r; render(); }, (e) => { tell('Could not save: ' + fail(e)); render(); });
+    const setData = (key, value) => call('settings.set', { key, value }).then((r) => { if (r && Array.isArray(r.toggles)) SD.data = r; render(); }, (e) => { tell('Couldn’t save: ' + fail(e)); render(); });
     ACT.setlog = () => { if (!SD.data || SD.data.error) return false; SD.data.showGameLog = !SD.data.showGameLog; setData('showGameLogConsole', SD.data.showGameLog); };
     ACT.setrepair = (v) => {
       if (!SD.data || SD.data.error) return false;
       const on = v === '1'; SD.data.repairNext = on;
-      setData('repairNext', on).then(() => tell(on ? 'Game files will be repaired on your next launch' : 'Repair cancelled'));
+      setData('repairNext', on);
     };
     document.addEventListener('change', (e) => {
-      if (e.target && e.target.id === 'dmem') { const gb = Number(e.target.value) || 4; if (SD.data) SD.data.defaultRamMb = gb * 1024; setData('defaultRamMb', gb * 1024).then(() => tell('New profiles start with ' + gb + ' GB')); return; }
+      if (e.target && e.target.id === 'dmem') { const gb = Number(e.target.value) || 4; if (SD.data) SD.data.defaultRamMb = gb * 1024; setData('defaultRamMb', gb * 1024); return; }
     });
     document.addEventListener('change', (e) => {
       const t = e.target; if (!t || !t.dataset || t.dataset.set !== 'launchAction') return;
       const v = t.value; if (SD.data) SD.data.launchAction = v;
-      call('settings.set', { key: 'launchAction', value: v }).then((r) => { if (r && r.toggles) SD.data = r; render(); }, (er) => say('Could not save: ' + fail(er)));
+      call('settings.set', { key: 'launchAction', value: v }).then((r) => { if (r && r.toggles) SD.data = r; render(); }, (er) => say('Couldn’t save: ' + fail(er)));
     });
-    const setPolicy = (body) => call('mods.policy.set', body).then((r) => { if (r) SD.pol = r; render(); }, (e) => { say('Could not save: ' + fail(e)); call('mods.policy.get').then((r) => { SD.pol = r; render(); }, () => {}); });
+    const setPolicy = (body) => call('mods.policy.set', body).then((r) => { if (r) SD.pol = r; render(); }, (e) => { say('Couldn’t save: ' + fail(e)); call('mods.policy.get').then((r) => { SD.pol = r; render(); }, () => {}); });
     ACT.modupd = (v) => { if (!SD.pol || SD.pol.error) return false; SD.pol.updates = v; S.prefs.modUpd = v; setPolicy({ updates: v }); };
     ACT.setpol = (k) => { if (!SD.pol || SD.pol.error) return false; SD.pol[k] = !SD.pol[k]; setPolicy({ [k]: SD.pol[k] }); };
     ACT.setpub = (k) => {
@@ -1875,35 +1875,28 @@
     ACT.setnt = (k) => {
       if (!SD.nt) return false;
       SD.nt[k] = SD.nt[k] === false;
-      call('notifs.prefs', { prefs: { [k]: SD.nt[k] } }).catch((e) => { SD.nt[k] = !SD.nt[k]; say('Could not save: ' + fail(e)); });
+      call('notifs.prefs', { prefs: { [k]: SD.nt[k] } }).catch((e) => { SD.nt[k] = !SD.nt[k]; say('Couldn’t save: ' + fail(e)); });
     };
 
     /* drawing */
     const tog = (on, a, v, label, extra) => `<button class="tog ${on ? 'on' : ''}" data-a="${a}" data-v="${v}" aria-label="${esc(label)}"${extra || ''}></button>`;
     const row = (label, hint, ctl) => `<div class="kv"><span class="t"><b>${label}</b><span>${hint}</span></span>${ctl}</div>`;
     const box = (title, sub, body) => `<div class="sbox frost"><div class="sbox-h"><h3>${title}</h3>${sub ? `<p>${sub}</p>` : ''}</div>${body}</div>`;
-    const loading = (x) => `<div class="kv"><span class="t"><span>${x && x.error ? esc(typeof x.error === 'string' ? x.error : 'Could not read these settings.') : 'Loading…'}</span></span></div>`;
-    const stog = (key, label, hint) => { const t = togOf(key); if (!t) return ''; return row(label || esc(t.label), hint || esc(t.hint), (t.locked ? '<span class="pill g" style="margin-right:8px">Sour Gold</span>' : '') + tog(t.on && !t.locked, 'settog', key, label || t.label)); };
+    const loading = (x) => `<div class="kv"><span class="t"><span>${x && x.error ? esc(typeof x.error === 'string' ? x.error : 'Couldn’t read these settings.') : 'Loading…'}</span></span></div>`;
+    const stog = (key, label, hint) => { const t = togOf(key); if (!t) return ''; return row(label || esc(t.label), hint || esc(t.hint), `<span style="display:flex;align-items:center;gap:8px">${t.locked ? '<span class="pill g">Sour Gold</span>' : ''}${tog(t.on && !t.locked, 'settog', key, label || t.label)}</span>`); };
     const ver = () => (SD.data && SD.data.version) || (window.LIVE_UPD && window.LIVE_UPD.ver) || '';
     const isLifetime = () => !!(D.me && D.me.tier === 'developer');
 
     const SECTIONS = {
       account: () => {
         const me = D.me && D.me.n, acc = D.accounts || [];
-        return box('Accounts on this PC', 'Switch from the account menu at the top right.', `${acc.map((a) => `<div class="kv"><span style="display:flex;align-items:center;gap:12px">${V.head(a.n, 'acc-h')}<span class="t"><b>${esc(a.n)}${a.n === me ? ' <span class="pill z" style="height:18px">Playing as</span>' : ''}</b><span style="${a.gold ? 'color:var(--gold)' : ''}">${esc(a.sub)}</span></span></span><button class="btn sm ghost" data-a="dlg" data-v="signout" data-x="${esc(a.n)}">Sign out</button></div>`).join('') || '<div class="kv"><span class="t"><span>No Microsoft account on this PC yet.</span></span></div>'}
+        return box('Accounts on this ' + window.PCW, 'Switch from the account menu at the top right.', `${acc.map((a) => `<div class="kv"><span style="display:flex;align-items:center;gap:12px">${V.head(a.n, 'acc-h')}<span class="t"><b>${esc(a.n)}${a.n === me ? ' <span class="pill z" style="height:18px">Playing as</span>' : ''}</b><span style="${a.gold ? 'color:var(--gold)' : ''}">${esc(a.sub)}</span></span></span><button class="btn sm ghost" data-a="dlg" data-v="signout" data-x="${esc(a.n)}">Sign out</button></div>`).join('') || '<div class="kv"><span class="t"><span>No Microsoft account on this PC yet.</span></span></div>'}
           <div style="padding:12px 18px 16px"><button class="btn" data-a="dlg" data-v="signin" data-x="add">${ic('plus', 15, 2.3)}Add account</button></div>`)
           + (me ? box('Your sourclient.com account', `Linked to ${esc(me)}. Cosmetics, friends and playtime are saved to this account.`, `<div style="padding:8px 18px 16px;display:flex;gap:8px"><button class="btn" data-a="setopen" data-v="${SITE}account.html">Account page ${ic('ext', 14)}</button></div>`) : '')
           + (me && window.LIVE_DC && window.LIVE_DC.linked ? box('Discord', 'Syncs your roles to Discord.', row(esc(window.LIVE_DC.name || window.LIVE_DC.user || 'Linked'), window.LIVE_DC.user ? '@' + esc(window.LIVE_DC.user) : '', '<button class="btn sm ghost" data-a="dlg" data-v="dcunlink">Unlink</button>')) : '');
       },
       gold: (main) => {
         let h = main.replace(/data-a="toast" data-v="Opens your plan on sourclient\.com"/, `data-a="setopen" data-v="${SITE}account.html"`);
-        if (!isLifetime()) h = h.replace('Sour Gold, lifetime', 'Sour Gold').replace('Your plan has no end date.', 'Renewal and billing are on your sourclient.com account page.');
-        return h;
-      },
-      appearance: (main) => {
-        const p = SD.look && SD.look.gold !== false && SD.look.backgroundPath;
-        let h = main.replace('data-a="toast" data-v="Pick an image or a video"', 'data-a="setbgpick" data-v=""').replace('Use your own image or video', 'Use your own picture');
-        if (p) h = h.replace('<div class="bgpick">', `<div class="bgpick"><button class="${S.bg === 'custom' ? 'on' : ''}" style="background-image:url(${assetUrl(p)})" data-a="bg" data-v="custom"><span>Your picture</span></button>`);
         return h;
       },
       launcher: (main) => {
@@ -1911,9 +1904,9 @@
         if (!d || d.error) return box('Launcher', '', loading(d));
         const verRow = (main.match(/<div class="kv"><span class="t"><b>Version[\s\S]*?<\/button><\/div>/) || [''])[0];
         return box('Launcher', '', `${stog('startOnBoot', 'Start with Windows', 'Open Sour Client when you sign in to Windows')}
-          ${row('While you play', 'What the launcher does once the game opens', `<select class="sel-in" data-set="launchAction">${(d.launchActions || []).map((o) => `<option ${d.launchAction === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`)}
+          ${row('While you play', 'What the launcher does when the game starts', `<select class="sel-in" data-set="launchAction">${(d.launchActions || []).map((o) => `<option ${d.launchAction === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`)}
           ${stog('autoUpdateLauncher', 'Update automatically', 'Install new launcher builds when Sour Client starts')}${stog('discordRpc', 'Discord status', 'Show your server and profile on Discord')}
-          ${V.railRow()}${V.discRows()}
+          ${V.railRow()}
           ${row('Launcher size', 'Makes everything in the launcher bigger or smaller', `<select class="sel-in" data-set="uiScale">${((SD.look && SD.look.uiScales) || ['90%', '100%', '110%', '125%', '140%']).map((o) => `<option ${((SD.look && SD.look.uiScale) || '100%') === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`)}${verRow}${window.LIVE_CL && window.LIVE_CL.has() ? row('Changelog', 'What changed in every version', `<button class="btn sm" data-a="changelog">${ic('list', 14)}Open</button>`) : ''}
           ${row('Restore every setting', 'Resets launcher, game and appearance settings to default', `<button class="btn sm ghost" data-a="dlg" data-v="restoreAll">${ic('reset', 14)}Restore</button>`)}`);
       },
@@ -1928,8 +1921,8 @@
             return row('Java', (own ? esc(d.javaPath) : 'Automatic') + (d.javaNotice ? ` · ${esc(d.javaNotice)}` : ''),
               `<span style="display:flex;gap:6px">${own ? `<button class="btn sm ghost" data-a="setjavaauto">Automatic</button>` : ''}<button class="btn sm" data-a="setjava">${ic('folder', 14)}${own ? 'Change' : 'Choose a Java'}</button></span>`); })()}`;
         const up = pol && !pol.error ? pol.updates || 'auto' : null;
-        const mods = !pol || pol.error ? loading(pol && { error: 'Could not read the mod settings.' }) : `${row('Mod updates', up === 'auto' ? 'Installs updates for that profile’s version before you play' : up === 'ask' ? 'Shows a list before you play so you can pick' : 'Only when you press Update', `<div class="seg" style="padding:2px">${[['auto', 'Automatic'], ['ask', 'Ask me'], ['off', 'Off']].map(([k, n]) => `<button class="${up === k ? 'on' : ''}" style="padding:4px 10px" data-a="modupd" data-v="${k}">${n}</button>`).join('')}</div>`)}
-          ${row('Fix broken mods', 'Re-downloads damaged files, removes duplicates, adds missing dependencies and disables a mod that crashed the game', tog(pol.fix !== false, 'setpol', 'fix', 'Fix broken mods'))}
+        const mods = !pol || pol.error ? loading(pol && { error: 'Couldn’t read the mod settings.' }) : `${row('Mod updates', up === 'auto' ? 'Installs updates before the game starts' : up === 'ask' ? 'Shows available updates before the game starts' : 'Updates are installed from the Mods tab', `<div class="seg" style="padding:2px">${[['auto', 'Automatic'], ['ask', 'Ask first'], ['off', 'Manual']].map(([k, n]) => `<button class="${up === k ? 'on' : ''}" style="padding:4px 10px" data-a="modupd" data-v="${k}">${n}</button>`).join('')}</div>`)}
+          ${row('Fix broken mods', 'Repairs damaged files, adds missing dependencies and disables mods that crash the game', tog(pol.fix !== false, 'setpol', 'fix', 'Fix broken mods'))}
           ${row('Back up before changing a mod', 'Old files are kept in the profile’s Backups folder for 30 days', tog(pol.backup !== false, 'setpol', 'backup', 'Back up before changing a mod'))}`;
         return box('Every profile', 'Each profile can change memory and window size on its Settings tab.', games)
           + box('Mods', 'Updates mods from Modrinth and CurseForge, including ones you added yourself. Each profile can change this on its Mods tab.', mods);
@@ -1940,8 +1933,8 @@
           : row('Share performance data', 'Sends your performance, PC specs and game settings once a week', tog(q.on, 'perftog', '', 'Share performance data'))
             + row('Last report', q.last ? 'Sent ' + perfWhen(q.last.at) : 'Nothing has been sent', `<button class="btn sm ghost" ${q.last ? '' : 'disabled'} data-a="perflast">View</button>`));
         if (!(D.me && D.me.n)) return box('Your public profile', 'Sign in to set up your public profile.', '') + perf;
-        return box('Your public profile', 'sourclient.com has a players page. You choose whether you are on it and what it shows.', !p || p.error ? loading(p)
-          : [['on', 'Appear on the players page', 'Others can look you up by name'], ['playtime', 'Playtime', 'Hours you have played'], ['plan', 'Plan', 'Free or Sour Gold'], ['cosmetics', 'Cosmetics', 'What you own and wear'], ['joined', 'Join date', 'When you first played']]
+        return box('Your public profile', 'Choose what the players page on sourclient.com shows about you.', !p || p.error ? loading(p)
+          : [['on', 'Appear on the players page', 'Players can find you by name'], ['playtime', 'Playtime', 'Hours you have played'], ['plan', 'Plan', 'Free or Sour Gold'], ['cosmetics', 'Cosmetics', 'What you own and wear'], ['joined', 'Join date', 'When you first played']]
             .map(([k, n, h]) => row(n, h, tog(p[k], 'setpub', k, n, k !== 'on' && !p.on ? ' disabled style="opacity:.45"' : ''))).join('')) + perf;
       },
       notifications: () => {
@@ -1958,7 +1951,7 @@
     };
     window.LIVE_SET = {};
     Object.keys(SECTIONS).forEach((k) => { window.LIVE_SET[k] = (main) => { if (!setAsked || Date.now() - setAsked > 30000) loadSet(); return SECTIONS[k](main); }; });
-    window.LIVE_SET.goldPill = () => (isLifetime() ? 'Lifetime' : 'Active');
+    window.LIVE_SET.goldPill = () => (isLifetime() || (window.LIVE_PLAN || {}).lifetime ? 'Lifetime' : 'Active');
     }
     // Thumbnails are made after the list (a few thousand files): they arrive in batches, so draw at most ~3x a second.
     let thumbTimer = 0;
@@ -1967,9 +1960,9 @@
       D.shots.forEach((s) => { if (t[s[0]]) s[3] = t[s[0]]; });
       if (!thumbTimer) thumbTimer = setTimeout(() => { thumbTimer = 0; render(); }, 300);
     });
-    on('screenshots.adding', (p) => toast('Adding ' + ((p && p.name) || 'the folder') + '…'));
-    const shotSays = (r) => { if (r && (r.error || r.message)) toast(r.error || r.message); };
-    const shotFail = (e) => toast(String((e && e.message) || e).replace(/^\d{3}: /, ''));
+    on('screenshots.adding', (p) => { shotAdd = (p && p.key) || null; store.set('shotHidden', store.get('shotHidden', []).filter((k) => k !== shotAdd)); toast('Adding ' + ((p && p.name) || 'the folder')); render(); });
+    const shotSays = (r) => { if (r && (r.error || r.message)) toast(r.error || r.message, true); };
+    const shotFail = (e) => toast(String((e && e.message) || e).replace(/^\d{3}: /, ''), true);
     ACT.shotcopy = (v) => { S.menu = null; call('screenshots.copy', { id: v }).then(shotSays, shotFail); };
     ACT.shotreveal = (v) => { S.menu = null; call('screenshots.reveal', { id: v }).then(shotSays, shotFail); };
     ACT.shotopen = (v) => { S.menu = null; call('screenshots.open', { id: v }).then(shotSays, shotFail); };
@@ -1978,10 +1971,10 @@
       S.menu = null;
       const s = D.shots.find((x) => x[0] === v);
       call('screenshots.copyTrash', { id: v }).then((r) => {
-        if (r && r.error) { toast(r.error); return; }
+        if (r && r.error) { toast(r.error, true); return; }
         D.shots = D.shots.filter((x) => x[0] !== v);
         if (S.dialog && S.dialog.type === 'shot') S.dialog = null;
-        toast('Copied ' + (s ? s[1] : 'the screenshot') + ' and moved it to the Recycle Bin'); render();
+        toast('Copied ' + (s ? s[1] : 'the screenshot') + ' and moved it to the ' + window.BINW); render();
       }, shotFail);
     };
     // Select mode, Copy and Save to folder: shots.rs puts the files on the clipboard / copies them out.
@@ -2072,12 +2065,12 @@
         const n = r.title || r.file || r.key;
         if (r.source === 'core') { core[id] = r.version || ''; return; }
         if (r.source === 'bundled') { (r.toggle ? bund : libs).push({ n, a: r.author || '', icon: r.iconUrl || null, v: r.version || '', on: r.enabled !== false, toggle: r.toggle }); return; }
-        const upd = r.update ? (r.update.version || r.update.versionNumber || r.update.name || 'Update') : null;
-        list.push({ n, v: r.version || '', on: r.enabled !== false, pin: !!r.pinned, file: r.source === 'file', unknown: !r.id, pid: r.id || '', key: r.key, path: r.file, src: r.source === 'curseforge' ? 'cf' : r.source === 'modrinth' ? 'mr' : '', upd,
+        const upd = r.update ? (r.update.to || 'Update') : null;
+        list.push({ n, v: r.version || '', on: r.enabled !== false, pin: !!r.pinned, file: r.source === 'file', unknown: !r.id, optim: !!r.optimization, pid: r.id || '', key: r.key, path: r.file, src: r.source === 'curseforge' ? 'cf' : r.source === 'modrinth' ? 'mr' : '', upd,
           site: !r.id ? '' : r.source === 'curseforge' ? 'https://www.curseforge.com/projects/' + encodeURIComponent(r.id) : r.source === 'modrinth' ? 'https://modrinth.com/mod/' + encodeURIComponent(r.id) : '' });
-        const meta = { n, a: r.author || '', icon: r.iconUrl || null, c: '#56606a', cats: [], cf: r.source === 'curseforge', versions: [{ v: upd || r.version || '', d: '', ch: 'release', deps: 0, log: [], mb: 0 }] };
-        if (partial) return;
+        const meta = { n, a: r.author || '', icon: r.iconUrl || null, c: '#56606a', cats: [], cf: r.source === 'curseforge', versions: [{ v: upd || r.version || '', d: '', ch: 'release', deps: 0, log: upd ? logLines(r.update.changelog) : [], mb: 0 }] };
         const at = window.MODS_INST.findIndex((m) => m.n === n);
+        if (partial && at >= 0) return;   // the short list knows less; a mod seen for the first time still needs its row
         if (at >= 0) window.MODS_INST[at] = meta; else window.MODS_INST.push(meta);
       });
       pm[id] = list;
@@ -2091,8 +2084,20 @@
       }
     }
     const bundKey = {};
+    // the profile's own "Mod updates" choice (null = the default from Settings), saved by modlocal.rs
+    const tookPolicy = (id, r) => { if (!r) return; const own = (r.own || {}).updates; S.modAutoP = Object.assign({}, S.modAutoP, { [id]: own || null }); render(); };
+    const loadPolicy = (id) => { soft(call('mods.policy.get')).then((r) => { if (r && r.updates) S.prefs.modUpd = r.updates; }); return soft(call('mods.policy.get', { profileId: id })).then((r) => tookPolicy(id, r)); };
+    const savePolicy = (v) => { const id = S.detail; call('mods.policy.set', { profileId: id, updates: v }).then((r) => tookPolicy(id, r)).catch((e) => { toast(String(e.message || e), true); loadPolicy(id); }); };
+    ACT.modautop = (v) => savePolicy(v);
+    ACT.modautoclr = () => savePolicy(null);
+    // "Ask first": what the check before Play found. A check from the Mods tab says its own result.
+    on('mods.updates', (n) => {
+      const p = n && D.profiles.find((x) => x.id === n.profileId), k = (n && n.items || []).length;
+      if (p && k && (S.modNet || {})[p.id] !== 'checking') toast(`${k} mod ${k === 1 ? 'update' : 'updates'} ready for ${p.name}`);
+    });
     const loadInstalled = (id) => {
       if (loading[id]) return loading[id];
+      if (S.modAutoP === undefined || !(id in S.modAutoP)) loadPolicy(id);
       loading[id] = soft(call('mods.installed', { profileId: id })).then((rows) => { delete loading[id]; if (Array.isArray(rows)) { applyInstalled(id, rows); render(); } });
       return loading[id];
     };
@@ -2107,18 +2112,31 @@
     });
     const rowOf = (n) => (pm[S.detail] || []).find((r) => r.n === n);
 
+    // What the browser is on: mods, or resource packs (`kind`, modrinth.rs target_for).
+    const kindNow = () => (V.mbPack() ? { kind: 'resourcepack' } : {});
+    const packCat = (c) => (c === 'gui' ? 'GUI' : c.charAt(0).toUpperCase() + c.slice(1).replace(/-(?=\w)/g, ' '));
+    const catAsk = (n) => (V.mbPack() ? n.toLowerCase().replace(/ /g, '-') : V.mbF().src === 'cf' ? ((cfCats || []).find((c) => c.name === n) || {}).id || '' : catId(n));
     // Get mods: every filter change asks Modrinth again (the page's own filter then runs on what came back).
     let searchSeq = 0, searchT = 0;
     const verCache = {}; // mod versions by profile + mod id (loadVersions)
     // more: the next page, added under what is shown (Load more); otherwise a fresh first page
-    const mbCounts = {}, mbCatsSeen = {}; let countSeq = 0;
-    const ckey = (p, c) => [p.id, (S.mb || {}).src || 'all', (S.modQ || '').trim().toLowerCase(), c].join('|');
-    window.LIVE_MBCOUNT = (c) => { const p = D.profiles.find((x) => x.id === S.detail); if (!p) return null; const v = mbCounts[ckey(p, c)]; return v == null ? null : v; };
-    window.LIVE_MBCATS = (fallback) => { const p = D.profiles.find((x) => x.id === S.detail), set = p && mbCatsSeen[ckey(p, '*')]; return set && set.size ? [...set].sort() : fallback; };
+    const mbCatsSeen = {};
+    const ckey = (p, c) => [V.mbKey(p), p.id, V.mbF().src || 'all', (S.modQ || '').trim().toLowerCase(), c].join('|');
+    // CurseForge names its own mod categories, and is asked for them by number. Read once, when its list is first shown.
+    let cfCats = null, cfCatsAsked = false;
+    const loadCfCats = () => {
+      if (cfCatsAsked) return; cfCatsAsked = true;
+      soft(call('mods.categories', { source: 'curseforge' })).then((r) => { if (Array.isArray(r) && r.length) { cfCats = r; render(); } else cfCatsAsked = false; });
+    };
+    window.LIVE_MBCATS = (fallback) => {
+      if (!V.mbPack()) return V.mbF().src === 'cf' ? [...new Set((cfCats || []).map((c) => c.name))] : Object.values(CAT_NAME).sort();
+      const p = D.profiles.find((x) => x.id === S.detail), set = p && mbCatsSeen[ckey(p, '*')];
+      return set && set.size ? [...set].sort((a, b) => a.localeCompare(b, 'en', { numeric: true })) : fallback;
+    };
     const mapHit = (h, p) => ({
-      n: h.title, id: h.id, slug: h.slug, srcRaw: h.source, a: h.author || '', d: h.summary || '', dl: big(h.downloads), dln: h.downloads || 0, fol: big(h.follows),
-      icon: h.iconUrl || null, cats: (h.categories || []).filter((c) => CAT_NAME[c]).map(catName), client: h.clientSide, server: h.serverSide, upd: (h.updated || '').slice(0, 10),
-      lic: h.license || '', cf: (h.alsoOn || []).includes('curseforge') || h.source === 'curseforge', clash: h.clash || null, nodl: h.downloadable === false,
+      n: h.title, id: h.id, slug: h.slug, srcRaw: h.source, a: h.author || '', d: h.summary || '', dl: big(h.downloads), dln: h.downloads || 0, fol: big(h.follows), foln: h.follows || 0,
+      icon: h.iconUrl || null, cats: V.mbPack() ? (h.categories || []).map(packCat) : h.source === 'curseforge' ? (h.categories || []) : (h.categories || []).filter((c) => CAT_NAME[c]).map(catName), have: h.installed ? [p.id] : [], client: h.clientSide, server: h.serverSide, upd: (h.updated || '').slice(0, 10),
+      lic: h.license || '', cf: (h.alsoOn || []).includes('curseforge') || h.source === 'curseforge', clash: h.clash || null, optim: (h.categories || []).some((c) => c === 'optimization' || c === 'Performance'), nodl: h.downloadable === false,
       versions: verCache[p.id + ':' + h.id] || [{ v: h.installedVersion || '', d: (h.updated || '').slice(0, 10), ch: 'release', deps: 0, log: [], mb: 0 }],
     });
     /* Discover with several profiles ticked. One
@@ -2126,20 +2144,19 @@
        every ticked profile whose search returned it, plus any whose version and loader its Modrinth listing names. */
     let multiOff = {};
     function searchMulti(p, profs, more) {
-      const seq = ++searchSeq, f = S.mb || {}, have = more ? (window.MODS[p.ver] || []) : [];
-      const groups = {}; profs.forEach((x) => { const k = x.ver + '|' + String(x.loader || '').toLowerCase(); (groups[k] = groups[k] || []).push(x.id); });
+      const seq = ++searchSeq, K = V.mbKey(p), kind = kindNow(), f = V.mbF(), have = more ? (window.MODS[K] || []) : [];
+      const groups = {}; profs.forEach((x) => { const k = x.ver + '|' + (V.mbPack() ? '' : String(x.loader || '').toLowerCase()); (groups[k] = groups[k] || []).push(x.id); });
       const keys = Object.keys(groups);
       if (!more) multiOff = {};
-      const sort = { rel: 'relevance', dl: 'downloads', fol: 'follows', upd: 'updated', az: 'relevance' }[f.sort] || 'relevance';
       if (more) S.mbMore = true; else S.mbNet = 'loading';
       render();
-      const ask = (k) => soft(call('mods.search', { profileId: groups[k][0], query: S.modQ || '', source: f.src === 'cf' ? 'curseforge' : f.src === 'all' ? 'both' : 'modrinth',
-        category: f.cat && f.cat !== 'all' ? catId(f.cat) : '', sort, offset: multiOff[k] || 0, limit: 30 }));
+      const ask = (k) => soft(call('mods.search', { ...kind, profileId: groups[k][0], query: S.modQ || '', source: f.src === 'cf' ? 'curseforge' : f.src === 'all' ? 'both' : 'modrinth',
+        category: f.cat && f.cat !== 'all' ? catAsk(f.cat) : '', sort: f.sort, env: V.mbPack() || f.src === 'cf' ? 'any' : f.env, offset: multiOff[k] || 0, limit: 30 }));
       return Promise.all(keys.map(ask)).then((rs) => {
         if (seq !== searchSeq) return;
         S.mbMore = false;
-        if (rs.every((r) => !r)) { if (more) toast('Could not load more'); else S.mbNet = 'offline'; render(); return; }
-        S.mbNet = rs.every((r) => !r || r.unavailable) && f.src === 'cf' ? 'cfdown' : null;
+        if (rs.every((r) => !r)) { if (more) toast('Couldn’t load more', true); else S.mbNet = 'offline'; render(); return; }
+        S.mbNet = rs.every((r) => !r || r.unavailable) && f.src === 'cf' ? 'cfdown' : null; if (!more) S.mbSeq = (S.mbSeq || 0) + 1;
         const lists = rs.map((r, i) => { const hits = (r && r.hits) || []; multiOff[keys[i]] = (multiOff[keys[i]] || 0) + hits.length; return hits; });
         const by = new Map(have.map((m) => [(m.slug || m.n).toLowerCase(), m])), out = have.slice();
         for (let i = 0; lists.some((l) => i < l.length); i++) {
@@ -2151,97 +2168,70 @@
             if (!m.fitK) m.fitK = [];
             const add = (k) => { if (!m.fitK.includes(k)) m.fitK.push(k); };
             add(keys[li]);
-            if (h.source === 'modrinth') keys.forEach((k) => { const [v, l2] = k.split('|'); if ((h.gameVersions || []).includes(v) && (h.loaders || []).includes(l2)) add(k); });
+            if (h.source === 'modrinth') keys.forEach((k) => { const [v, l2] = k.split('|'); if ((h.gameVersions || []).includes(v) && (!l2 || (h.loaders || []).includes(l2))) add(k); });
             m.fits = m.fitK.flatMap((k) => groups[k]);
           });
         }
-        window.MODS[p.ver] = out;
+        window.MODS[K] = out;
         const tot = Math.max(0, ...rs.map((r) => (r && !r.unavailable && r.total) || 0));
-        V.MOD_TOTAL[p.ver] = tot || out.length;
+        V.MOD_TOTAL[K] = tot || out.length;
         if (!more) S.mbTotal = tot || null;
         render();
       });
     }
     function search(more) {
       const p = D.profiles.find((x) => x.id === S.detail); if (!p) return;
+      if (V.mbF().src === 'cf' && !V.mbPack()) loadCfCats();
       if (V.discMulti()) return searchMulti(p, V.discTicked().map((id) => D.profiles.find((x) => x.id === id)).filter(Boolean), more);
-      const seq = ++searchSeq, f = S.mb || {}, have = more ? (window.MODS[p.ver] || []) : [];
-      const sort = { rel: 'relevance', dl: 'downloads', fol: 'follows', upd: 'updated', az: 'relevance' }[f.sort] || 'relevance';
+      const seq = ++searchSeq, K = V.mbKey(p), kind = kindNow(), f = V.mbF(), have = more ? (window.MODS[K] || []) : [];
       if (more) S.mbMore = true; else S.mbNet = 'loading';
       render();
-      return soft(call('mods.search', { profileId: p.id, query: S.modQ || '', source: f.src === 'cf' ? 'curseforge' : f.src === 'all' ? 'both' : 'modrinth',
-        category: f.cat && f.cat !== 'all' ? catId(f.cat) : '', sort, offset: have.length, limit: 40 })).then((r) => {
+      return soft(call('mods.search', { ...kind, profileId: p.id, query: S.modQ || '', source: f.src === 'cf' ? 'curseforge' : f.src === 'all' ? 'both' : 'modrinth',
+        category: f.cat && f.cat !== 'all' ? catAsk(f.cat) : '', sort: f.sort, env: V.mbPack() || f.src === 'cf' ? 'any' : f.env, offset: have.length, limit: 40 })).then((r) => {
         if (seq !== searchSeq) return;
         S.mbMore = false;
-        if (!r) { if (more) toast('Could not load more'); else S.mbNet = 'offline'; render(); return; }
-        S.mbNet = r.unavailable && f.src === 'cf' ? 'cfdown' : null;
+        if (!r) { if (more) toast('Couldn’t load more', true); else S.mbNet = 'offline'; render(); return; }
+        S.mbNet = r.unavailable && f.src === 'cf' ? 'cfdown' : null; if (!more) S.mbSeq = (S.mbSeq || 0) + 1;
         const seen = new Set(have.map((m) => m.srcRaw + ':' + m.id));
-        window.MODS[p.ver] = have.concat((r.hits || []).filter((h) => !seen.has(h.source + ':' + h.id)).map((h) => mapHit(h, p)));
-        V.MOD_TOTAL[p.ver] = r.total || window.MODS[p.ver].length;
+        window.MODS[K] = have.concat((r.hits || []).filter((h) => !seen.has(h.source + ':' + h.id)).map((h) => mapHit(h, p)));
+        V.MOD_TOTAL[K] = r.total || window.MODS[K].length;
         if (!more) {
           S.mbTotal = r.unavailable ? null : (r.total != null ? r.total : null);
-          if (S.mbTotal != null) mbCounts[ckey(p, f.cat && f.cat !== 'all' ? f.cat : 'all')] = S.mbTotal;
         }
         const seenK = ckey(p, '*'), seen2 = mbCatsSeen[seenK] || (mbCatsSeen[seenK] = new Set());
-        window.MODS[p.ver].forEach((m) => m.cats.forEach((c) => seen2.add(c)));
+        window.MODS[K].forEach((m) => m.cats.forEach((c) => seen2.add(c)));
         render();
-        fetchCounts(p);
       });
     }
-    /* Whole-catalogue counts for the sidebar: one limit-1 search per category, for the current
-       source + search words, asked one after another and cached, so switching back and forth asks nothing again. */
-    function fetchCounts(p) {
-      const seq = ++countSeq, f = S.mb || {};
-      if (V.discMulti()) return; // several profiles: the counts would be one profile's, so they are not shown or asked for
-      // Counting the rows loaded so far (one page of 40) read as "Modrinth 40, CurseForge 0" for any search.
-      // One limit-1 'both' search gives each catalogue's real total for these words + category.
-      const sk = p.id + '|' + (S.modQ || '') + '|' + (f.cat || 'all');
-      if (!window.MB_SRC || window.MB_SRC.key !== sk) {
-        window.MB_SRC = { key: sk };
-        soft(call('mods.search', { profileId: p.id, query: S.modQ || '', source: 'both', category: f.cat && f.cat !== 'all' ? catId(f.cat) : '',
-          sort: 'relevance', offset: 0, limit: 1 })).then((r) => {
-          if (!r || !window.MB_SRC || window.MB_SRC.key !== sk) return;
-          const src = r.sources || {};
-          Object.assign(window.MB_SRC, { mr: src.modrinth != null ? src.modrinth : null, cf: src.curseforge != null ? src.curseforge : null, all: r.total != null ? r.total : null });
-          render();
-        });
-      }
-      const source = f.src === 'cf' ? 'curseforge' : f.src === 'all' ? 'both' : 'modrinth';
-      const todo = ['all'].concat([...(mbCatsSeen[ckey(p, '*')] || [])]).filter((c) => mbCounts[ckey(p, c)] == null);
-      const next = () => {
-        if (seq !== countSeq || !todo.length) { if (seq === countSeq) render(); return; }
-        const c = todo.shift(), k = ckey(p, c);
-        soft(call('mods.search', { profileId: p.id, query: S.modQ || '', source, category: c === 'all' ? '' : catId(c), sort: 'relevance', offset: 0, limit: 1 })).then((r) => {
-          if (r && !r.unavailable && r.total != null) mbCounts[k] = r.total;
-          if (seq === countSeq && todo.length % 4 === 0) render();
-          next();
-        });
-      };
-      next();
-    }
+    const origKind = ACT.mbkind;
+    ACT.mbkind = (v, el, e) => { const r = origKind(v, el, e); clearTimeout(searchT); search(); return r; };
     ACT.mbmore = () => { if (!S.mbMore) search(true); return false; };
+    ACT.mbretry = () => { clearTimeout(searchT); search(); return false; };
     const research = () => { clearTimeout(searchT); searchT = setTimeout(search, 300); };
     const origBrowse = ACT.browse, origMbset = ACT.mbset, origMbflip = ACT.mbflip;
     ACT.browse = (v, el, e) => { const r = origBrowse(v, el, e); if (S.browse) search(); return r; };
-    ACT.mbset = (v, el, e) => { const r = origMbset(v, el, e); research(); return r; };
+    // A pressed filter searches at once, so the list goes to its placeholders in one step; only typing waits.
+    ACT.mbset = (v, el, e) => { const r = origMbset(v, el, e); clearTimeout(searchT); document.querySelectorAll('[data-sk="bres"]').forEach((x) => { x.scrollTop = 0; }); search(); return r; };
+    const origMbreset = ACT.mbreset;
+    ACT.mbreset = (v, el, e) => { const r = origMbreset(v, el, e); clearTimeout(searchT); search(); return r; };
     ACT.mbflip = (v, el, e) => { const r = origMbflip(v, el, e); return r; };
     document.getElementById('win').addEventListener('input', (e) => { if (e.target.id === 'modq') research(); });
     // Discover: picking another profile there reads what it already has, as opening it does
     const origDiscto = ACT.discto;
     ACT.discto = (v, el, e) => { const r = origDiscto(v, el, e); loadInstalled(v); return r; };
         const origOpen = ACT.open;
-    ACT.open = (v, el, e) => { const r = origOpen(v, el, e); const p = D.profiles.find((x) => x.id === v); loadInstalled(v); if (p && !(window.MODS[p.ver] || []).some((m) => m.id)) search(); return r; };
+    ACT.open = (v, el, e) => { if (V.mbPack()) { searchSeq++; S.mbNet = null; } /* a pack search still on its way is dropped */ const r = origOpen(v, el, e); const p = D.profiles.find((x) => x.id === v); loadInstalled(v); if (p && !(window.MODS[p.ver] || []).some((m) => m.id)) search(); return r; };
 
     // The mod panel: its versions (for this profile's game version and loader) fill Versions, Changelog and
     // the About tab's "Needs N other mods"; asked once per mod per profile.
-    const modOf = (n) => { const p = D.profiles.find((x) => x.id === S.detail); return p && (window.MODS[p.ver] || []).find((m) => m.n === n); };
+    const modOf = (n) => { const p = D.profiles.find((x) => x.id === S.detail); return p && (window.MODS[V.mbKey(p)] || []).find((m) => m.n === n); };
     // kept by profile + mod: a search that lands meanwhile makes new mod objects, and they pick these up
     const versionsAsked = {};
     function loadVersions(m) {
       const key = S.detail + ':' + m.id, pidNow = S.detail, name = m.n;
       if (!m.id || versionsAsked[key]) return;
       versionsAsked[key] = true;
-      soft(call('mods.versions', { profileId: pidNow, id: m.id, source: m.srcRaw || 'modrinth' })).then((list) => {
+      soft(call('mods.versions', { ...kindNow(), profileId: pidNow, id: m.id, source: m.srcRaw || 'modrinth' })).then((list) => {
         if (!Array.isArray(list) || !list.length) { delete versionsAsked[key]; return; }
         verCache[key] = list.slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).map((v) => ({
           v: v.number || v.name || '', id: v.id, d: (v.date || '').slice(0, 10), ch: v.channel || 'release',
@@ -2268,7 +2258,7 @@
     ACT.modpick = (v, el, e) => { const r = origModpick(v, el, e); const m = v && modOf(v); if (m) loadVersions(m); return r; };
     // "View on Modrinth / CurseForge" from an installed mod's menu: open it in Get mods, inside the launcher.
     ACT.modview = (v) => {
-      const row = rowOf(v); S.menu = null;
+      const row = rowOf(v); S.menu = null; S.mbKind = 'mod';
       S.mb = Object.assign({}, S.mb || {}, { src: row && row.src ? row.src : 'all', cat: 'all' });
       S.browse = true; S.browseOut = false; S.modPick = null; S.modQ = v;
       const done = search();
@@ -2286,72 +2276,115 @@
       const m = modOf(v); if (!m) return false;
       const cf = (m.srcRaw || '') === 'curseforge';
       const go = (url) => ACT.openurl(url);
-      if (!cf && m.slug) return go('https://modrinth.com/mod/' + m.slug);
+      if (!cf && m.slug) return go((V.mbPack() ? 'https://modrinth.com/resourcepack/' : 'https://modrinth.com/mod/') + m.slug);
       soft(call('mods.project', { id: m.id, source: m.srcRaw || 'modrinth' })).then((r) => { if (r && r.links && r.links.page) go(r.links.page); else toast('Page not found'); });
       return false;
     };
     const pid = () => S.detail;
-    const after = (r, ok) => { if (r && r.error) toast(r.error); else if (ok) toast(ok); loadInstalled(pid()); };
+    const after = (r, ok) => { if (r && r.error) toast(r.error, true); else if (ok) toast(ok); loadInstalled(pid()); };
     // into each profile in turn (Discover with several profiles ticked, or the Add-to-which-profiles picker)
     function addInto(v, m, into) {
       S.inst[v] = 'busy'; S.instBusy = v; render();
-      const names = [], blocked = [];
-      into.reduce((chain, id) => chain.then(() => call('mods.install', { profileId: id, id: m.id, source: m.srcRaw || 'modrinth' }).then((r) => {
+      const names = [], blocked = [], kind = kindNow();
+      into.reduce((chain, id) => chain.then(() => call('mods.install', { ...kind, profileId: id, id: m.id, source: m.srcRaw || 'modrinth' }).then((r) => {
         const q = D.profiles.find((x) => x.id === id); if (r && r.needsBrowser) blocked.push(q.name); else names.push(q.name); loadInstalled(id);
       })), Promise.resolve()).then(() => {
         S.instBusy = null; delete (S.instP || {})[v];
         if (blocked.length && !names.length) { S.inst[v] = null; toast(v + ' can only be downloaded on CurseForge’s own site'); }
         else { S.inst[v] = 'done'; toast(v + ' added to ' + (names.length > 2 ? names.length + ' profiles' : names.join(' and '))); }
         render();
-      }).catch((err) => { S.instBusy = null; S.inst[v] = 'err'; toast(String(err.message || err).replace(/^bridge \S+ failed \((.*)\)$/, '$1')); into.forEach(loadInstalled); render(); });
+      }).catch((err) => { S.instBusy = null; S.inst[v] = 'err'; toast(String(err.message || err).replace(/^bridge \S+ failed \((.*)\)$/, '$1'), true); into.forEach(loadInstalled); render(); });
     }
     V.HOOK.addInto = (v, ids) => {
-      const p = D.profiles.find((x) => x.id === pid()), m = p && (window.MODS[p.ver] || []).find((x) => x.n === v);
+      const p = D.profiles.find((x) => x.id === pid()), m = p && (window.MODS[V.mbKey(p)] || []).find((x) => x.n === v);
       if (!m || !m.id) return; addInto(v, m, ids);
     };
     ACT.modadd = (v, el, e) => {
       if (e) e.stopPropagation();
-      const p = D.profiles.find((x) => x.id === pid()), m = (window.MODS[p.ver] || []).find((x) => x.n === v);
+      const p = D.profiles.find((x) => x.id === pid()), m = (window.MODS[V.mbKey(p)] || []).find((x) => x.n === v);
       if (!m || !m.id) return false;
+      if (V.warnAdd(m, el)) return false;
       // a version row's Add (modaddv) installs that version; every other Add takes the newest that fits
       const ver = el && el.dataset && el.dataset.a === 'modaddv' ? (m.versions || []).find((x) => x.v === el.dataset.x && x.id) : null;
       // Discover set to "Choose each time": every Add asks which profiles first.
       if (V.discEach() && V.discFits(m).length > 1) return ACT.discinto(v, el, e);
       // Discover with several profiles ticked: into each one it fits that does not have it yet, one after another.
-      const into = V.discMulti() ? V.discFits(m).filter((id) => !V.isInst(D.profiles.find((x) => x.id === id), v)) : [];
+      const into = V.discMulti() ? V.discFits(m).filter((id) => (V.mbPack() ? !(m.have || []).includes(id) : !V.isInst(D.profiles.find((x) => x.id === id), v))) : [];
       if (into.length > 1 || (into.length === 1 && into[0] !== p.id)) {
         addInto(v, m, into);
         return false;
       }
       S.inst[v] = 'busy'; S.instBusy = v; render();
-      call('mods.install', Object.assign({ profileId: p.id, id: m.id, source: m.srcRaw || 'modrinth' }, ver ? { versionId: ver.id } : {})).then((r) => {
+      call('mods.install', Object.assign(kindNow(), { profileId: p.id, id: m.id, source: m.srcRaw || 'modrinth' }, ver ? { versionId: ver.id } : {})).then((r) => {
         S.instBusy = null; delete (S.instP || {})[v];
-        if (r && r.needsBrowser) { S.inst[v] = null; toast(v + ' can only be downloaded on CurseForge’s own site'); }
+        if (r && r.needsBrowser) { S.inst[v] = null; (S.cfAsk = S.cfAsk || {})[v] = r; openDlg('cfManual', { x: v }); }
         else { S.inst[v] = 'done'; toast(v + (ver ? ' ' + ver.v : '') + ' added to ' + p.name); }
         loadInstalled(p.id); render();
-      }).catch((err) => { S.instBusy = null; S.inst[v] = 'err'; toast(String(err.message || err).replace(/^bridge \S+ failed \((.*)\)$/, '$1')); render(); });
+      }).catch((err) => { S.instBusy = null; S.inst[v] = 'err'; toast(String(err.message || err).replace(/^bridge \S+ failed \((.*)\)$/, '$1'), true); render(); });
       return false;
     };
     ACT.modaddv = ACT.modadd;
+    // Mods CurseForge only gives out on its own site: open the page, then watch Downloads for the file and add it (mods.pickUpDownload).
+    const cfErr = (e) => toast(String(e.message || e).replace(/^bridge \S+ failed \((.*)\)$/, '$1'), true);
+    const cfWatch = (v, id, ask, until) => {
+      if (S.inst[v] !== 'wait' || S.cfAsk[v] !== ask) return;
+      if (Date.now() > until) { delete S.inst[v]; toast(v + ' wasn’t found in Downloads'); render(); return; }
+      call('mods.pickUpDownload', { profileId: id, fileName: ask.fileName, sha1: ask.sha1 }).then((r) => {
+        if (S.inst[v] !== 'wait' || S.cfAsk[v] !== ask) return;
+        (S.cfBad = S.cfBad || {})[v] = false;
+        if (r && r.found) { S.inst[v] = 'done'; if (S.dialog && S.dialog.type === 'cfWait' && S.dialog.x === v) V.closeDlg(); toast(v + ' added to ' + D.profiles.find((x) => x.id === id).name); loadInstalled(id); render(); return; }
+        setTimeout(cfWatch, 3000, v, id, ask, until);
+      }, () => { const was = (S.cfBad = S.cfBad || {})[v]; S.cfBad[v] = true; if (!was) render(); setTimeout(cfWatch, 3000, v, id, ask, until); });
+    };
+    ACT.cfopen = (v) => {
+      const id = pid(), p = D.profiles.find((x) => x.id === id), m = (window.MODS[V.mbKey(p)] || []).find((x) => x.n === v), had = (S.cfAsk = S.cfAsk || {})[v];
+      const go = (r) => {
+        if (!r || !r.needsBrowser) { S.inst[v] = 'done'; toast(v + ' added to ' + p.name); loadInstalled(id); render(); return; }
+        const ask = S.cfAsk[v] = { ...r }; S.inst[v] = 'wait'; ACT.openurl(r.url); render(); cfWatch(v, id, ask, Date.now() + 15 * 60000);
+      };
+      V.closeDlg(() => { if (had) return go(had); if (!m) return; S.inst[v] = 'busy'; render(); call('mods.install', { profileId: id, id: m.id, source: 'curseforge' }).then(go, (e) => { S.inst[v] = null; cfErr(e); render(); }); });
+      return false;
+    };
+    ACT.cfstop = (v) => { V.closeDlg(() => { delete S.inst[v]; render(); }); return false; };
+    ACT.cfpick = (v) => { V.closeDlg(() => { delete S.inst[v]; render(); ACT.modfiles(); }); return false; };
+    ACT.cfretry = (v) => { (S.cfBad = S.cfBad || {})[v] = false; V.closeDlg(); return false; };
     ACT.modon = (v) => { const r = rowOf(v); if (!r) return; r.on = !r.on; call('profiles.toggleMod', { profileId: pid(), path: r.path }).then((x) => after(x)).catch(() => after()); };
     ACT.bundon = (v) => {
       const p = D.profiles.find((x) => x.id === pid()), key = (bundKey[p.ver] || {})[v]; if (!key) return;
       call('profiles.toggleMod', { profileId: p.id, path: key }).then((x) => after(x)).catch(() => after());
       const row = (V.BUND[p.ver] || []).find((b) => b[0] === v); if (row) row[4] = !row[4];
-      toast(`${v} turned ${row && !row[4] ? 'on' : 'off'} for all ${p.ver} profiles`);
     };
-    ACT.modup = (v) => { const r = rowOf(v); if (!r) return; toast('Updating ' + v + '…'); call('mods.update', { profileId: pid(), keys: [r.key] }).then((x) => after(x, v + ' updated')).catch((e) => toast(String(e.message || e))); };
-    ACT.modupall = () => { const id = S.dialog && S.dialog.x || pid(); V.closeDlg(() => { toast('Updating mods…'); call('mods.updateAll', { profileId: id }).then((x) => { const n = (x && x.updated || []).length; toast(n ? `Updated ${n} ${n === 1 ? 'mod' : 'mods'}` : 'All mods are up to date'); loadInstalled(id); }).catch((e) => toast(String(e.message || e))); }); return false; };
+    ACT.modup = (v) => { const r = rowOf(v); if (!r) return; toast('Updating ' + v + '…'); call('mods.update', { profileId: pid(), keys: [r.key] }).then((x) => { const bad = (x && x.failed || [])[0]; after(x, bad ? `Couldn’t update ${v}: ${bad.error}` : v + ' updated'); }).catch((e) => toast(String(e.message || e), true)); };
+    ACT.modupall = () => { const d = S.dialog || {}, id = d.x || pid(), keys = (pm[id] || []).filter((r) => r.upd && !r.pin && !(d.skip || {})[r.n]).map((r) => r.key);
+      V.closeDlg(() => { toast('Updating mods…'); call('mods.update', { profileId: id, keys }).then((x) => { const n = (x && x.updated || []).length, bad = (x && x.failed || []).length; toast(bad ? `Updated ${n} ${n === 1 ? 'mod' : 'mods'}. ${bad} couldn’t be updated: ${x.failed[0].error}` : `Updated ${n} ${n === 1 ? 'mod' : 'mods'}`, !!bad); loadInstalled(id); }).catch((e) => toast(String(e.message || e), true)); }); return false; };
     ACT.modcheck = () => { S.modNet = S.modNet || {}; S.modNet[pid()] = 'checking'; render(); const id = pid(); soft(call('profiles.refreshMods'));
-      call('mods.checkUpdates', { profileId: id }).then((items) => { delete S.modNet[id]; const n = (items || []).length; toast(n ? `${n} ${n === 1 ? 'update' : 'updates'} ready` : 'All up to date'); loadInstalled(id); })
+      call('mods.checkUpdates', { profileId: id }).then((items) => { delete S.modNet[id]; const n = (items || []).length; toast(n ? `${n} ${n === 1 ? 'update' : 'updates'} ready` : 'Added mods are up to date'); loadInstalled(id); })
         .catch(() => { S.modNet[id] = 'offline'; render(); }); };
     ACT.modcheckretry = ACT.modcheck;
-    ACT.moddiag = () => { toast('Checking for problems…'); call('mods.diagnose', { profileId: pid() }).then((r) => { const n = (r && r.items || r || []).length || 0; toast(n ? `Fixed ${n} ${n === 1 ? 'thing' : 'things'}` : 'No problems found'); loadInstalled(pid()); }).catch((e) => toast(String(e.message || e))); };
-    ACT.modpin = (v) => { S.menu = null; const r = rowOf(v); if (!r) return; call('mods.pin', { profileId: pid(), key: r.key, pinned: !r.pin }).then(() => { toast(!r.pin ? v + ' stays on ' + r.v : v + ' updates again'); loadInstalled(pid()); }).catch((e) => toast(String(e.message || e))); };
+    ACT.moddiag = () => { toast('Checking for problems…'); call('mods.diagnose', { profileId: pid() }).then((r) => { const n = (r && r.items || r || []).length || 0; toast(n ? `Fixed ${n} ${n === 1 ? 'thing' : 'things'}` : 'No problems found'); loadInstalled(pid()); }).catch((e) => toast(String(e.message || e), true)); };
+    ACT.modpin = (v) => { S.menu = null; const r = rowOf(v); if (!r) return; call('mods.pin', { profileId: pid(), key: r.key, pinned: !r.pin }).then(() => loadInstalled(pid())).catch((e) => toast(String(e.message || e), true)); };
+    // "Change version": every version made for this profile, then mods.rollback puts the picked one in (and locks it if asked).
+    ACT.modvers = (v) => {
+      const r = rowOf(v); if (!r) return; S.menu = null; openDlg('modVersions', { x: v });
+      const d = S.dialog; call('mods.versions', { profileId: pid(), id: r.pid, source: r.src === 'cf' ? 'curseforge' : 'modrinth' }).then((list) => {
+        d.vers = (list || []).filter((x) => x.downloadable !== false).map((x) => ({ v: x.number || x.name || '', id: x.id, d: (x.date || '').slice(0, 10), ch: x.channel || 'release' })).sort((a, b) => b.d.localeCompare(a.d));
+        if (!d.vers.length) d.verr = 'No other versions found';
+      }, () => { d.verr = 'Couldn’t load versions. Check your connection and try again.'; }).then(render);
+    };
+    ACT.modvset = () => {
+      const d = S.dialog, r = rowOf(d.x), id = pid(); if (!r) return false;
+      const to = d.sel && d.sel !== r.v ? (d.vers || []).find((x) => x.v === d.sel) : null, newest = to && to === d.vers[0], keep = !!(d.pin ?? (to && !newest ? true : r.pin));
+      V.closeDlg(() => {
+        if (to) toast('Changing ' + d.x + ' to ' + to.v + '…');
+        call(to ? 'mods.rollback' : 'mods.pin', to ? { profileId: id, key: r.key, versionId: to.id, pin: keep } : { profileId: id, key: r.key, pinned: keep })
+          .then(() => { if (to) toast(d.x + ' is now ' + to.v); loadInstalled(id); }, (e) => { toast(String(e.message || e), true); loadInstalled(id); });
+      });
+      return false;
+    };
     ACT.modfiles = () => {
       const id = pid();
-      const go = id === active ? Promise.resolve() : call('home.setProfile', { id }).then(() => { active = id; });
-      go.then(() => call('profiles.addMods', {})).catch((e) => toast(String(e.message || e)));
+      const go = makeActive(id);
+      go.then(() => call('profiles.addMods', {})).catch((e) => toast(String(e.message || e), true));
     };
     // "Drop .jar files here": the Installed list takes jars dragged in from Explorer. Each file goes to profiles.addMods as
     // name + base64 (profmods.rs checks it is a mod jar and puts it in the profile's mods folder), one after another so
@@ -2361,7 +2394,7 @@
     const jarB64 = (file) => new Promise((ok, no) => {
       const r = new FileReader();
       r.onload = () => ok(String(r.result).replace(/^data:[^,]*,/, ''));
-      r.onerror = () => no(r.error || new Error('Could not read ' + file.name));
+      r.onerror = () => no(r.error || new Error('Couldn’t read ' + file.name));
       r.readAsDataURL(file);
     });
     modsWin.addEventListener('dragover', (e) => { if (overMods(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
@@ -2372,11 +2405,11 @@
       const jars = files.filter((f) => /\.jar$/i.test(f.name));
       if (!jars.length) { toast('Only .jar files can be added to the mods folder'); return; }
       if (jars.length < files.length) toast(`Skipped ${files.length - jars.length} file${files.length - jars.length === 1 ? '' : 's'} that ${files.length - jars.length === 1 ? 'is not a .jar' : 'are not .jar files'}`);
-      const go = id === active ? Promise.resolve() : call('home.setProfile', { id }).then(() => { active = id; });
+      const go = makeActive(id);
       jars.reduce((p, f) => p.then(() => jarB64(f)).then((data) => call('profiles.addMods', { name: f.name, data })), go)
-        .catch((err) => toast(String(err.message || err)));
+        .catch((err) => toast(String(err.message || err), true));
     });
-    on('toast', (p) => { if (p && p.message) toast(p.message); });
+    on('toast', (p) => { if (p && p.message) toast(p.message, /could(n’t|n't| not)|can’t|failed|not there/i.test(p.message)); });
     on('profiles.mods', () => { if (S.detail) loadInstalled(S.detail); });
     const origDlgok = ACT.dlgok;
     ACT.dlgok = (v, el, e) => {
@@ -2384,9 +2417,16 @@
       // Remove from Discover / Get mods: from every profile the dialog named.
       if (d && d.type === 'discRemove') {
         delete S.inst[d.x];
-        (d.ids || []).forEach((id) => { const r = (pm[id] || []).find((x) => x.n === d.x); if (r) call('profiles.removeMod', { profileId: id, path: r.path }).then((x) => { if (x && x.error) toast(x.error); loadInstalled(id); }).catch((err) => toast(String(err.message || err))); });
+        (d.ids || []).forEach((id) => { const r = (pm[id] || []).find((x) => x.n === d.x); if (r) call('profiles.removeMod', { profileId: id, path: r.path }).then((x) => { if (x && x.error) toast(x.error, true); loadInstalled(id); }).catch((err) => toast(String(err.message || err), true)); });
       }
-      if (d && d.type === 'removeMod') { const r = rowOf(d.x); delete S.inst[d.x]; if (r) call('profiles.removeMod', { profileId: pid(), path: r.path }).then((x) => after(x)).catch((err) => toast(String(err.message || err))); }
+      // Select > Remove: one after another, then the list is read once. The first problem is shown and the rest still go.
+      if (d && d.type === 'removeMods') {
+        const id = pid(), rows = V.modPicked(D.profiles.find((x) => x.id === id)).map(rowOf).filter(Boolean); let bad = '';
+        S.mSel = null;
+        rows.reduce((p, r) => p.then(() => { delete S.inst[r.n]; return call('profiles.removeMod', { profileId: id, path: r.path }); }).then((x) => { if (x && x.error) bad = bad || x.error; }).catch((err) => { bad = bad || String(err.message || err); }), Promise.resolve())
+          .then(() => { if (bad) toast(bad); loadInstalled(id); });
+      }
+      if (d && d.type === 'removeMod') { const r = rowOf(d.x); delete S.inst[d.x]; if (r) call('profiles.removeMod', { profileId: pid(), path: r.path }).then((x) => after(x)).catch((err) => toast(String(err.message || err), true)); }
       return origDlgok(v, el, e);
     };
 
@@ -2421,29 +2461,29 @@
     ACT.open = (v, el, e) => { const r = openDetail(v, el, e); selectProfile(v).then(() => render()).catch(() => {}); return r; };
     ACT.pdup = (v) => {
       call('profiles.duplicate', { id: v }).then((r) => {
-        if (r && r.ok === false) { toast(r.error || 'That profile could not be copied'); render(); return; }
+        if (r && r.ok === false) { toast(r.error || 'That profile couldn’t be copied', true); render(); return; }
         if (r && Array.isArray(r.profiles)) applyProfiles(r.profiles, r.selected);
         toast('Made ' + ((r && r.copyName) || 'a copy') + '. Its files are copying now'); render();
-      }, (err) => { toast(String((err && err.message) || err)); render(); });
+      }, (err) => { toast(String((err && err.message) || err), true); render(); });
       return false;
     };
     ACT.pexport = (v) => {
       toast('Packing the profile…'); render();
-      call('profiles.export', { id: v }).then((r) => { if (r && r.ok === false) { toast(r.error || 'The export failed'); render(); } }, (err) => { toast(String((err && err.message) || err)); render(); });
+      call('profiles.export', { id: v }).then((r) => { if (r && r.ok === false) { toast(r.error || 'The export failed', true); render(); } }, (err) => { toast(String((err && err.message) || err), true); render(); });
       return false;
     };
-    ACT.pfolder = (v) => { selectProfile(v).then(() => call('profiles.openFolder')).catch((err) => toast(String(err.message || err))); return false; };
+    ACT.pfolder = (v) => { selectProfile(v).then(() => call('profiles.openFolder')).catch((err) => toast(String(err.message || err), true)); return false; };
     // The loader a picked version runs on: the profile's own when it has that version, else the modded loader that does.
     const loaderFor = (v) => {
       const own = loaderName(selected.loader, selected.version), byL = selected.byLoader || {};
       if (!byL[own] || byL[own].includes(v)) return own;
       return Object.keys(byL).find((l) => l.toLowerCase() !== 'vanilla' && (byL[l] || []).includes(v)) || own;
     };
-    ACT.plogs = (v) => { S.menu = null; selectProfile(v).then(() => call('profiles.openLogsFolder')).catch((err) => toast(String(err.message || err))); return false; };
+    ACT.plogs = (v) => { S.menu = null; selectProfile(v).then(() => call('profiles.openLogsFolder')).catch((err) => toast(String(err.message || err), true)); return false; };
     // The launcher's own log: a launch that failed before the game started has no game log.
-    ACT.launchlog = () => { call('profiles.openLogsFolder', { launcher: true }).catch((err) => toast(String(err.message || err))); return false; };
-    ACT.savep = () => {
-      const p = D.profiles.find((x) => x.id === S.detail); if (!p || !selected) return false;
+    ACT.launchlog = () => { call('profiles.openLogsFolder', { launcher: true }).catch((err) => toast(String(err.message || err), true)); return false; };
+    const saveNow = () => {
+      const p = D.profiles.find((x) => x.id === S.detail); if (!p || !selected) return Promise.resolve(false);
       const q = (id) => document.getElementById(id);
       const body = {
         name: q('pname') ? q('pname').value : p.name,
@@ -2456,12 +2496,22 @@
         // the experimental newer Java ("Run on Java 21 / 25"): 0 = the version's usual one
         javaMajor: p.jnew ? (p.ver === '1.21.11' ? 25 : 21) : 0,
       };
-      selectProfile(p.id).then(() => call('profiles.save', body)).then((r) => {
-        if (r && r.error) { toast(r.error); return; }
+      return selectProfile(p.id).then(() => call('profiles.save', body)).then((r) => {
+        if (r && r.error) { toast(r.error, true); return false; }
         S.dirty = false; adoptSelected(r); toast('Saved ' + body.name);
-        return refresh();
-      }).catch((err) => toast(String(err.message || err)));
-      return false;
+        soft(refreshPlaytime());   // a new name takes its hours along
+        return refresh().then(() => true);
+      }).catch((err) => { toast(String(err.message || err), true); return false; });
+    };
+    ACT.savep = () => { saveNow(); return false; };
+    const leaveSaved = ACT.dosave;
+    ACT.dosave = () => { saveNow().then((ok) => { if (ok && S.dialog && S.dialog.type === 'unsaved') leaveSaved(); else if (!ok) V.closeDlg(); }); return false; };
+    // Profiles shows the picked profile beside the list: read its settings and mods whenever that changes.
+    let shownP = null; const prevShown = V.HOOK.afterRender;
+    V.HOOK.afterRender = () => {
+      if (prevShown) prevShown();
+      const id = S.page === 'profiles' ? S.detail : null; if (id === shownP) return; shownP = id;
+      if (id && D.profiles.some((x) => x.id === id)) { loadInstalled(id); selectProfile(id).then(() => render()).catch(() => {}); }
     };
     ACT.dodelete = (v) => {
       const p = D.profiles.find((x) => x.id === v);
@@ -2470,10 +2520,10 @@
       // The launcher unlinks the shared folders, moves the screenshots (when kept) and sends the folder to the
       // Recycle Bin after it answers; a refusal arrives as its own toast.
       V.closeDlg(() => selectProfile(v).then(() => call('profiles.delete', { keepScreenshots })).then((r) => {
-        if (r && r.error) { toast(r.error); return; }
+        if (r && r.error) { toast(r.error, true); return; }
         S.detail = null; delete pm[v]; toast('Deleted ' + (p ? p.name : 'the profile'));
         return refresh();
-      }).catch((err) => toast(String(err.message || err))));
+      }).catch((err) => toast(String(err.message || err), true)));
       return false;
     };
     ACT.docreate = () => {
@@ -2482,16 +2532,17 @@
       const loader = v === '1.8.9' ? 'Forge' : 'Fabric';   // 1.21.11 and the beta Fabric versions (26.3)
       const d = S.dialog || {};   // Advanced; untouched it keeps what profiles.create gave
       const adv = { ramMb: d.mem ? d.mem * 1024 : null, fullscreen: !!d.full, jvmArgs: (d.args || '').trim(), javaMajor: v !== '1.8.9' && v !== '1.21.11' ? 0 : (d.jnew === undefined ? v === '1.8.9' : d.jnew) ? (v === '1.21.11' ? 25 : 21) : 0 };   // a beta version (26.3) runs on its own json's Java
-      V.closeDlg(() => call('profiles.create').then((r) => {
-        adoptSelected(r); const s = r && r.selected; if (!s) throw new Error('The profile could not be created.');
-        active = s.id;
-        return call('profiles.save', { name: n, loader, version: v, ramMb: adv.ramMb || s.ramMb || 4096, fullscreen: adv.fullscreen, jvmArgs: adv.jvmArgs, javaMajor: adv.javaMajor }).then((x) => {
-          if (x && x.error) toast(x.error); else toast('Made ' + n);
+      const keysFrom = !d.nokeys && D.profiles.some((p) => p.id === S.sel) ? S.sel : null;   // the profile the dialog names
+      V.closeDlg(() => call('profiles.create', { name: n }).then((r) => {
+        adoptSelected(r); const s = r && r.selected; if (!s) throw new Error('The profile couldn’t be created.');
+        active = s.id;   // s.name: n, or "n 2" when another profile has it
+        return call('profiles.save', { name: s.name, loader, version: v, keysFrom, ramMb: adv.ramMb || s.ramMb || 4096, fullscreen: adv.fullscreen, jvmArgs: adv.jvmArgs, javaMajor: adv.javaMajor }).then((x) => {
+          if (x && x.error) toast(x.error, true); else toast('Made ' + s.name);
           // "Browse mods" on the first step: the new profile opens on its Mods tab with the browser up. Through
           // ACT.browse, which also runs the first search - setting S.browse alone opened an empty browser.
           return refresh().then(() => { S.sel = s.id; S.page = 'profiles'; if (d.browse) { S.detail = s.id; S.dTab = 'mods'; ACT.browse(); } render(); });
         });
-      }).catch((err) => toast(String(err.message || err))));
+      }).catch((err) => toast(String(err.message || err), true)));
       return false;
     };
 
@@ -2508,19 +2559,19 @@
       call('modpack.pick').then((r) => {
         if (!S.dialog || S.dialog.type !== 'modpack') return;
         if (!r || r.cancelled) { S.dialog = { type: 'newProfile' }; render(); return; }
-        if (r.error) { V.closeDlg(() => toast(r.error)); return; }
+        if (r.error) { V.closeDlg(() => toast(r.error, true)); return; }
         S.dialog = Object.assign({ type: 'modpack' }, r); render();
-      }).catch((err) => V.closeDlg(() => toast(String(err.message || err))));
+      }).catch((err) => V.closeDlg(() => toast(String(err.message || err), true)));
       return false;
     };
     ACT.mpgo = () => {
       const d = S.dialog || {}, name = ((document.getElementById('mpname') || {}).value || '').trim() || d.name;
       if (!d.path) return false;
       V.closeDlg(() => call('modpack.import', { path: d.path, name }).then((r) => {
-        if (r && r.error) { toast(r.error); return; }
+        if (r && r.error) { toast(r.error, true); return; }
         toast('Importing ' + (r.profile || name) + '. You can keep using the launcher');
         return refresh().then(() => { if (r && r.profile) { const p = D.profiles.find((x) => x.name === r.profile); if (p) S.sel = p.id; } S.page = 'profiles'; render(); });
-      }).catch((err) => toast(String(err.message || err))));
+      }).catch((err) => toast(String(err.message || err), true)));
       return false;
     };
     let mpLast = 0;
@@ -2535,27 +2586,37 @@
     // every profiles.save carries the whole profile, so a rename sends what is already saved plus the new name
     const saveWith = (id, patch) => selectProfile(id).then((s) => call('profiles.save', Object.assign({
       name: s.name, loader: loaderName(s.loader, s.version), version: s.version, ramMb: s.ramMb || 4096, fullscreen: !!s.fullscreen, jvmArgs: s.jvmArgs || '',
-    }, patch))).then((r) => { if (r && r.error) throw new Error(r.error); adoptSelected(r); return refresh(); });
+    }, patch))).then((r) => { if (r && r.error) throw new Error(r.error); adoptSelected(r); soft(refreshPlaytime()); return refresh(); });
     // Added mods moved a 1.8.9 profile onto Java 8: say so, and let the player keep Java 21.
     on('profiles.java8', (n) => {
       if (!n || !n.profileId) return;
       S.dialog = { type: 'java8', x: n.profileId, name: n.name, mods: n.mods || [], keep: false }; render();
       if (S.detail === n.profileId) selectProfile(n.profileId).then(() => render()).catch(() => {});
     });
+    // Both can come from one Play press: one dialog with both parts.
+    const modNotice = (id, part) => { const d = S.dialog && S.dialog.type === 'modNotice' && S.dialog.x === id ? S.dialog : { type: 'modNotice', x: id }; S.dialog = Object.assign({}, d, part); render(); };
+    on('mods.optimization', (n) => { if (n && (n.titles || []).length) modNotice(n.profileId, { optim: n.titles }); });
+    on('mods.fixed', (n) => { const crash = (n && n.items || []).filter((i) => i.kind === 'crash'); if (crash.length) modNotice(n.profileId, { crash }); });
     on('optifine.missing', () => { S.dialog = { type: 'optifineMissing' }; render(); });
     ACT.j8keep = () => { if (S.dialog) S.dialog.keep = !S.dialog.keep; };
     ACT.java8done = () => {
       const d = S.dialog || {};
       V.closeDlg(() => {
         if (!d.keep) return;
-        saveWith(d.x, { javaMajor: 21 }).then(() => toast((d.name || 'The profile') + ' stays on Java 21')).catch((err) => toast(String(err.message || err)));
+        saveWith(d.x, { javaMajor: 21 }).then(() => toast((d.name || 'The profile') + ' stays on Java 21')).catch((err) => toast(String(err.message || err), true));
       });
       return false;
     };
     ACT.dorename = (v) => {
       const n = ((document.getElementById('renamein') || {}).value || '').trim();
       const p = D.profiles.find((x) => x.id === v);
-      V.closeDlg(() => { if (!n || !p || n === p.name) return; saveWith(v, { name: n }).then(() => toast('Renamed to ' + n)).catch((e) => toast(String(e.message || e))); });
+      if (!n || !p || n === p.name) { V.closeDlg(); return false; }
+      const d = S.dialog; if (d.busy) return false; d.busy = true;
+      // The dialog stays open until the name is really changed, so a refusal shows under the box it is about.
+      saveWith(v, { name: n }).then(() => { if (S.dialog === d) V.closeDlg(() => toast('Renamed to ' + n)); else toast('Renamed to ' + n); }, (e) => {
+        d.busy = false; const why = String(e.message || e);
+        if (S.dialog === d) { d.n = n; d.err = why; render(); } else toast(why, true);
+      });
       return false;
     };
     // The picture is a 128 px square PNG made here (Rust checks and stores it as the profile's sourclient-icon.png).
@@ -2569,7 +2630,7 @@
         g.drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, 0, 0, ICON, ICON);
         try { ok(c.toDataURL('image/png').replace(/^data:image\/png;base64,/, '')); } catch (e) { fail(e); }
       };
-      img.onerror = () => fail(new Error('That image could not be opened.'));
+      img.onerror = () => fail(new Error('That image couldn’t be opened.'));
       // screenshots come from asset.localhost: without this the canvas is locked and toDataURL throws
       if (!/^(blob|data):/.test(src)) img.crossOrigin = 'anonymous';
       img.src = src;
@@ -2580,33 +2641,34 @@
       if (p && icon && icon.icon) p.icon = icon.icon;
       render(); return refresh();
     });
+    /* The page shows a profile's picture large, the stored icon is 128 px: use the screenshot it came from, or a 1280 px copy of an upload.
+       shortcut: copies live in localStorage (about 200 KB each); when it is full the 128 px icon is shown. */
+    const keepFull = (id, url) => { const m = store.get('picfull', {}); if (url) m[id] = url; else delete m[id]; try { store.set('picfull', m); } catch (e) { /* full: the icon is used */ } };
+    window.LIVE_PICFULL = (p) => { const n = store.get('picshot', {})[p.id], s = n && D.shots.find((x) => x[0] === n); return s ? s[4] || s[3] : store.get('picfull', {})[p.id] || null; };
+    const origSetart = ACT.setart;
+    ACT.setart = (v, el, e) => {
+      const p = D.profiles.find((x) => x.id === v), had = p && p.icon, r = origSetart(v, el, e), m = store.get('picshot', {}); delete m[v]; store.set('picshot', m); keepFull(v, null);
+      if (had) call('profiles.clearIcon', { id: v }).then((x) => { if (x && x.error) toast(x.error, true); refresh(); }, (er) => toast(String(er.message || er)));
+      return r;
+    };
     window.LIVE_PICSHOT = (p) => store.get('picshot', {})[p.id] || null;
     ACT.picclear = (v) => {
       call('profiles.clearIcon', { id: v }).then((r) => {
-        if (r && r.error) { toast(r.error); return; }
+        if (r && r.error) { toast(r.error, true); return; }
         const p = D.profiles.find((x) => x.id === v); if (p) p.icon = null;
-        const m = store.get('picshot', {}); delete m[v]; store.set('picshot', m);
-        toast('Profile picture removed'); render(); refresh();
-      }, (e) => toast(String(e.message || e)));
+        const m = store.get('picshot', {}); delete m[v]; store.set('picshot', m); keepFull(v, null);
+        render(); refresh();
+      }, (e) => toast(String(e.message || e), true));
       return false;
     };
     ACT.dosetpic = (v, el) => {
       const s = (D.shots || []).find((x) => x[0] === el.dataset.x); if (!s) return false;
-      const m = store.get('picshot', {}); m[v] = s[0]; store.set('picshot', m); render();
-      setIcon(v, s[4] || s[3]).catch((e) => toast(String(e.message || e)));
+      const m = store.get('picshot', {}); m[v] = s[0]; store.set('picshot', m); keepFull(v, null); render();
+      setIcon(v, s[4] || s[3]).catch((e) => toast(String(e.message || e), true));
       return false;
     };
-    ACT.picupload = (v) => {
-      const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/png,image/jpeg,image/gif,image/webp,image/bmp';
-      f.onchange = () => {
-        const file = f.files && f.files[0]; if (!file) return;
-        const url = URL.createObjectURL(file);
-        setIcon(v, url).then(() => { const m = store.get('picshot', {}); delete m[v]; store.set('picshot', m); toast('Picture changed'); })
-          .catch((e) => toast(String(e.message || e))).finally(() => URL.revokeObjectURL(url));
-      };
-      f.click();
-      return false;
-    };
+    // Copied into the backgrounds folder by Rust, which answers with the `appearance` event above.
+    ACT.picupload = (v) => { soft(call('appearance.browse', { profile: v })); return false; };
 
     /* ---------------- Import from another client (imports.rs: detection reads, never writes, their folders) ---------------- */
     const CLIENT_NAME = { Lunar: 'Lunar Client', Badlion: 'Badlion Client', Feather: 'Feather', Vanilla: 'Minecraft Launcher' };
@@ -2618,9 +2680,9 @@
     };
     // One row per client: {n, h, avail, on, k, profs: [{id, label, on}]} - a client with more than one profile lets
     // the player pick which come across, each becoming its own profile.
-    window.LIVE_IMPORT = () => importSrc == null ? [{ n: 'Looking for other clients…', h: '', avail: 0, on: 0, k: '', profs: [] }]
+    window.LIVE_IMPORT = () => importSrc == null ? [{ n: 'Looking for other clients', h: '', avail: 0, on: 0, k: '', profs: [] }]
       : importSrc.map((s) => ({ n: CLIENT_NAME[s.client] || s.client, h: importLine(s), avail: s.available ? 1 : 0, on: importPick[s.client] ? 1 : 0, k: s.available ? s.client : '',
-        profs: (s.profiles || []).map((x) => ({ id: x.id, label: x.label || x.id, on: !!(importProfs[s.client] || {})[x.id] })) }));
+        profs: (s.profiles || []).map((x) => ({ id: x.id, label: x.label || x.id, on: !!(importProfs[s.client] || {})[x.id], mods: !!x.mods })) }));
     on('profiles.importSources', (p) => {
       importSrc = (p && p.sources) || [];
       importPick = {};
@@ -2628,29 +2690,32 @@
       importSrc.forEach((s) => { if (s.available && s.client !== 'Vanilla') importPick[s.client] = true; });
       // each client's active profile starts ticked, the rest are the player's to add
       importProfs = {};
-      importSrc.forEach((s) => { const ps = s.profiles || [], a = ps.find((x) => x.active) || ps[0]; importProfs[s.client] = a ? { [a.id]: true } : {}; });
+      importSrc.forEach((s) => { const ps = s.profiles || [], a = importPick[s.client] && (ps.find((x) => x.active) || ps[0]); importProfs[s.client] = a ? { [a.id]: true } : {}; });
       render();
     });
     const origDlg = ACT.dlg;
     ACT.dlg = (v, el, e) => { if (v === 'deleteProfile') S.delDrop = false; const r = origDlg(v, el, e); if (v === 'import') { importSrc = null; soft(call('profiles.importSources')); } return r; };
     ACT.impsel = (v) => { if (v) importPick[v] = !importPick[v]; };
-    ACT.impprof = (v) => { const i = v.indexOf('|'), c = v.slice(0, i), id = v.slice(i + 1), m = importProfs[c] = importProfs[c] || {}; m[id] = !m[id]; };
+    ACT.impprof = (v) => { const i = v.indexOf('|'), c = v.slice(0, i), id = v.slice(i + 1), m = importProfs[c] = importProfs[c] || {}; m[id] = !m[id]; importPick[c] = Object.values(m).some(Boolean); };
+    // The client's own row: every profile on or off; a client without profiles is ticked itself.
+    ACT.imp16c = (v) => { const src = (importSrc || []).find((x) => x.client === v); if (!src) return; const ps = src.profiles || []; if (!ps.length) { importPick[v] = !importPick[v]; return; } ACT.impall(v); importPick[v] = Object.values(importProfs[v]).some(Boolean); };
     ACT.impall = (v) => { const src = (importSrc || []).find((x) => x.client === v); if (!src) return; const ps = src.profiles || [], m = importProfs[v] = importProfs[v] || {}, all = ps.every((x) => m[x.id]); ps.forEach((x) => { m[x.id] = !all; }); };
     const importPicked = () => (importSrc || []).filter((s) => s.available && importPick[s.client]);
     // One call per picked profile (each becomes its own Sour Client profile); a client with profiles but none ticked
     // brings its settings without a HUD layout; what to bring across rides on every call (imports.rs flags).
     const runImport = (picked) => {
-      const b = S.impBring || [true, true, true, true];
+      const b = S.impBring || [];
       const jobs = [];
       picked.forEach((s) => {
-        const base = { source: s.client, gameSettings: b[0] !== false, optifine: b[1] !== false, servers: b[2] !== false, hudLayout: b[3] !== false };
+        const base = { source: s.client, gameSettings: b[0] !== false, optifine: b[1] !== false, servers: b[2] !== false, hudLayout: b[3] !== false, extraMods: b[4] !== false };
         const ps = (s.profiles || []).filter((x) => (importProfs[s.client] || {})[x.id]);
+        if (base.extraMods && ps.some((x) => x.mods)) toast('Importing. Extra mods can take a minute.');
         if (!(s.profiles || []).length) jobs.push(base);
         else if (!ps.length) jobs.push(Object.assign({}, base, { hudLayout: false }));
         ps.forEach((x) => jobs.push(Object.assign({}, base, { profile: x.id, profileLabel: x.label || x.id })));
       });
-      return jobs.reduce((chain, j) => chain.then(() => call('profiles.import', j).then((r) => { if (r && r.error) toast(r.error); })), Promise.resolve())
-        .catch((e) => toast(String(e.message || e))).then(() => refresh());
+      return jobs.reduce((chain, j) => chain.then(() => call('profiles.import', j).then((r) => { if (r && r.error) toast(r.error, true); })), Promise.resolve())
+        .catch((e) => toast(String(e.message || e), true)).then(() => refresh());
     };
     window.LIVE_IMPORT_RUN = () => runImport(importPicked());
     ACT.doimport = () => {
@@ -2662,12 +2727,14 @@
     on('profiles.importDone', (p) => {
       if (!p) return;
       const n = Array.isArray(p.copied) ? p.copied.length : 0;
-      toast(p.error ? p.error : n ? `Made ${p.profile}: ${n} ${n === 1 ? 'thing' : 'things'} copied across` : `Made ${p.profile}. There was nothing to copy`);
+      const left = p.modsLeft || [], some = left.slice(0, 3).join(', ') + (left.length > 3 ? ` and ${left.length - 3} more` : '');
+      toast((p.error ? p.error : n ? `Made ${p.profile}: ${n} ${n === 1 ? 'thing' : 'things'} copied across` : `Made ${p.profile}. There was nothing to copy`)
+        + (p.modsError ? '. Your extra mods couldn’t be read' : left.length ? `. Couldn’t add ${some}` : ''), !!(p.error || p.modsError || left.length));
       refresh();
     });
 
     /* ---------------- Profile detail: resource packs (packs.rs; on/off + order = the instance's options.txt) ---------------- */
-    const packs = {}, packLoading = {}, packProg = {};
+    const packs = {}, packLoading = {}, packProg = {}, packFail = {};
     function applyPacks(id, r) {
       if (!r || !Array.isArray(r.packs)) return;
       // g = the folder the pack sits in (one level deep), mc = the versions its pack_format was made for
@@ -2676,11 +2743,12 @@
     }
     const loadPacks = (id) => {
       if (packLoading[id]) return packLoading[id];
-      packLoading[id] = soft(call('packs.list', { profileId: id })).then((r) => { delete packLoading[id]; delete packProg[id]; applyPacks(id, r); render(); });
+      packLoading[id] = soft(call('packs.list', { profileId: id })).then((r) => { delete packLoading[id]; delete packProg[id]; if (r && Array.isArray(r.packs)) delete packFail[id]; else packFail[id] = Date.now(); applyPacks(id, r); render(); });
       return packLoading[id];
     };
     // read only when the tab shows: a first read of a big shared folder takes a moment
-    window.LIVE_PACKS = (p) => { if (!packs[p.id]) { loadPacks(p.id); return []; } return packs[p.id]; };
+    window.LIVE_PACKS = (p) => { if (!packs[p.id]) { if (!(Date.now() - packFail[p.id] < 5000)) loadPacks(p.id); return []; } return packs[p.id]; };
+    window.PACKS_FAIL = (p) => !!packFail[p.id];
     window.PACKS_BUSY = (p) => !!packLoading[p.id];
     // How far the read is: packs.rs pushes {done, total} up to ten times a second.
     let packTimer = 0;
@@ -2688,7 +2756,7 @@
     window.PACKS_PROG = (p) => packProg[p.id] || null;
     on('packs.progress', (p) => { if (p && p.profileId && packLoading[p.profileId]) { packProg[p.profileId] = { done: p.done || 0, total: p.total || 0 }; packDraw(); } });
     const savePacks = (id, on) => soft(call('packs.set', { profileId: id, on })).then((r) => {
-      if (r && r.error) { toast(r.error); return loadPacks(id); }
+      if (!r || r.error) { toast((r && r.error) || 'Couldn’t change your packs. Try again.', true); return loadPacks(id); }
       applyPacks(id, r); render();
       if (r && r.running) toast('Close the game to change packs here, or change them in game.');
     });
@@ -2701,8 +2769,8 @@
       savePacks(id, on);
       return false;
     };
-    ACT.packfolder = () => { call('packs.openFolder', { profileId: S.detail }).then((r) => { if (r && r.error) toast(r.error); }).catch((e) => toast(String(e.message || e))); return false; };
-    ACT.packadd = () => { call('packs.add', { profileId: S.detail }).catch((e) => toast(String(e.message || e))); return false; };
+    ACT.packfolder = () => { call('packs.openFolder', { profileId: S.detail }).then((r) => { if (r && r.error) toast(r.error, true); }).catch((e) => toast(String(e.message || e), true)); return false; };
+    ACT.packadd = () => { call('packs.add', { profileId: S.detail }).catch((e) => toast(String(e.message || e), true)); return false; };
     on('packs.changed', (p) => { if (p && p.profileId) loadPacks(p.profileId); });
     // drag an on pack up or down to change its order
     let dragPack = null;
@@ -2731,7 +2799,7 @@
     let storeC = null, goldc = null;
     V.IT.length = 0; Object.keys(V.BY).forEach((k) => delete V.BY[k]);
     D.owned = Object.fromEntries(D.types.map((t) => [t.k, 0])); D.gold = []; D.incompat = {}; D.tintable = [];
-    S.worn = {}; S.opts = {}; S.focus = null; S.cosState = 'ok';
+    S.worn = {}; S.opts = {}; S.focus = null; S.cosState = 'ok'; D.cosWait = D.ccWait = D.skWait = true;
     // fit: [scale, x, y, z(, wrist)] in model units (±4); the prototype's sliders read ±20 from the wearer's side
     const K = 0.2;
     const fitToOpt = (f) => ({ pose: 'standing', size: f[0], up: Math.round(-f[2] / K), lr: Math.round(-f[1] / K), fb: Math.round(-f[3] / K), tint: null, wrist: f[4] || 0 });
@@ -2747,24 +2815,30 @@
        changes. */
     const ACC_MODELS = {};
     const accModel = (o) => o.model || (ACC_MODELS[o.id] && ACC_MODELS[o.id].mv === o.mv ? ACC_MODELS[o.id].model : '');
+    const ownId = (p) => 'own:' + encodeURIComponent(p), atOf = (c) => (c.at ? { zoom: c.at[0], x: c.at[1], y: c.at[2] } : { zoom: 100, x: 0, y: 0 });
+    // Own uploads (filled by the Custom cloak block below). wantCloak: the cloak being equipped; answers that arrive half way still name the old one.
+    let ccLib = [], ccSaved = { path: null, on: false }, wantCloak, jobBusy = false;
     function applyCos() {
       const items = [];
       ((storeC && storeC.owned) || []).forEach((o) => items.push({ id: o.id, type: 'cloak', name: o.name, face: o.face || null, anim: o.faceGif || null, kind: 'store' }));
       if (goldc && goldc.visible) (goldc.designs || []).forEach((g) => items.push({ id: 'gold:' + g.id, type: 'cloak', name: g.name + ' cloak', face: g.face || null, kind: 'gold', design: g.id }));
+      if (V.gold() || ccSaved.on) ccLib.forEach((c) => items.push({ id: ownId(c.path), type: 'cloak', name: c.name.replace(/\.[a-z]+$/i, ''), face: c.url, kind: 'own', path: c.path, at: ccSaved.on && c.path === ccSaved.path ? ccSaved.cc : atOf(c) }));
       // Accessories show the website store's cut-out render (the newer art), the old store face if it will not load.
       ACC.forEach((t) => ((storeC && storeC.acc && storeC.acc[t]) || []).forEach((o) => {
         const cut = SITE_CUT + encodeURIComponent(o.id) + '.webp?v=20261104y';
         if (o.face) window.IMG_FB[cut] = o.face;
-        items.push({ id: o.id, type: t, name: o.name, face: cut, kind: 'acc', model: accModel(o) });
+        items.push({ id: o.id, type: t, name: o.name, face: cut, kind: 'acc', model: accModel(o), mv: o.mv });
       }));
       V.IT.length = 0; Object.keys(V.BY).forEach((k) => delete V.BY[k]);
       items.forEach((i) => { V.IT.push(i); V.BY[i.id] = i; });
       D.owned = Object.fromEntries(D.types.map((t) => [t.k, items.filter((i) => i.type === t.k).length]));
       D.gold = items.filter((i) => i.kind === 'gold').map((i) => i.id);
+      D.storeNew = ((storeC && storeC.fresh) || []).map((o) => ({ name: o.name, kind: String(o.type || '').replace(/^./, (c) => c.toUpperCase()), face: o.face || SITE_CUT + encodeURIComponent(o.id) + '.webp?v=20261104y' }));
       const worn = {};
       ACC.forEach((t) => { const w = storeC && storeC.accWorn && storeC.accWorn[t]; if (w && V.BY[w]) worn[t] = w; });
       const gw = goldc && goldc.worn && 'gold:' + goldc.worn.design;
-      worn.cloak = (storeC && storeC.worn && V.BY[storeC.worn]) ? storeC.worn : (gw && V.BY[gw]) ? gw : null;
+      worn.cloak = (storeC && storeC.worn && V.BY[storeC.worn]) ? storeC.worn : (gw && V.BY[gw]) ? gw : ccSaved.on && V.BY[ownId(ccSaved.path)] ? ownId(ccSaved.path) : null;
+      if (wantCloak !== undefined) { if (worn.cloak === wantCloak && !jobBusy) wantCloak = undefined; else worn.cloak = wantCloak; }
       S.worn = worn;
       const fits = parseFits(storeC && storeC.accFit);
       ACC.forEach((t) => { if (worn[t] && fits[t] && !fitDraft[t]) S.opts[worn[t]] = fitToOpt(fits[t]); });
@@ -2782,13 +2856,13 @@
        leaves Cosmetics and rebuilt lazily on return. Hidden, they held ~350 MB in the GPU process for good. They
        also skip preserveDrawingBuffer (nothing reads them in a later task; toBlob runs straight after frame()). */
     const free3d = (o) => { if (!o.v) return; if (o.v.destroy) o.v.destroy(); if (o.el) o.el.remove(); o.v = null; o.el = null; };
-    const W3 = { v: null, el: null, skin: null, asked: false, capes: {}, capeAsk: {}, key: null };
+    const W3 = { v: null, el: null, skin: null, asked: false, capes: {}, capeAsk: null, gold: {}, goldAsk: null, key: null, sk: null };
     const w3 = () => {
       if (W3.v === false) return null;
       if (!W3.v) {
         if (!window.SourSkinView || !window.SourSkinView.create) { W3.v = false; return null; }
         W3.el = document.createElement('div'); W3.el.className = 'skinstage'; W3.el.setAttribute('data-inj', '');
-        const v = window.SourSkinView.create(W3.el, { yaw: Math.PI * 0.82, pitch: 0.1, distance: 104, targetY: 16, preserve: false });
+        const v = window.SourSkinView.create(W3.el, Object.assign({}, W3_VIEW.front, { preserve: false }));
         if (!v || !v.supported) { W3.v = false; return null; }
         W3.el.addEventListener('pointerdown', w3Took); W3.el.addEventListener('wheel', w3Took, { passive: true });
         W3.v = v;
@@ -2796,25 +2870,33 @@
       return W3.v;
     };
     window.__w3 = W3; // test hook (cdp): the viewer's camera
-    window.LIVE_3D = () => S.page === 'cosmetics' && !!w3();
-    on('cosmetics.preview', (p) => { if (p && p.skin) { W3.skin = { skin: p.skin, slim: !!p.slim }; W3.key = null; w3push(); crKick(); } });
+    window.LIVE_3D = () => S.page === 'cosmetics' && W3.v !== false; // made after the page has painted (afterRender)
+    on('cosmetics.preview', (p) => { if (p && p.cape && p.at) W3.own = { k: JSON.stringify([p.path, p.at]), p }; if (p && p.skin) { W3.skin = { skin: p.skin, slim: !!p.slim }; W3.key = null; w3push(); const h = document.getElementById('wstage3d'); if (h) h.classList.remove('wait'); crKick(); } });
     on('storecloak.preview', (p) => { if (p && p.id) { W3.capes[p.id] = p; W3.key = null; w3push(); } });
     const shownIn = (t) => { const f = S.focus && V.BY[S.focus]; return f && f.type === t ? f.id : S.worn[t]; };
     function w3push() {
       const v = w3(); if (!v || !W3.el.isConnected) return;
       if (!W3.skin) { if (!W3.asked) { W3.asked = true; soft(call('cosmetics.preview', { skinOnly: true })); } return; }
       const cid = shownIn('cloak'), c = cid && V.BY[cid];
-      let cape = null, anim = null, ck = 'none';
+      let cape = null, anim = null, ck = 'none', wait = false;
       if (c && c.kind === 'store') {
         const a = W3.capes[cid];
         if (a) { cape = a.cape || null; anim = a.capeSheet ? a : null; ck = 'store:' + cid; }
-        else if (!W3.capeAsk[cid]) { W3.capeAsk[cid] = true; soft(call('storecloak.preview', { id: cid })); }
-      } else if (c && c.kind === 'gold' && goldc && goldc.sheet && goldc.worn && 'gold:' + goldc.worn.design === cid) { cape = goldc.sheet; ck = 'gold:' + cid; }
-      const key = W3.skin.skin.length + '|' + ck;
-      if (W3.key !== key) {
-        v.setModel({ skin: W3.skin.skin, slim: W3.skin.slim, cape: null });
-        v.setModel(Object.assign({ skin: W3.skin.skin, slim: W3.skin.slim, cape }, anim ? { capeSheet: anim.capeSheet, capeCols: anim.capeCols, capeFrames: anim.capeFrames, capeDelayMs: anim.capeDelayMs } : {}));
-        W3.key = key;
+        else { wait = true; if (W3.capeAsk !== cid) { W3.capeAsk = cid; soft(call('storecloak.preview', { id: cid })); } }
+      } else if (c && c.kind === 'gold' && goldc) {
+        const k = [c.design, goldc.colour, goldc.edge].join('|');
+        if (W3.gold[k]) { cape = W3.gold[k]; ck = 'gold:' + k; }
+        else { wait = true; if (W3.goldAsk !== k) { W3.goldAsk = k; soft(call('goldcloak.data', { design: c.design, colour: goldc.colour, edge: goldc.edge })).then((r) => { if (r && r.sheet) { W3.gold[k] = r.sheet; w3push(); } }); } }
+      } else if (c && c.kind === 'own') { // laid out by the launcher where it was saved
+        const k = JSON.stringify([c.path, [c.at.zoom, c.at.x, c.at.y]]);
+        if (W3.own && W3.own.k === k) { cape = W3.own.p.cape; anim = W3.own.p.capeSheet ? W3.own.p : null; ck = 'own:' + k; W3.ownAsk = null; }
+        else { wait = true; if (W3.ownAsk !== k) { W3.ownAsk = k; soft(call('cosmetics.preview', { path: c.path, zoom: c.at.zoom, x: c.at.x, y: c.at.y })); } }
+      }
+      const sk = W3.skin.skin.length + '|' + W3.skin.skin.slice(-64) + '|' + W3.skin.slim, key = sk + '|' + ck;
+      // A cape still on its way keeps the last one on, so changing capes never shows a bare back in between.
+      if (W3.key !== key && !(wait && W3.sk === sk)) {
+        v.setModel(Object.assign({ skin: W3.skin.skin, slim: W3.skin.slim, cape }, anim ? { capeSheet: anim.capeSheet, capeCols: anim.capeCols, capeFrames: anim.capeFrames, capeDelayMs: anim.capeDelayMs } : { capeSheet: null }));
+        W3.key = key; W3.sk = sk;
       }
       if (v.setAccessories) v.setAccessories(ACC.map((t) => {
         const id = shownIn(t), it = id && V.BY[id];
@@ -2827,14 +2909,16 @@
        camera to the spot it dresses, and Front / Back / Whole body frame the figure. Dragging and the wheel stay
        free; the glide starts from wherever the player left the camera, the short way round. */
     const W3_CAM = {
-      cloak: { yaw: Math.PI * 0.92, pitch: 0.1, distance: 100, targetY: 16 }, wings: { yaw: Math.PI * 0.86, pitch: 0.12, distance: 124, targetY: 17 },
-      hat: { yaw: 0.5, pitch: 0.14, distance: 78, targetY: 24 }, bandana: { yaw: 0.4, pitch: 0.1, distance: 72, targetY: 24 },
-      glasses: { yaw: 0.35, pitch: 0.06, distance: 70, targetY: 24 }, necklace: { yaw: 0.25, pitch: 0.1, distance: 82, targetY: 20 },
-      watch: { yaw: 1.2, pitch: 0.1, distance: 70, targetY: 14 }, bracelet: { yaw: -1.2, pitch: 0.1, distance: 70, targetY: 14 },
+      cloak: { yaw: Math.PI * 0.9, pitch: 0.1, distance: 98, targetY: 16 }, wings: { yaw: Math.PI * 0.84, pitch: 0.12, distance: 152, targetY: 17 }, hat: { yaw: 0.5, pitch: 0.14, distance: 80, targetY: 23 }, bandana: { yaw: 0.4, pitch: 0.1, distance: 74, targetY: 23 },
+      glasses: { yaw: 0.35, pitch: 0.06, distance: 72, targetY: 23 }, necklace: { yaw: 0.25, pitch: 0.1, distance: 82, targetY: 20 }, watch: { yaw: 1.2, pitch: 0.1, distance: 74, targetY: 14 }, bracelet: { yaw: -1.2, pitch: 0.1, distance: 74, targetY: 14 },
     };
-    const W3_VIEW = { front: { yaw: 0.35, pitch: 0.1, distance: 104, targetY: 16 }, back: { yaw: Math.PI, pitch: 0.1, distance: 104, targetY: 16 }, whole: { yaw: 0.55, pitch: 0.1, distance: 104, targetY: 16 } };
+    const CAPE_SIDE = { yaw: Math.PI * 0.66, pitch: 0.08, distance: 104, targetY: 16 };
+    const W3_VIEW = { front: { yaw: 0.3, pitch: 0.08, distance: 100, targetY: 16 }, back: { yaw: Math.PI * 0.94, pitch: 0.1, distance: 104, targetY: 16 }, whole: { yaw: 1.25, pitch: 0.08, distance: 104, targetY: 16 } };
+    // Closer while the item is being adjusted, further away when the preview is narrow, so nothing is cut off.
+    const w3Fit = (to, el = W3.el) => { const r = el && el.getBoundingClientRect(), n = r && r.width && r.height ? Math.max(1, Math.min(1.7, 0.66 / (r.width / r.height))) : 1; return Object.assign({}, to, { distance: to.distance * n * (S.gear && el === W3.el ? 0.72 : 1) }); };
     let w3Glide = 0;
-    const w3Aim = (to) => {
+    const w3Aim = (view) => {
+      const to = w3Fit(view);
       const v = W3.v, cam = v && v.camera ? v.camera() : null;
       if (!cam || !v.frame) return;
       if (document.body.classList.contains('no-motion')) { v.frame(to); return; }
@@ -2851,12 +2935,16 @@
       };
       requestAnimationFrame(step);
     };
-    ACT.v3view = (k) => { S.v3view = k; W3.aimed = S.focus; render(); w3Aim(W3_VIEW[k] || W3_VIEW.whole); };
-    // A drag or wheel turn ends the glide and the view pick (the buttons stop claiming a view the player has left).
+    ACT.v3view = (k) => { S.v3view = k; W3.aimed = S.focus + (S.gear ? '|adjust' : ''); render(); const f = V.BY[S.focus]; w3Aim(k === 'whole' && f && f.type === 'cloak' ? CAPE_SIDE : W3_VIEW[k] || W3_VIEW.whole); };
+    // A drag or wheel turn ends the glide and the view pick (the buttons stop claiming a view that was left).
     const w3Took = () => { w3Glide++; if (S.v3view) { S.v3view = null; const b = document.querySelector('.v3views .on'); if (b) b.classList.remove('on'); } };
     const w3AimFocus = () => {
-      if (W3.aimed === S.focus) return;
-      W3.aimed = S.focus;
+      const at = S.focus + (S.gear ? '|adjust' : ''); if (W3.aimed === at) return;
+      // it opens facing you: the item picked for you on load does not turn it round
+      if (!S.gear && (W3.aimed == null || W3.aimed === 'null')) { if (W3.aimed == null) { W3.v.frame(w3Fit(W3_VIEW.front)); W3.v.gaze(W3_VIEW.front.yaw * 0.6, 0); } W3.aimed = at; return; }
+      const was = V.BY[String(W3.aimed || '').replace(/\|adjust$/, '')], now = V.BY[S.focus];
+      if (was && now && was.type === 'cloak' && now.type === 'cloak') { W3.aimed = at; return; } // from cape to cape the view stays where it is
+      W3.aimed = at;
       const f = S.focus && V.BY[S.focus];
       if (!f) return;
       S.v3view = null;
@@ -2871,13 +2959,16 @@
         if (W3.v && W3.el && W3.el.isConnected) { W3.v.stop(); W3.el.remove(); }
         crLeave();
         // left Cosmetics altogether (a tab switch inside it keeps the figure, so coming back is instant)
-        if (S.page !== 'cosmetics') { free3d(W3); W3.key = null; delete W3.aimed; if (CR.hv) { free3d({ v: CR.hv, el: CR.hel }); CR.hv = null; CR.hel = null; } }
+        if (S.page !== 'cosmetics') { free3d(W3); W3.key = W3.sk = null; delete W3.aimed; if (CR.hv) { free3d({ v: CR.hv, el: CR.hel }); CR.hv = null; CR.hel = null; } }
         return;
       }
+      host.classList.toggle('wait', !W3.skin);
+      if (!W3.v) { clearTimeout(W3.t); W3.t = setTimeout(() => { if (!document.getElementById('wstage3d')) return; if (!w3()) { render(); return; } V.HOOK.afterRender(); }, 40); return; }
       if (W3.el.parentNode !== host) { host.appendChild(W3.el); W3.v.start(); if (W3.v.setPlaying) W3.v.setPlaying(true); }
       w3push();
       w3AimFocus();
       crKick();
+      const over = document.querySelector('#win .citem:hover'); if (over) crHover(over); else crLeave();
     };
     /* Cosmetic cards drawn by the 3D figure (rather than the website's cut-out renders on a stock skin).
        Each wings / accessory card is a still of the player's own skin wearing that one
@@ -2885,13 +2976,69 @@
        viewer in it that plays the item (wings breathe, accessories run their animation). Cloaks keep their flat
        art and their GIF on hover. Stills are blob URLs keyed by item, dropped when the skin changes. */
     const CR_CAM = {
+      cloak: { yaw: Math.PI * 0.76, pitch: 0.1, distance: 74, targetY: 14.5 },
       wings: { yaw: Math.PI * 0.86, pitch: 0.14, distance: 104, targetY: 19 }, hat: { yaw: 0.55, pitch: 0.2, distance: 44, targetY: 27.5 },
       glasses: { yaw: 0.45, pitch: 0.05, distance: 36, targetY: 26 }, bandana: { yaw: 0.45, pitch: 0.08, distance: 40, targetY: 25 },
       necklace: { yaw: 0.3, pitch: 0.14, distance: 46, targetY: 21.5 }, watch: { yaw: 1.45, pitch: 0.14, distance: 46, targetY: 13.5 },
       bracelet: { yaw: -1.45, pitch: 0.14, distance: 46, targetY: 13.5 },
     };
-    const CR = { v: null, el: null, skinKey: null, ready: false, pics: {}, queued: new Set(), queue: [], running: false, hv: null, hel: null, hid: null };
-    window.CARD_PIC = (id) => CR.pics[id] || null;
+    /* A cape sheet (64 x 32 units) made from the flat picture, for the card stills only: outside, inside and the edges in its average colour. */
+    const capeSheetOf = (it) => new Promise((ok) => {
+      const img = new Image(); img.crossOrigin = 'anonymous'; img.onerror = () => ok(null);
+      img.onload = () => { try {
+        const u = 12, w = img.naturalWidth, h = img.naturalHeight, at = it.at || { zoom: 100, x: 0, y: 0 }, c = document.createElement('canvas'), f = document.createElement('canvas');
+        c.width = 64 * u; c.height = 32 * u; f.width = 10 * u; f.height = 16 * u; const g = c.getContext('2d', { willReadFrequently: true }), fg = f.getContext('2d', { willReadFrequently: true });
+        if (w === 64 && h === 32) { g.imageSmoothingEnabled = false; g.drawImage(img, 0, 0, c.width, c.height); ok(c.toDataURL()); return; }
+        const k = Math.max(f.width / w, f.height / h) * at.zoom / 100, px = f.width / 250;
+        fg.drawImage(img, 0, 0, 1, 1); fg.drawImage(img, 0, 0, w, h, 0, 0, 1, 1); const d = fg.getImageData(0, 0, 1, 1).data; fg.clearRect(0, 0, 1, 1);
+        g.fillStyle = `rgb(${d[0]},${d[1]},${d[2]})`; g.fillRect(0, 0, 22 * u, 17 * u); fg.fillStyle = g.fillStyle; fg.fillRect(0, 0, f.width, f.height);
+        fg.drawImage(img, (f.width - w * k) / 2 + at.x * px, (f.height - h * k) / 2 + at.y * px, w * k, h * k);
+        g.drawImage(f, u, u); g.save(); g.translate(22 * u, u); g.scale(-1, 1); g.drawImage(f, 0, 0); g.restore(); ok(c.toDataURL());
+      } catch (e) { ok(null); } };
+      img.src = it.face;
+    });
+    const crKind = (i) => CR_CAM[i.type] && (i.type === 'cloak' ? i.face : i.model), crId = (i) => (i.type === 'cloak' ? i.id + '|' + String(i.face).slice(-48) + '|' + JSON.stringify(i.at || 0) : i.id);
+    const CR = { v: null, el: null, skinKey: null, ready: false, pics: {}, queued: new Set(), queue: [], running: false, hv: null, hel: null, hid: null, flat: new Set(), toSave: [] };
+    window.CARD_PIC = (id) => (V.BY[id] && CR.pics[crId(V.BY[id])]) || null;
+    // A card whose 3D picture is on its way shows a placeholder, so it changes once instead of twice.
+    const crOff = () => CR.v === false || W3.v === false || CR.noSkin;
+    window.CARD_WAIT = (id) => { const i = V.BY[id]; return !!i && !crOff() && !CR.flat.has(crId(i)) && !!(crKind(i) || (CR_CAM[i.type] && i.mv && !CR.noModels)); };
+    /* The pictures are kept on this PC (IndexedDB) by skin and item, so the page opens finished after the first time.
+       Any failure here just means they are drawn again. */
+    const crHash = (s) => { let a = 5381, b = 52711; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = (a * 33) ^ c; b = (b * 31) ^ c; } return (a >>> 0).toString(36) + (b >>> 0).toString(36); };
+    const crKey = (i) => 'v1|' + CR.skinHash + '|' + crHash(i.type === 'cloak' ? i.id + '|' + i.face + '|' + JSON.stringify(i.at || 0) : i.id + '|' + i.model);
+    const crDb = new Promise((ok) => { try { const r = indexedDB.open('sour-cards', 1); r.onupgradeneeded = () => r.result.createObjectStore('p'); r.onsuccess = () => ok(r.result); r.onerror = r.onblocked = () => ok(null); } catch (e) { ok(null); } });
+    const crSaved = (hash) => Promise.race([new Promise((ok) => setTimeout(() => ok({}), 1200)), crDb.then((db) => new Promise((ok) => {
+      if (!db) { ok({}); return; }
+      try {
+        const st = db.transaction('p').objectStore('p'), at = IDBKeyRange.bound('v1|' + hash + '|', 'v1|' + hash + '|\uffff'), out = {};
+        const r = st.openCursor(at); r.onerror = () => ok(out);
+        r.onsuccess = () => { const c = r.result; if (!c) { ok(out); return; } out[c.key] = c.value; c.continue(); };
+      } catch (e) { ok({}); }
+    }))]);
+    // Saved together once the page has settled: one at a time held up the page that was still drawing.
+    const crSave = () => { const l = CR.toSave.splice(0); if (l.length) Promise.all([crDb, ...l.map((x) => x[1].arrayBuffer())]).then(([db, ...bufs]) => { if (!db) return;
+      const st = db.transaction('p', 'readwrite').objectStore('p'), n = st.count();
+      n.onsuccess = () => { if (n.result > 1500) st.clear(); l.forEach(([key, b], i) => st.put({ buf: bufs[i], type: b.type }, key)); }; // shortcut: old skins go all at once, evict by age if people switch skins a lot
+    }).catch(() => { /* drawn again next time */ }); };
+    const crShow = (id, url) => document.querySelectorAll(`.citem[data-v="${CSS.escape(id)}"] .m`).forEach((m) => {
+      let img = m.querySelector(':scope > img');
+      if (!img) { img = document.createElement('img'); img.alt = ''; img.draggable = false; img.setAttribute('data-ld', ''); img.setAttribute('data-fb', ''); m.prepend(img); }
+      img.className = 'img-in r3'; delete img.dataset.anim; img.src = url; m.classList.remove('cape', 'pend');
+    });
+    const crFlat = (it) => { CR.flat.add(crId(it)); render(); };
+    // Cards on screen come first; the rest wait while the pointer moves or the page scrolls.
+    let crMoved = 0;
+    ['pointermove', 'wheel', 'scroll'].forEach((n) => window.addEventListener(n, () => { crMoved = performance.now(); }, { passive: true, capture: true }));
+    const crSeen = () => {
+      const now = performance.now();
+      if (!CR.seen || now - CR.seenAt > 250) {
+        CR.seenAt = now; CR.seen = new Set();
+        const box = document.querySelector('.cgrid') && document.querySelector('.cgrid').closest('.scroll'), r = box && box.getBoundingClientRect();
+        if (r) for (const c of box.querySelectorAll('.citem[data-v]')) { const q = c.getBoundingClientRect(); if (q.top > r.bottom) break; if (q.bottom > r.top) CR.seen.add(c.dataset.v); }
+      }
+      return CR.seen;
+    };
     window.__cr = CR; // test hook (cdp)
     const crView = () => {
       if (CR.v === false) return null;
@@ -2900,7 +3047,7 @@
         CR.el = document.createElement('div');
         CR.el.style.cssText = 'position:fixed;left:-10000px;top:0;width:220px;height:220px;pointer-events:none';
         document.body.appendChild(CR.el);
-        const v = window.SourSkinView.create(CR.el, { yaw: 0.5, distance: 60, preserve: false });
+        const v = window.SourSkinView.create(CR.el, { yaw: 0.5, distance: 60, preserve: false, still: true });
         if (!v || !v.supported) { CR.v = false; return null; }
         CR.v = v; CR.vKey = null;
       }
@@ -2908,13 +3055,22 @@
     };
     const crSkinKey = () => W3.skin && W3.skin.skin.length + '|' + W3.skin.skin.slice(-64) + '|' + W3.skin.slim;
     function crKick() {
-      if (!W3.skin || S.page !== 'cosmetics') return;
+      if (S.page !== 'cosmetics') return;
+      if (!W3.skin) { if (!CR.skinT) CR.skinT = setTimeout(() => { CR.skinT = 0; if (!W3.skin && S.page === 'cosmetics') { CR.noSkin = true; render(); } }, 8000); return; }
+      CR.noSkin = false;
       const key = crSkinKey();
       if (CR.skinKey !== key) {
         Object.values(CR.pics).forEach((u) => { try { URL.revokeObjectURL(u); } catch (e) {} });
-        CR.pics = {}; CR.queued.clear(); CR.queue = []; CR.skinKey = key;
+        CR.pics = {}; CR.queued.clear(); CR.queue = []; CR.flat.clear(); CR.skinKey = key; CR.skinHash = crHash(W3.skin.skin + W3.skin.slim); CR.saved = null;
+        crSaved(CR.skinHash).then((m) => { if (CR.skinKey === key) { CR.saved = m; crKick(); } });
       }
-      V.IT.forEach((i) => { if (CR_CAM[i.type] && i.model && !CR.pics[i.id] && !CR.queued.has(i.id)) { CR.queued.add(i.id); CR.queue.push(i.id); } });
+      if (!CR.saved) return;
+      V.IT.forEach((i) => {
+        if (!crKind(i) || CR.pics[crId(i)] || CR.queued.has(crId(i))) return;
+        const s = CR.saved[crKey(i)]; if (!s) return;
+        crShow(i.id, CR.pics[crId(i)] = URL.createObjectURL(new Blob([s.buf], { type: s.type })));
+      });
+      V.IT.forEach((i) => { if (crKind(i) && !CR.pics[crId(i)] && !CR.queued.has(crId(i))) { CR.queued.add(crId(i)); CR.queue.push(i.id); } });
       if (!CR.queue.length) return;
       // the baker exists only while there is something to bake (crStep gives its context back after the last still)
       clearTimeout(CR.freeT);
@@ -2928,7 +3084,7 @@
         CR.running = false;
         // toBlob copied its last frame when it was called; a second later nothing can still need the context
         clearTimeout(CR.freeT);
-        CR.freeT = setTimeout(() => { if (!CR.running && !CR.queue.length && CR.v) { free3d(CR); CR.vKey = null; CR.cur = null; } }, 1000);
+        CR.freeT = setTimeout(() => { crSave(); if (!CR.running && !CR.queue.length && CR.v) { free3d(CR); CR.vKey = null; CR.cur = null; } }, 1000);
         return;
       }
       if (!CR.ready) {
@@ -2937,30 +3093,39 @@
         CR.ready = true;
       }
       // One item at a time: dress, wait for its atlas to reach the GPU (first use of an atlas only), then take the still.
+      const moving = performance.now() - crMoved < 160, seen = crSeen();
+      if (!CR.cur) {
+        const n = CR.queue.findIndex((q) => seen.has(q));
+        if (n < 0 && moving) { setTimeout(crStep, 100); return; }
+        if (n > 0) CR.queue.unshift(CR.queue.splice(n, 1)[0]);
+      }
       const key = CR.skinKey, id = CR.queue[0], it = V.BY[id];
-      if (!it || !it.model || !CR_CAM[it.type]) { CR.queue.shift(); setTimeout(crStep, 0); return; }
+      if (!it || !crKind(it)) { CR.queue.shift(); setTimeout(crStep, 0); return; }
       if (CR.cur !== id) {
-        CR.cur = id; CR.waits = 0;
-        v.setAccessories([{ model: it.model, type: it.type }]);
+        CR.cur = id; CR.waits = 0; CR.sheet = it.type === 'cloak' ? undefined : null;
+        if (it.type === 'cloak') capeSheetOf(it).then((s) => { if (CR.cur === id) { CR.sheet = s || false; if (s) v.setModel({ skin: W3.skin.skin, slim: W3.skin.slim, cape: s }); } });
+        else v.setModel({ skin: W3.skin.skin, slim: W3.skin.slim, cape: null });
+        v.setAccessories(it.type === 'cloak' ? [] : [{ model: it.model, type: it.type }]);
         if (v.setWingMode) v.setWingMode('idle');
       }
-      if (v.accReady && !v.accReady() && CR.waits++ < 60) { setTimeout(crStep, 30); return; }
-      CR.queue.shift(); CR.cur = null;
+      if (CR.sheet === false) { CR.queue.shift(); CR.cur = null; crFlat(it); setTimeout(crStep, 0); return; } // unreadable picture: its card keeps the flat one
+      if ((CR.sheet === undefined || !v.capeReady() || (v.accReady && !v.accReady())) && CR.waits++ < 60) { setTimeout(crStep, 30); return; }
+      const pid = crId(it), saveAs = crKey(it), whole = CR.waits < 60; CR.queue.shift(); CR.cur = null;
       v.frame(CR_CAM[it.type]);
       v.canvas().toBlob((b) => {
-        if (!b || CR.skinKey !== key) return;
-        const url = URL.createObjectURL(b);
-        CR.pics[id] = url;
-        document.querySelectorAll(`.citem[data-v="${CSS.escape(id)}"] .m img`).forEach((img) => { img.src = url; img.classList.add('r3'); });
+        if (CR.skinKey !== key) return;
+        if (!b) { crFlat(it); return; }
+        crShow(id, CR.pics[pid] = URL.createObjectURL(b));
+        if (whole) CR.toSave.push([saveAs, b]);
       }, 'image/webp', 0.92);
-      setTimeout(crStep, 4);
+      setTimeout(crStep, seen.has(id) ? (moving ? 40 : 16) : 70);
     }
     // The hovered card's live viewer: one for the page, moved into whichever card the pointer is over.
     function crHover(card) {
       const id = card && card.dataset.v, it = id && V.BY[id];
       if (CR.hid === id && CR.hel && CR.hel.isConnected) return;
       crLeave();
-      if (!it || !CR_CAM[it.type] || !it.model || !W3.skin || !window.SourSkinView || CR.hv === false) return;
+      if (!it || it.type === 'cloak' || !CR_CAM[it.type] || !it.model || !CR.pics[crId(it)] || !W3.skin || !window.SourSkinView || CR.hv === false) return;
       if (!CR.hv) {
         CR.hel = document.createElement('div'); CR.hel.className = 'crlive'; CR.hel.setAttribute('data-inj', '');
         const v = window.SourSkinView.create(CR.hel, { yaw: 0.5, distance: 60, preserve: false });
@@ -2976,8 +3141,9 @@
       CR.hv.frame(CR_CAM[it.type]);
       if (CR.hv.setPlaying) CR.hv.setPlaying(true);
       CR.hv.start();
-      // shown once a frame of the live figure has landed, so the still never blinks out to an empty square
-      requestAnimationFrame(() => requestAnimationFrame(() => { if (CR.hid === id) m.classList.add('live'); }));
+      // shown once the skin and the item's picture are both in, so the still never gives way to a half drawn figure
+      const live = () => { if (CR.hid !== id || !CR.hv) return; if (CR.hv.accReady() && CR.hv.probe().skin) requestAnimationFrame(() => { if (CR.hid === id) m.classList.add('live'); }); else setTimeout(live, 40); };
+      setTimeout(live, 40);
     }
     function crLeave() {
       if (!CR.hid) return;
@@ -3004,6 +3170,16 @@
       return SK3.v;
     };
     window.LIVE_SK3D = () => S.page === 'cosmetics' && S.cosTab === 'skins' && !!sk3();
+    // Every figure on screen looks at the pointer, and back at you when the pointer rests or it is turned away.
+    let gazeT = 0;
+    window.addEventListener('pointermove', (e) => {
+      if (S.page !== 'cosmetics') return;
+      const vs = [W3, SK3, CC3].filter((o) => o.v && o.el && o.el.isConnected); if (!vs.length) return;
+      const cl = (x, m) => Math.max(-m, Math.min(m, x)), yaw = (o) => { const y = o.v.camera().yaw; return Math.atan2(Math.sin(y), Math.cos(y)); };
+      vs.forEach((o) => { const r = o.el.getBoundingClientRect(); if (!r.width) return; const y = yaw(o), back = Math.abs(y) > 1.7, dx = (e.clientX - r.left - r.width / 2) / r.width;
+        o.v.gaze(back ? cl(-dx * 0.5, 0.5) : cl(y * 0.7 + dx * 0.9, 0.95), cl((e.clientY - r.top - r.height * 0.24) / r.height * 0.7, 0.42)); });
+      clearTimeout(gazeT); gazeT = setTimeout(() => vs.forEach((o) => { if (!o.v) return; const y = yaw(o); o.v.gaze(Math.abs(y) > 1.7 ? 0 : cl(y * 0.6, 0.6), 0); }), 4000);
+    }, { passive: true });
     const prevAfterSk = V.HOOK.afterRender;
     V.HOOK.afterRender = () => {
       if (prevAfterSk) prevAfterSk();
@@ -3025,18 +3201,19 @@
       if (!ids.length) return;
       modelsP = soft(call('storecloak.models', { ids })).then((r) => {
         modelsP = null;
-        if (!r || r.error || !r.models) return;
+        CR.noModels = true; // whatever has no model now keeps its flat picture
+        if (!r || r.error || !r.models) { render(); return; }
         Object.assign(ACC_MODELS, r.models);
         applyCos(); render();
         if (S.page === 'cosmetics') { w3push(); crKick(); }
       });
     };
-    const adoptStore = (d) => { if (d && !d.error && 'owned' in d) { const was = storeC && JSON.stringify(storeC.owned); storeC = d; if (was !== JSON.stringify(d.owned)) for (const k in W3.capeAsk) if (!W3.capes[k]) delete W3.capeAsk[k]; applyCos(); render(); if (S.page === 'cosmetics') w3push(); fetchModels(); } };
+    const adoptStore = (d) => { if (d && !d.error && 'owned' in d) { const was = storeC && JSON.stringify(storeC.owned); storeC = d; if (was !== JSON.stringify(d.owned)) W3.capeAsk = null; applyCos(); render(); if (S.page === 'cosmetics') w3push(); fetchModels(); } };
     const adoptGold = (d) => { if (d && !d.error) { goldc = d; applyCos(); render(); } };
     const loadCos = () => Promise.all([
       soft(call('storecloak.data', { lean: true })).then((d) => { if (d && !d.error && 'owned' in d) { storeC = d; cosAt = Date.now(); } else if (!storeC) S.cosState = 'error'; }),
-      soft(call('goldcloak.data', {})).then((d) => { if (d && !d.error) goldc = d; }),
-    ]).then(() => { if (storeC) applyCos(); render(); fetchModels(); });
+      soft(call('goldcloak.data', goldPick)).then((d) => { if (d && !d.error) goldc = d; }),
+    ]).then(() => { D.cosWait = false; if (storeC) applyCos(); render(); fetchModels(); });
     /* Opening Cosmetics: storecloak.data is ~3 MB on a big locker (every accessory's 3D model inline), ~150 ms
        of IPC and parsing even when the launcher answers from memory, and it was asked again on every visit and tab. A
        visit now reuses an answer under 30 s old, and one already on its way. What changes it (an equip, a purchase,
@@ -3051,29 +3228,49 @@
     on('storecloak', adoptStore);
     on('cloak', () => loadCos());
     window.LIVE_NOFIT = (f) => !f || f.type === 'cloak';
-    const errOr = (r, fn) => { if (r && r.error) { toast(r.error); return; } fn(r); };
+    const errOr = (r, fn) => { if (r && r.error) { wantCloak = undefined; toast(r.error, true); applyCos(); render(); return; } return fn(r); };
     const wearReal = (id) => {
       const it = V.BY[id]; if (!it) return Promise.resolve();
       if (it.kind === 'acc') return call('storeacc.equip', { type: it.type, id }).then((r) => errOr(r, adoptStore));
-      if (it.kind === 'store') return call('storecloak.equip', { id }).then((r) => errOr(r, (x) => { adoptStore(x); loadCos(); }));
+      if (it.kind === 'store') return call('storecloak.equip', { id }).then((r) => errOr(r, (x) => { adoptStore(x); return loadCos(); }));
+      if (it.kind === 'own') { checking(); return call('cloak.select', { path: it.path }).then((r) => { if (r && r.error) S.ccCheck = 'none'; return errOr(r, (x) => { applyCC(x); return loadCos(); }); }); }
       const sel = { design: it.design, colour: (goldc && goldc.colour) || 'gold', edge: (goldc && goldc.edge) || 'solid' };
-      return call('goldcloak.equip', sel).then((r) => errOr(r, (x) => { adoptGold(x); loadCos(); }));
+      return call('goldcloak.equip', sel).then((r) => errOr(r, (x) => { adoptGold(x); return loadCos(); }));
     };
     const takeOff = (id) => {
       const it = V.BY[id]; if (!it) return Promise.resolve();
       if (it.kind === 'acc') return call('storeacc.equip', { type: it.type, id: null }).then((r) => errOr(r, adoptStore));
+      if (it.kind === 'own') return call('cloak.setEnabled', { on: false }).then((r) => errOr(r, (x) => { S.ccCheck = 'none'; applyCC(x); return loadCos(); }));
       return call(it.kind === 'gold' ? 'goldcloak.unequip' : 'storecloak.unequip').then(() => loadCos());
     };
     const origWear = ACT.wear, origUnwear = ACT.unwear;
+    // Equip and Unequip run one after another, and until the last one is done the page shows the cloak that was asked for.
+    let jobs = Promise.resolve(), jobN = 0, jobT = 0;
+    const cloakJob = (it, want, run) => {
+      const cloak = it.type === 'cloak', n = ++jobN; jobBusy = true; clearTimeout(jobT); if (cloak) wantCloak = want;
+      jobs = jobs.then(run).catch((err) => { toast(String(err.message || err), true); return loadCos(); }).then(() => {
+        if (n !== jobN) return; jobBusy = false; applyCos(); render();
+        // a store cloak is saved after its call has answered (it may still have to download)
+        if (wantCloak !== undefined) jobT = setTimeout(() => { wantCloak = undefined; loadCos(); }, 20000);
+      });
+    };
+    /* Gold cloaks come in several colours and edges. Choosing one draws every Gold cloak in it; Equip wears it. */
+    let goldPick = {};
+    window.LIVE_GOLDDIFF = (f) => f.kind === 'gold' && !!goldc && !!goldc.worn && S.worn.cloak === f.id && wantCloak === undefined && (goldc.worn.colour !== goldc.colour || goldc.worn.edge !== goldc.edge);
+    window.LIVE_GOLDPICK = (f) => (f.kind !== 'gold' || !goldc ? '' : `<div class="gp9"><div class="sw" role="group" aria-label="Colour">${(goldc.colours || []).map((c) => `<button class="${goldc.colour === c.id ? 'on' : ''}" data-a="goldset" data-v="colour" data-x="${V.esc(c.id)}" title="${V.esc(c.name)}" aria-label="${V.esc(c.name)}" aria-pressed="${goldc.colour === c.id}" style="--c:${V.esc(c.swatch)}"></button>`).join('')}</div><div class="seg">${(goldc.edges || []).map((c) => `<button class="${goldc.edge === c.id ? 'on' : ''}" data-a="goldset" data-v="edge" data-x="${V.esc(c.id)}">${V.esc(c.name)}</button>`).join('')}</div></div>`);
+    ACT.goldset = (k, el) => {
+      goldPick = Object.assign({ colour: goldc.colour, edge: goldc.edge }, { [k]: el.dataset.x }); goldc = Object.assign({}, goldc, goldPick);
+      const n = JSON.stringify(goldPick); soft(call('goldcloak.data', goldPick)).then((r) => { if (r && !r.error && n === JSON.stringify(goldPick)) adoptGold(r); });
+    };
     ACT.wear = (v, el, e) => {
       const it = V.BY[v]; if (!it) return false;
-      const already = S.worn[it.type] === v;
+      const already = S.worn[it.type] === v && !window.LIVE_GOLDDIFF(it);
       const r = origWear(v, el, e);
-      if (!already) wearReal(v).catch((err) => { toast(String(err.message || err)); loadCos(); });
+      if (!already) cloakJob(it, v, () => wearReal(v));
       return r;
     };
-    ACT.unwear = (v, el, e) => { const r = origUnwear(v, el, e); takeOff(v).catch((err) => { toast(String(err.message || err)); loadCos(); }); return r; };
-    // fit: the stage follows the slider at once; the account is written 600 ms after it stops
+    ACT.unwear = (v, el, e) => { const r = origUnwear(v, el, e), it = V.BY[v]; if (it) cloakJob(it, null, () => takeOff(v)); return r; };
+    // fit: the stage follows the slider at once; the account is written 600 ms after it stops (as the old page did)
     let fitT = 0;
     const saveFit = (id, reset) => {
       const it = V.BY[id]; if (!it || it.kind !== 'acc') return;
@@ -3081,25 +3278,35 @@
       clearTimeout(fitT);
       fitT = setTimeout(() => {
         call('storeacc.fit', { type: it.type, fit: reset ? null : optToFit(S.opts[id] || fitToOpt([1, 0, 0, 0, 0])) })
-          .then((r) => { delete fitDraft[it.type]; if (r && r.error) toast(r.error); })
-          .catch(() => { delete fitDraft[it.type]; toast('Could not save that fit'); });
+          .then((r) => { delete fitDraft[it.type]; if (r && r.error) toast(r.error, true); })
+          .catch(() => { delete fitDraft[it.type]; toast('Couldn’t save that fit', true); });
       }, 600);
     };
     document.getElementById('win').addEventListener('input', (e) => { if (e.target.dataset && e.target.dataset.in === 'opt' && S.focus) saveFit(S.focus); });
     const origReset = ACT.optreset;
     ACT.optreset = (v, el, e) => { const id = S.focus; const r = origReset(v, el, e); if (id) saveFit(id, true); return r; };
+    /* ---------------- You > Logo mark (cloak.rs: cloak.marks, cloak.markPick) ---------------- */
+    let markN = 0;
+    const loadMarks = () => { const n = ++markN; if (D.marks && D.marks.error) D.marks = null; return soft(call('cloak.marks')).then((r) => { if (n === markN) { D.marks = r && r.ok ? r : D.marks || { error: true }; render(); } }); };
+    ACT.markretry = () => { D.marks = null; loadMarks(); };
+    ACT.markpick = (v) => {
+      const was = D.marks; if (!was || (was.explicit && was.equipped === v)) return;
+      const n = ++markN; D.marks = Object.assign({}, was, { equipped: v, explicit: true });
+      soft(call('cloak.markPick', { id: v })).then((r) => { if (n !== markN) return; if (r && r.ok) D.marks = Object.assign({}, D.marks, r); else { D.marks = was; toast((r && r.error) || 'Couldn’t change your logo mark. Try again.', true); } render(); });
+    };
+    on('account', () => { markN++; D.marks = null; if (S.page === 'cosmetics' && S.cosTab === 'marks') loadMarks(); });
     const origCostab = ACT.costab;
-    ACT.costab = (v, el, e) => { const r = origCostab(v, el, e); if (v === 'wardrobe') loadCosIfStale(); return r; };
-    ACT.lkretry = () => { S.cosState = 'ok'; storeC = null; loadCos(); };
+    ACT.costab = (v, el, e) => { const r = origCostab(v, el, e); if (v === 'wardrobe') loadCosIfStale(); if (v === 'marks') { loadCosIfStale(); loadMarks(); } return r; };
+    ACT.lkretry = () => { S.cosState = 'ok'; D.cosWait = true; storeC = null; loadCos(); };
     const origGo = ACT.go;
-    ACT.go = (v, el, e) => { const r = origGo(v, el, e); if (String(v).startsWith('cosmetics')) { loadCosIfStale(); if (S.cosTab === 'cloak') loadCC(); } return r; };
+    ACT.go = (v, el, e) => { const r = origGo(v, el, e); if (S.page === 'cosmetics') { loadCosIfStale(); loadCC(); if (S.cosTab === 'marks') loadMarks(); } return r; };
 
     /* ---------------- Cosmetics > Custom cloak (cloak.rs: cloak.*) ----------------
        As the old page: Upload and Delete happen at once (an upload is also worn: cloak.upload selects it);
        the pick, the switch and the position are a draft that "Save cloak" sends. Saving publishes the cape
        and the check's verdict arrives as cape.check, in the launcher's own words.
        ⚠ The custom-cloak slot is the SAME slot a store or Gold cloak is worn in: turning this on replaces it. */
-    let ccLib = [], ccSaved = { path: null, on: false }, ccBase = { zoom: 100, x: 0, y: 0 }, ccTimer = 0;
+    let ccBase = { zoom: 100, x: 0, y: 0 }, ccTimer = 0;
     const isFileCloak = (p) => !!p && !/^(store|gold):/i.test(p);
     const clampN = (v, lo, hi, d) => { v = Math.round(Number(v)); return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d; };
     window.LIVE_CCIMG = (i) => (ccLib[i] && ccLib[i].url) || '';
@@ -3109,7 +3316,8 @@
       ccLib = d.library || [];
       D.cloaks = ccLib.map((c) => c.path); D.cloakNames = ccLib.map((c) => c.name);
       const custom = !!d.enabled && isFileCloak(d.selectedPath);
-      ccSaved = { path: custom ? d.selectedPath : null, on: custom };
+      const at = custom ? { zoom: clampN(d.zoom, 50, 300, 100), x: clampN(d.offsetX, -100, 100, 0), y: clampN(d.offsetY, -100, 100, 0) } : { zoom: 100, x: 0, y: 0 };
+      ccSaved = { path: custom ? d.selectedPath : null, on: custom, cc: at }; applyCos();
       if (keepDraft) {
         const i = ccLib.findIndex((c) => c.path === pickedPath);
         S.ccSel = i >= 0 ? i : Math.min(S.ccSel, Math.max(0, ccLib.length - 1));
@@ -3117,15 +3325,15 @@
         const i = custom ? ccLib.findIndex((c) => c.active) : -1;
         S.ccSel = Math.max(0, i);
         S.ccOn = custom;
-        ccBase = custom ? { zoom: clampN(d.zoom, 50, 300, 100), x: clampN(d.offsetX, -100, 100, 0), y: clampN(d.offsetY, -100, 100, 0) } : { zoom: 100, x: 0, y: 0 };
+        ccBase = Object.assign({}, custom || !ccLib[0] ? at : atOf(ccLib[0]));
         S.cc = Object.assign({}, ccBase);
       }
       S.ccPage = Math.min(S.ccPage, Math.max(0, Math.ceil(ccLib.length / 10) - 1));
       return true;
     };
     S.ccCheck = 'none';
-    const loadCC = () => soft(call('cloak.data')).then((d) => { if (applyCC(d)) render(); });
-    const ccAfter = (r, keep) => { if (r && r.error) toast(r.error); if (applyCC(r, keep)) render(); return r; };
+    const loadCC = () => soft(call('cloak.data')).then((d) => { const was = D.ccWait; D.ccWait = false; if (applyCC(d) || was) render(); });
+    const ccAfter = (r, keep) => { if (r && r.error) toast(r.error, true); if (applyCC(r, keep)) render(); return r; };
     const checking = () => {
       S.ccCheck = 'checking'; S.ccVerdict = null;
       clearTimeout(ccTimer); // no verdict (nothing to publish, or the check never ran): stop spinning
@@ -3136,12 +3344,16 @@
     on('cape.check', (p) => {
       if (p.phase === 'checking') checking();
       else if (p.phase === 'cancelled' || !p.title) S.ccCheck = 'none';
-      else { clearTimeout(ccTimer); S.ccCheck = 'live'; S.ccVerdict = [p.level === 'good' ? 'ok' : 'wait', p.title, p.message || '']; }
+      else { clearTimeout(ccTimer); S.ccCheck = 'live'; S.ccVerdict = [p.level === 'good' ? 'ok' : p.level === 'bad' ? 'bad' : 'wait', p.title, p.message || '']; }
+      if (p.refused) toast(p.title + '. ' + p.message, true); // it came off, so the page that showed the check no longer does
       render();
     });
     const origCostab2 = ACT.costab;
     ACT.costab = (v, el, e) => { const r = origCostab2(v, el, e); if (v === 'cloak') loadCC(); return r; };
-    ACT.ccpick = (v) => { S.ccSel = +v; S.cc = { zoom: 100, x: 0, y: 0 }; ccBase = Object.assign({}, S.cc); };
+    window.LIVE_CCWORN = () => ({ i: ccSaved.on ? ccLib.findIndex((c) => c.path === ccSaved.path) : -1, cc: ccSaved.cc || ccBase });
+    // Picking the cloak you wear shows it where you saved it.
+    ACT.ccpick = (v) => { S.ccSel = +v; S.cc = Object.assign({}, ccSaved.on && ccLib[+v] && ccLib[+v].path === ccSaved.path ? ccSaved.cc : atOf(ccLib[+v] || {})); ccBase = Object.assign({}, S.cc); if (S.ccCheck === 'live') S.ccCheck = 'none'; };
+    ACT.ccoff = () => { S.ccOn = false; call('cloak.setEnabled', { on: false }).then((r) => { if (r && r.error) toast(r.error, true); return call('cloak.data'); }).then((d) => { S.ccCheck = 'none'; applyCC(d); render(); loadCos(); }).catch((e) => toast(String(e.message || e), true)); };
     ACT.ccfolder = () => { soft(call('cloak.openFolder')); return false; };
 
     /* Custom cloak 3D: the player's skin wearing the DRAFT crop, laid out by Rust (cosmetics.preview path/zoom/x/y)
@@ -3164,37 +3376,39 @@
       soft(call('cosmetics.preview', { path: c.path, zoom: S.cc.zoom, x: S.cc.x, y: S.cc.y, live: !settled }));
     };
     V.HOOK.ccChanged = () => {
-      if (!document.getElementById('ccstage3d')) return;
+      if (!document.getElementById('ccstage3d') && !document.getElementById('tex1')) return;
       const key = S.ccSel + '|' + S.cc.zoom + '|' + S.cc.x + '|' + S.cc.y; if (key === CC3.last) return; CC3.last = key;
       clearTimeout(CC3.t); clearTimeout(CC3.t2);
       CC3.t = setTimeout(() => ccAsk(false), 90); CC3.t2 = setTimeout(() => ccAsk(true), 700);
     };
     on('cosmetics.preview', (p) => {
-      if (!p || !p.skin || !CC3.v || !document.getElementById('ccstage3d')) return;
-      CC3.v.setModel({ skin: p.skin, slim: p.slim, cape: null });
-      CC3.v.setModel(p);
+      const c = ccLib[S.ccSel]; if (!p || !p.at || !c || p.path !== c.path) return;
+      S.ccFlat = p.cape || null; ['tex1', 'tex2'].forEach((id, i) => { const t = document.getElementById(id); if (t) t.style.cssText = V.ccTexStyle(i); });
+      if (!p.skin || !CC3.v || !document.getElementById('ccstage3d')) return;
+      // a quick picture without its animation keeps the animation going, unless it is another cloak
+      CC3.v.setModel(p.capeSheet || CC3.path === p.path ? p : Object.assign({}, p, { capeSheet: null })); CC3.path = p.path;
     });
     const prevAfterCC = V.HOOK.afterRender;
     V.HOOK.afterRender = () => {
       if (prevAfterCC) prevAfterCC();
       const host = document.getElementById('ccstage3d');
-      if (!host) { if (CC3.v && CC3.el && CC3.el.isConnected) { CC3.v.stop(); CC3.el.remove(); } CC3.last = ''; if (S.page !== 'cosmetics') free3d(CC3); return; }
-      if (CC3.el.parentNode !== host) { host.appendChild(CC3.el); CC3.v.start(); }
+      if (!host) { if (CC3.v && CC3.el && CC3.el.isConnected) { CC3.v.stop(); CC3.el.remove(); CC3.last = ''; } if (document.getElementById('tex1')) V.HOOK.ccChanged(); else CC3.last = ''; if (S.page !== 'cosmetics') { free3d(CC3); CC3.path = null; } return; }
+      if (CC3.el.parentNode !== host) { host.appendChild(CC3.el); CC3.v.frame(w3Fit(W3_CAM.cloak, CC3.el)); CC3.v.start(); }
       V.HOOK.ccChanged();
     };
     const b64 = (file) => new Promise((ok, fail) => {
       const r = new FileReader();
       r.onload = () => ok(String(r.result).replace(/^data:[^,]*,/, ''));
-      r.onerror = () => fail(new Error('Could not read ' + file.name));
+      r.onerror = () => fail(new Error('Couldn’t read ' + file.name));
       r.readAsDataURL(file);
     });
     const ccUpload = (files) => {
       const list = [...files].filter((f) => /\.(png|jpe?g|webp|gif)$/i.test(f.name));
       if (!list.length) { toast('Pick a PNG, JPG, WEBP or GIF image'); return; }
       list.reduce((p, f) => p.then(() => b64(f)).then((data) => call('cloak.upload', { name: f.name, data })).then((r) => {
-        if (r && r.error) { toast(r.error); return; }
-        if (applyCC(r)) { checking(); render(); toast('Added ' + f.name); }
-      }).catch((e) => toast(String(e.message || e))), Promise.resolve());
+        if (r && r.error) { toast(r.error, true); return; }
+        if (applyCC(r)) { checking(); render(); }
+      }).catch((e) => toast(String(e.message || e), true)), Promise.resolve());
     };
     ACT.ccupload = () => {
       if (!V.gold()) return false;
@@ -3205,37 +3419,35 @@
     };
     // "or drop one": image files dropped anywhere on the Custom cloak page
     const win2 = document.getElementById('win');
-    win2.addEventListener('dragover', (e) => { if (e.target.closest && e.target.closest('.cc') && e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+    win2.addEventListener('dragover', (e) => { if (e.target.closest && e.target.closest('.cc17') && e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
     win2.addEventListener('drop', (e) => {
-      if (!(e.target.closest && e.target.closest('.cc')) || !e.dataTransfer || !e.dataTransfer.files.length) return;
+      if (!(e.target.closest && e.target.closest('.cc17')) || !e.dataTransfer || !e.dataTransfer.files.length) return;
       e.preventDefault(); if (V.gold()) ccUpload(e.dataTransfer.files);
     });
     ACT.ccdel = (v) => {
       const c = ccLib[+v]; if (!c) return false;
-      V.closeDlg(() => call('cloak.delete', { path: c.path }).then((r) => { if (!(r && r.error)) toast('Deleted ' + c.name); ccAfter(r, true); })
-        .catch((e) => toast(String(e.message || e))));
+      V.closeDlg(() => call('cloak.delete', { path: c.path }).then((r) => { ccAfter(r, true); })
+        .catch((e) => toast(String(e.message || e), true)));
       return false;
     };
     ACT.ccsave = () => {
-      if (!V.gold()) return false;
+      if (!V.gold()) { openDlg('goldUpsell', { why: 'cloak' }); return; }
       const pick = ccLib[S.ccSel], jobs = [];
-      const moved = S.cc.zoom !== ccBase.zoom || S.cc.x !== ccBase.x || S.cc.y !== ccBase.y;
-      if (S.ccOn) {
-        if (!pick) { toast('Add an image first'); return false; }
-        if (!ccSaved.on || pick.path !== ccSaved.path) jobs.push(['cloak.select', { path: pick.path }]);
-        if (moved) jobs.push(['cloak.transform', { zoom: S.cc.zoom, x: S.cc.x, y: S.cc.y }]);
-      } else if (ccSaved.on) jobs.push(['cloak.setEnabled', { on: false }]);
-      if (!jobs.length) { toast('Nothing to save'); return false; }
+      if (!pick) { toast('Add an image first'); return false; }
+      S.ccOn = true;
+      if (!ccSaved.on || pick.path !== ccSaved.path) jobs.push(['cloak.select', { path: pick.path }]);
+      if (!ccSaved.on || pick.path !== ccSaved.path || S.cc.zoom !== ccBase.zoom || S.cc.x !== ccBase.x || S.cc.y !== ccBase.y) jobs.push(['cloak.transform', { zoom: S.cc.zoom, x: S.cc.x, y: S.cc.y }]);
+      if (!jobs.length) return false;
       checking();
       let err = null;
       jobs.reduce((p, [a, body]) => p.then(() => call(a, body).then((r) => { if (r && r.error) err = err || r.error; })), Promise.resolve())
         .then(() => soft(call('cloak.data')))
         .then((d) => {
-          applyCC(d);
-          if (err) { toast(err); S.ccCheck = 'none'; } else toast(S.ccOn ? 'Custom cloak saved' : 'Custom cloak disabled');
+          applyCC(d); loadCos();
+          if (err) { toast(err, true); S.ccCheck = 'none'; }
           render();
         })
-        .catch((e) => { S.ccCheck = 'none'; toast(String(e.message || e)); render(); });
+        .catch((e) => { S.ccCheck = 'none'; toast(String(e.message || e), true); render(); });
       render();
       return false;
     };
@@ -3252,7 +3464,7 @@
         const k = img.naturalWidth / 64, legacy = img.naturalHeight * 2 === img.naturalWidth;
         const cut = (w, h, base, over, mirror) => {
           const c = document.createElement('canvas'); c.width = w; c.height = h;
-          const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
+          const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingEnabled = false;
           if (mirror) { g.translate(w, 0); g.scale(-1, 1); }
           g.drawImage(img, base[0] * k, base[1] * k, w * k, h * k, 0, 0, w, h);
           if (over) g.drawImage(img, over[0] * k, over[1] * k, w * k, h * k, 0, 0, w, h);
@@ -3263,7 +3475,7 @@
         const o = (xy) => (legacy ? null : xy); // a 64x32 skin has no second layer except the hat
         // The game's own rule (ImageBufferDownload.setAreaTransparent): a hat area with no see-through pixel at all
         // is drawn as no hat. Old skins often fill it solid, which would cover the face.
-        const hatArea = (() => { const c = document.createElement('canvas'); c.width = 32; c.height = 16; const g = c.getContext('2d');
+        const hatArea = (() => { const c = document.createElement('canvas'); c.width = 32; c.height = 16; const g = c.getContext('2d', { willReadFrequently: true });
           g.drawImage(img, 32 * k, 0, 32 * k, 16 * k, 0, 0, 32, 16); const d = g.getImageData(0, 0, 32, 16).data;
           for (let i = 3; i < d.length; i += 4) if (d[i] < 128) return true; return false; })();
         const head = cut(8, 8, [8, 8], hatArea ? [40, 8] : null), body = cut(8, 12, [20, 20], o([20, 36]));
@@ -3301,12 +3513,12 @@
     window.LIVE_SKINREVERT = () => skRevert;
     ACT.skinrevert = () => {
       if (skBusy) return false;
-      skBusy = true; render(); toast('Reverting your skin…');
-      call('skin.revert').then((r) => { if (r && r.ok === false) { skBusy = false; toast(r.error || 'Something went wrong. Try again.'); render(); } })
+      skBusy = true; render(); 
+      call('skin.revert').then((r) => { if (r && r.ok === false) { skBusy = false; toast(r.error || 'Something went wrong. Try again.', true); render(); } })
         .catch(() => { skBusy = false; toast('Something went wrong. Try again.'); render(); });
       return false;
     };
-    const loadSkins = () => soft(call('skin.data')).then((r) => { if (adoptSkins(r)) { skBusy = !!r.busy; buildSkins(); } });
+    const loadSkins = () => soft(call('skin.data')).then((r) => { if (adoptSkins(r)) { skBusy = !!r.busy; return buildSkins(); } }).then(() => { if (D.skWait) { D.skWait = false; render(); } });
     window.LIVE_SKINDIRTY = () => S.skinSel === 0 && !!skCur && !skCur.isDefault && (S.skinModel === 'slim') !== !!skCur.slim;
     window.LIVE_SKINBUSY = () => skBusy;
     on('skin.current', (p) => { if (p && p.current) { skCur = p.current; buildSkins(); } });
@@ -3322,14 +3534,21 @@
     on('skin.found', (p) => {
       const about = String((p && p.query) || '').trim().toLowerCase();
       if (!p || about !== skAsked) return;
-      skAsked = null;
-      if (!p.ok) { toast(p.error || 'Lookup failed. Try again.'); return; }
-      if (!p.src) { toast(p.name + ' wears the default skin'); return; }
-      call('skin.saveFound').then((r) => {
-        if (r && r.ok === false) { toast(r.error || 'Could not save that skin'); return; }
-        if (adoptSkins(r)) { if (r.added) skWant = 'lib:' + r.added; S.skinCopy = ''; buildSkins(); toast('Copied ' + p.name + "'s skin"); }
-      }).catch((e) => toast(String(e.message || e)));
+      skAsked = null; const q = p.query;
+      if (!p.ok) S.skF = { q, st: 'err', say: p.error || 'Try again in a minute.' };
+      else if (!p.src) S.skF = { q, st: 'err', n: p.name, say: 'This player uses the default skin.' };
+      else { asSkin(p, p.name).then((sk) => { S.skF = { q, st: 'ok', n: p.name, sk }; render(); }); return; }
+      render();
     });
+    ACT.skinfx = () => { S.skF = null; };
+    ACT.skinkeep = () => {
+      const f = S.skF; if (!f || !f.sk || f.st === 'save') return false;
+      f.st = 'save';
+      call('skin.saveFound').then((r) => {
+        if (r && r.ok === false) { f.st = 'ok'; toast(r.error || 'Couldn’t save that skin', true); render(); return; }
+        if (adoptSkins(r)) { if (r.added) skWant = 'lib:' + r.added; S.skinCopy = ''; S.skF = null; buildSkins(); }
+      }).catch((e) => { f.st = 'ok'; toast(String(e.message || e), true); render(); });
+    };
     const origSkinpick = ACT.skinpick;
     ACT.skinpick = (v, el, e) => { const r = origSkinpick(v, el, e); syncModel(); return r; };
     ACT.skinmodel = (v) => {
@@ -3344,40 +3563,39 @@
       const s = D.skins[S.skinSel]; if (!s || skBusy) return false;
       const slim = S.skinModel === 'slim';
       const body = s.kind === 'current' ? { source: 'arms', slim } : { source: 'library', id: s.id, slim };
-      skBusy = true; render(); toast('Changing your skin…');
-      call('skin.apply', body).then((r) => { if (r && r.ok === false) { skBusy = false; toast(r.error || 'Something went wrong. Try again.'); render(); } })
+      skBusy = true; render(); 
+      call('skin.apply', body).then((r) => { if (r && r.ok === false) { skBusy = false; toast(r.error || 'Something went wrong. Try again.', true); render(); } })
         .catch(() => { skBusy = false; toast('Something went wrong. Try again.'); render(); });
       return false;
     };
     ACT.skincopy = () => {
       const n = S.skinCopy.trim(); if (!n) return false;
-      skAsked = n.toLowerCase(); toast('Looking up ' + n + '…');
-      call('skin.lookup', { name: n }).catch(() => { skAsked = null; toast('Something went wrong. Try again.'); });
-      return false;
+      skAsked = n.toLowerCase(); S.skF = { q: n, st: 'busy' };
+      call('skin.lookup', { name: n }).catch(() => { skAsked = null; S.skF = { q: n, st: 'err', say: 'Something went wrong. Try again.' }; render(); });
     };
     ACT.skinupload = () => {
       const f = document.createElement('input'); f.type = 'file'; f.multiple = true; f.accept = 'image/png';
       f.onchange = () => [...(f.files || [])].reduce((p, file) => p.then(() => b64(file)).then((data) => call('skin.add', { name: file.name, data })).then((r) => {
-        if (r && r.ok === false) { toast(r.error || 'Could not add ' + file.name); return; }
-        if (adoptSkins(r)) { if (r.added) skWant = 'lib:' + r.added; buildSkins(); toast('Added ' + file.name); }
-      }).catch((e) => toast(String(e.message || e))), Promise.resolve());
+        if (r && r.ok === false) { toast(r.error || 'Couldn’t add ' + file.name, true); return; }
+        if (adoptSkins(r)) { if (r.added) skWant = 'lib:' + r.added; buildSkins(); }
+      }).catch((e) => toast(String(e.message || e), true)), Promise.resolve());
       f.click();
       return false;
     };
     ACT.skindel = (v) => {
       const s = D.skins[+v]; if (!s || s.kind !== 'lib') return false;
       V.closeDlg(() => call('skin.delete', { id: s.id }).then((r) => {
-        if (r && r.ok === false) { toast(r.error || 'Could not delete ' + s.n); return; }
-        if (adoptSkins(r)) { toast('Deleted ' + s.n); buildSkins(); }
-      }).catch((e) => toast(String(e.message || e))));
+        if (r && r.ok === false) { toast(r.error || 'Couldn’t delete ' + s.n, true); return; }
+        if (adoptSkins(r)) buildSkins();
+      }).catch((e) => toast(String(e.message || e), true)));
       return false;
     };
     ACT.skinfolder = () => { S.menu = null; soft(call('skin.openFolder')); };
     const origCostab3 = ACT.costab;
     ACT.costab = (v, el, e) => { const r = origCostab3(v, el, e); if (v === 'skins' || v === 'cloak') loadSkins(); return r; };
     const origGo3 = ACT.go;
-    ACT.go = (v, el, e) => { const r = origGo3(v, el, e); if (String(v).startsWith('cosmetics')) loadSkins(); return r; };
-    on('account', () => { skCur = null; skLib = []; loadSkins(); });
+    ACT.go = (v, el, e) => { const r = origGo3(v, el, e); if (S.page === 'cosmetics') loadSkins(); return r; };
+    on('account', () => { skCur = null; skLib = []; D.skWait = true; loadSkins(); });
 
     /* ---------------- data ---------------- */
     // One step that throws must not take the others down: Promise.all rejected on the first, so the playtime,
@@ -3392,7 +3610,7 @@
         step('friends.get', soft(call('friends.get')).then((r) => r && applyFriends(r.snapshot))),
       ]).then(() => { refreshPlaytime(); soft(call('screenshots.list')); D.profiles.forEach((p) => loadInstalled(p.id)); render(); });
     }
-    on('account', (p) => { applyAccount(p.account); refresh(); storeC = null; goldc = null; loadCos(); if (window.__sourBgRecheck) window.__sourBgRecheck(); });
+    on('account', (p) => { applyAccount(p.account); refresh(); window.LIVE_PLAN = null; stQ = []; soft(call('standing.get')).then(applyStanding); storeC = null; goldc = null; D.cosWait = true; loadCos(); if (window.__sourBgRecheck) window.__sourBgRecheck(); });
     // A Gold answer can land minutes after start on a bad line (a couple of minutes), long after settle() stopped
     // asking, so the roster push and the identity push both bring the saved Gold background back too.
     const bgRecheck = () => { if (window.__sourBgRecheck) window.__sourBgRecheck(); };
@@ -3408,29 +3626,42 @@
        like being banned. A ban is blocking and ends in signing out. */
     let stQ = [];
     const goldDay = (t) => { try { return t ? new Date(t).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }) : ''; } catch (e) { return ''; } };
+    const PLAN = { gold_monthly: 'Monthly', gold_yearly: 'Yearly', gold_lifetime: 'Lifetime' };
+    // What this PC last told each account about its Gold: {bought, given: the end date of Gold somebody gave them}.
+    const goldLog = (name, set) => { const m = store.get('goldLog', {}); if (set) { m[name] = set; store.set('goldLog', m); } return m[name] || {}; };
+    // Given Gold never renews, so its last three days get one reminder. Paid plans get none: the launcher can't tell which renew.
+    const giveNudge = () => {
+      const p = window.LIVE_PLAN, me = D.me && D.me.n, g = me ? goldLog(me) : {}, now = Date.now();
+      if (!p || p.lifetime || !g.given || p.expiresAt !== g.given || g.given < now || g.given - now > 3 * 864e5 || stQ.length || S.dialog || S.tour != null || Object.keys(S.runs || {}).length) return;
+      goldLog(me, Object.assign({}, g, { given: 0 }));
+      V.openDlg('goldEnd', { v: 'goldEnding', g: { f: [['Ends', goldDay(p.expiresAt)]] } }); render();
+    };
     const stShow = () => {
       const e = stQ[0];
       if (!e || S.dialog) return;
       const n = e.notice || {};
       if (e.kind === 'gold_granted') {
-        let h = 'Welcome to Sour Gold', sub;
-        if (n.trial) { const code = (/creator code (\S+)/i.exec(n.reason || '') || [])[1], days = n.expiresAt && n.at ? Math.max(1, Math.round((n.expiresAt - n.at) / 864e5)) : 3; sub = 'Your ' + days + '-day trial' + (code ? ' from ' + code : '') + ' ends on ' + goldDay(n.expiresAt) + '.'; }
-        else if (!n.bought) { h = 'You’ve been gifted Sour Gold!'; sub = n.lifetime || !n.expiresAt ? 'It has no end date.' : 'Your Gold will run out on ' + goldDay(n.expiresAt) + '.'; }
-        else sub = n.lifetime || !n.expiresAt ? 'Your plan has no end date.' : 'Your plan will renew on ' + goldDay(n.expiresAt) + '.';
-        V.openDlg('goldWelcome', { st: e, h, s: sub });
+        const src = String(n.source || ''), me = D.me.n, g = goldLog(me), left = n.expiresAt ? Math.max(1, Math.round((n.expiresAt - (n.at || Date.now())) / 864e5)) : 0;
+        // A renewal is a grant too: the second paid one in a row on this PC says so instead of welcoming them again.
+        const v = n.trial ? 'trial' : n.bought ? (g.bought ? 'renewed' : 'bought') : src === 'beta-tester' ? 'beta' : src === 'creator_program' ? 'creator' : 'gifted';
+        const code = (/creator code (\S+)/i.exec(n.reason || '') || [])[1], life = n.lifetime || !n.expiresAt;
+        V.openDlg('goldWelcome', { st: e, v, f: [['Plan', n.bought ? PLAN[n.planId] || '' : ''], ['Code', code], ['Length', n.trial ? left + (left === 1 ? ' day' : ' days') : ''], ['Reason', v === 'gifted' ? n.reason : ''],
+          [n.bought && !life ? 'Paid until' : 'Ends', life ? 'Never' : goldDay(n.expiresAt)]] });
+        goldLog(me, { bought: !!n.bought || !!g.bought, given: !g.bought && (v === 'gifted' || v === 'beta') ? n.expiresAt || 0 : 0 });
       } else if (e.kind === 'gold_lapsed') {
-        const pay = n.cause === 'payment_failed';
-        V.openDlg('goldEnd', { st: e, v: pay ? 'payment' : 'expired', g: pay ? { s: (n.at ? 'Your renewal on ' + goldDay(n.at) + ' was declined' : 'Your last renewal was declined') + ', so Sour Gold has switched off.' } : { s: n.at ? 'Your plan ended on ' + goldDay(n.at) + '.' : 'Your plan has ended.' } });
+        const pay = n.cause === 'payment_failed'; goldLog(D.me.n, {});
+        V.openDlg('goldEnd', { st: e, v: pay ? 'payment' : 'expired', g: { f: [['Ended', goldDay(n.at)]] } });
       } else V.openDlg('standing', { st: e, e });
       render();
     };
     // a notice that could not open because another dialog was up gets another go once that one closes
-    setInterval(stShow, 3000);
+    setInterval(() => { stShow(); giveNudge(); }, 3000);
     const applyStanding = (st) => {
       if (!st || !st.reachable) { if (stQ[0] && stQ[0].blocking) stQ = []; return; }
       const q = [];
       if (st.ban) q.push({ kind: 'ban', blocking: true, ban: st.ban });
       (st.notices || []).forEach((n) => q.push({ kind: n.kind, notice: n, gold: st.gold }));
+      const plan = JSON.stringify(window.LIVE_PLAN || null); window.LIVE_PLAN = st.gold || null; if (plan !== JSON.stringify(window.LIVE_PLAN)) render();
       const showing = S.dialog && S.dialog.st;
       stQ = q;
       if (!showing) stShow();
@@ -3460,6 +3691,8 @@
     S.page = 'home'; S.hasUpdate = false; S.runs = {}; S.popHidden = {};
     // Blank tiles until the folder scan answers with the real screenshots (applyShots).
     D.shots = []; D.shotFolders = ['All']; D.shotsLoading = true;
+    // Placeholders for the widgets until their first answer; an answer that never comes ends in the normal empty state.
+    D.wait = { pt: true, fr: true }; setTimeout(() => { if (D.wait.pt || D.wait.fr) { D.wait = {}; render(); } }, 10000);
     const boot = soft(call('shell.boot')).then((b) => { if (b) { launcherVersion = b.version || ''; applyAccount(b.account); if (b.account && b.account.developer) staff = true; settle(b, 0); } });
     // The Gold check may still be running when the page asks; its "changed" push can land before this page
     // listens, so ask again until the answer is a settled one (at most ~20 s).

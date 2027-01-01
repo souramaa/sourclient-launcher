@@ -15,11 +15,11 @@ fn text(v: &Value) -> String {
     v.as_str().unwrap_or("").to_string()
 }
 
-/// The `helper.launch.prelaunch` answer, built here. `instance` is the install's instance folder.
-pub fn answer(app: &AppHandle, instance: &Path) -> Value {
+/// The `helper.launch.prelaunch` answer, built here. `instance` is the install's instance folder, `profile_id` its profile.
+pub fn answer(app: &AppHandle, instance: &Path, profile_id: &str) -> Value {
     let hub = app.state::<crate::state::StateHub>();
     let mut state = hub.get(&[]).unwrap_or(Value::Null);
-    let Some(profile) = crate::lfacts::active_profile(&state) else {
+    let Some(profile) = crate::profiles::by_id(&state, profile_id).cloned() else {
         return json!({ "ok": false, "error": "The launch lost its profile; press Play again." });
     };
     let accounts = state["accounts"].clone();
@@ -33,7 +33,9 @@ pub fn answer(app: &AppHandle, instance: &Path) -> Value {
         crate::ingame::launch_sync(app, instance.to_path_buf(), &account);
     }
     let mut lines = Vec::new();
-    let modern = crate::coremods::is_modern_forge(&text(&profile["gameVersion"]));
+    let version = text(&profile["gameVersion"]);
+    let modern = crate::coremods::is_modern_forge(&version);
+    let keys = crate::importconv::take_staged_keys(instance, &version); // asked before the seed below brings its own
     if modern {
         if let Some(seeded) = seed_modern_options(instance, &shared_minecraft_dir()) {
             lines.push(seeded);
@@ -41,6 +43,12 @@ pub fn answer(app: &AppHandle, instance: &Path) -> Value {
     }
     if optifine_defaults(instance, !modern) {
         lines.push("Applied SourClient performance defaults (Render Regions on, Smooth FPS off; applied once).".to_string());
+    }
+    if !keys.is_empty() {
+        lines.push(match write_keys(instance, &version, &keys) {
+            Ok(()) => format!("Copied {} keybinds from your other profile.", keys.len()),
+            Err(e) => format!("Could not copy the keybinds from your other profile: {e}"),
+        });
     }
 
     if let Some(list) = state["accounts"].as_array_mut() {
@@ -58,7 +66,6 @@ pub fn answer(app: &AppHandle, instance: &Path) -> Value {
         "lines": lines,
         "token": token,
         "state": state,
-        "profileName": text(&profile["name"]),
     })
 }
 
@@ -79,6 +86,19 @@ fn data_version(file: &Path) -> std::io::Result<i64> {
         .find(|l| l.starts_with("version:"))
         .map(|l| l[8..].trim().parse::<i64>().unwrap_or(0))
         .unwrap_or(0))
+}
+
+/// A new profile's carried keybinds, after every other first-launch default.
+fn write_keys(instance: &Path, version: &str, keys: &[(String, String)]) -> Result<(), String> {
+    let file = instance.join("options.txt");
+    if crate::importconv::era_of_version(version) == crate::importconv::Era::Modern {
+        // Without a version line the game runs its number-to-name key fix over the names and drops the file.
+        let body = if file.is_file() { std::fs::read_to_string(&file).map_err(|e| e.to_string())? } else { String::new() };
+        if !body.lines().any(|l| l.starts_with("version:")) {
+            std::fs::write(&file, format!("version:{}\n{body}", crate::importconv::KEY_FIXES_DONE)).map_err(|e| e.to_string())?;
+        }
+    }
+    crate::imports::set_keys(&file, keys).map(|_| ())
 }
 
 fn write_marker(marker: &Path, body: &str) -> std::io::Result<()> {
@@ -213,6 +233,35 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn a_new_profile_starts_with_the_other_ones_keybinds_and_an_existing_one_keeps_its_own() {
+        use crate::importconv::{stage_keys, take_staged_keys};
+        let (old, new, next) = (temp("keys-old"), temp("keys-new"), temp("keys-next"));
+        std::fs::write(old.join("options.txt"), "fov:0.5\nkey_key.attack:-100\nkey_key.sprint:45\nkey_odd:999\n").unwrap();
+        stage_keys(&old, &new).unwrap();
+        assert!(!new.join("options.txt").exists(), "nothing the first-launch defaults would trip over");
+        stage_keys(&new, &next).unwrap(); // from a profile that was never launched
+
+        let keys = take_staged_keys(&new, "1.21.11");
+        write_keys(&new, "1.21.11", &keys).unwrap();
+        let body = std::fs::read_to_string(new.join("options.txt")).unwrap();
+        assert_eq!(body, "version:1446\nkey_key.attack:key.mouse.left\nkey_key.sprint:key.keyboard.x\n");
+        assert!(take_staged_keys(&new, "1.21.11").is_empty(), "once only");
+
+        let keys = take_staged_keys(&next, "1.8.9");
+        assert!(optifine_defaults(&next, true), "the defaults still see a fresh profile");
+        write_keys(&next, "1.8.9", &keys).unwrap();
+        let body = std::fs::read_to_string(next.join("options.txt")).unwrap();
+        assert!(body.starts_with("maxFps:260\n") && body.ends_with("key_key.attack:-100\nkey_key.sprint:45\nkey_odd:999\n"), "{body}");
+
+        // A profile with keybinds is never written to, whenever they appeared.
+        stage_keys(&old, &new).unwrap();
+        assert!(!new.join("sourclient/new-profile-keybinds.txt").exists());
+        std::fs::write(new.join("sourclient/new-profile-keybinds.txt"), "key_key.attack:30\n").unwrap();
+        assert!(take_staged_keys(&new, "1.21.11").is_empty());
+        assert_eq!(std::fs::read_to_string(old.join("options.txt")).unwrap().lines().count(), 4);
     }
 
     #[test]

@@ -57,10 +57,10 @@ if ! cargo tauri --version >/dev/null 2>&1; then
     cargo install tauri-cli --version '^2' --locked
 fi
 
-# 1.12.2 and 1.20.1 are developer-only test builds: package a copy without them.
+# 1.12.2 and 1.20.1 are developer-only test builds and 26.3 is a beta from the server (betajar.rs): package a copy without them.
 ship="$(mktemp -d)"
 cp -r "$bundled/." "$ship/"
-rm -rf "$ship/sour-forge-1.12.2" "$ship/sour-forge-1.20.1"
+rm -rf "$ship/sour-forge-1.12.2" "$ship/sour-forge-1.20.1" "$ship/sour-fabric-26.3"
 
 # Resources are added for this build only, from wherever bundled-mods lives, so tauri.conf.json stays the
 # Windows build's untouched. The bundler copies them to usr/lib/SourClient/bundled-mods.

@@ -13,7 +13,8 @@ use std::path::Path;
 pub struct Inputs<'a> {
     /// The parsed state.json.
     pub state: &'a Value,
-    pub profile_name: &'a str,
+    /// The one in `state` that is started.
+    pub profile: &'a Value,
     pub version_id: &'a str,
     pub java_exec: &'a str,
     /// The home the launcher runs under - experiment-jvm-flags.txt lives there.
@@ -30,10 +31,7 @@ pub struct Inputs<'a> {
 
 pub fn build(inp: &Inputs) -> Result<Vec<String>, String> {
     let settings = &inp.state["settings"];
-    let profile = inp.state["profiles"]
-        .as_array()
-        .and_then(|list| list.iter().find(|p| profile_name(p) == inp.profile_name))
-        .ok_or_else(|| format!("no profile {}", inp.profile_name))?;
+    let profile = inp.profile;
     let game_version = non_blank(jstr(&profile["gameVersion"]), DEFAULT_GAME_VERSION);
     let data_dir = jpath(inp.data_dir.map(str::to_string).unwrap_or_else(|| jstr(&settings["dataDirectory"])).as_str());
     let game_root = join(&data_dir, "minecraft");
@@ -202,7 +200,7 @@ pub fn shadow_compare(message: &Value) {
     let started = std::time::Instant::now();
     let built = build(&Inputs {
         state: &message["state"],
-        profile_name: profile,
+        profile: message["state"]["profiles"].as_array().and_then(|l| l.iter().find(|p| profile_name(p) == profile)).unwrap_or(&Value::Null),
         version_id: message["version"].as_str().unwrap_or(""),
         java_exec: message["java"].as_str().unwrap_or(""),
         home: &home,
@@ -515,12 +513,15 @@ fn extra_java_args(profile: &Value, version: &str) -> String {
 /// Java 21, which defaults to LEGACY_ZGC.
 fn extra_java_args_for(profile: &Value, version: &str, modern_189: bool, total_ram_mb: u64) -> String {
     let boxed = jstr(&profile["extraJavaArgs"]);
+    // A smaller -Xmx in the box wins over the slider, and Java will not start with SoftMaxHeapSize above -Xmx.
+    let slider = int_or(&profile["maxRamMb"], 4096);
+    let heap_max = boxed_xmx_mb(&boxed).map_or(slider, |mb| mb.min(slider));
     let defaults = || {
         if modern_189 {
-            let heap = zgc_heap(int_or(&profile["maxRamMb"], 4096), int_or(&profile["gcCapMb"], 0), total_ram_mb);
+            let heap = zgc_heap(heap_max, int_or(&profile["gcCapMb"], 0), total_ram_mb);
             return format!("{LEGACY_ZGC} {heap}");
         }
-        let heap = zgc_heap_args(version, int_or(&profile["maxRamMb"], 4096), int_or(&profile["gcCapMb"], 0), total_ram_mb);
+        let heap = zgc_heap_args(version, heap_max, int_or(&profile["gcCapMb"], 0), total_ram_mb);
         if heap.is_empty() { default_args(version).to_string() } else { format!("{} {heap}", default_args(version)) }
     };
     let mut args = if boxed.trim().is_empty() {
@@ -549,7 +550,22 @@ fn extra_java_args_for(profile: &Value, version: &str, modern_189: bool, total_r
     args
 }
 
-/// The args pick a collector: `-XX:\+Use\w*GC\b`.
+/// The last `-Xmx` in the Java arguments box, in MB (Java takes the last one). None when there is none it can read.
+fn boxed_xmx_mb(args: &str) -> Option<i64> {
+    let value = tokenize(args).into_iter().rev().find_map(|t| t.strip_prefix("-Xmx").map(str::to_lowercase))?;
+    let digits = value.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    let n: i64 = digits.parse().ok()?;
+    match &value[digits.len()..] {
+        "" => Some(n >> 20),
+        "k" => Some(n >> 10),
+        "m" => Some(n),
+        "g" => n.checked_mul(1024),
+        "t" => n.checked_mul(1024 * 1024),
+        _ => None,
+    }
+}
+
+/// `choosesCollector`: `-XX:\+Use\w*GC\b`.
 fn chooses_collector(args: &str) -> bool {
     let bytes = args.as_bytes();
     let mut from = 0;
@@ -1184,6 +1200,11 @@ mod tests {
         assert!(extra_java_args(&p(""), "1.21.11").ends_with(zgc));
         assert!(extra_java_args(&p(MODERN_ZGC), "1.21.11").ends_with(zgc));
         assert!(extra_java_args(&p("-Xmx3G"), "1.21.11").ends_with(&format!("{zgc} -Xmx3G")));
+        // On a 16 GB machine the clean-up line is 5/6 of the slider, above a smaller -Xmx: Java refused to start.
+        assert!(extra_java_args_for(&p("-Xmx2G"), "1.21.11", false, 16384).ends_with("-XX:SoftMaxHeapSize=1706M -XX:ZUncommitDelay=30 -Xmx2G"));
+        assert!(extra_java_args_for(&p("-Xmx1024m"), "1.21.11", false, 8000).contains("-XX:SoftMaxHeapSize=853M "));
+        assert!(extra_java_args_for(&p("-Xmx8G"), "1.21.11", false, 16384).contains("-XX:SoftMaxHeapSize=2560M "));
+        assert_eq!((boxed_xmx_mb("-Xmx1G -Xmx3g"), boxed_xmx_mb("-Xmx2147483648"), boxed_xmx_mb("-Xmxlots"), boxed_xmx_mb("-Xss2m")), (Some(3072), Some(2048), None, None));
         assert!(extra_java_args(&p("-XX:+UseZGC -Xms4G"), "1.21.11").ends_with("-XX:+UseZGC -Xms4G"));
         assert!(!extra_java_args(&p(""), "1.20.1").contains("SoftMax"));
         assert_eq!(extra_java_args(&p(OLD_LEGACY_G1_V3), "1.8.9"), LEGACY_G1);
@@ -1213,7 +1234,7 @@ mod tests {
         let threads = spec["threads"].as_u64().map(|t| t as u32).unwrap_or_else(threads);
         let result = build(&Inputs {
             state: &state,
-            profile_name: spec["profile"].as_str().unwrap(),
+            profile: state["profiles"].as_array().unwrap().iter().find(|p| profile_name(p) == spec["profile"].as_str().unwrap()).unwrap(),
             version_id: spec["version"].as_str().unwrap(),
             java_exec: spec["java"].as_str().unwrap(),
             home: &home,

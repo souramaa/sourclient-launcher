@@ -12,6 +12,10 @@ use std::path::{Component, Path, PathBuf};
 
 pub trait Net {
     fn download(&self, url: &str, target: &Path) -> Result<(), String>;
+    /// Whether an installed runtime runs; here so the tests can use a stand-in java.
+    fn starts(&self, java: &Path) -> bool {
+        crate::javasel::starts(java)
+    }
 }
 
 impl Net for Client {
@@ -115,11 +119,12 @@ pub fn ensure_runtime(net: &dyn Net, major: i64, data_dir: &Path, arch: &str, lo
     let marker = home.join(".ready");
     if let Some(java) = find_java(&home) {
         if marker.exists() {
-            return Ok(java);
+            if net.starts(&java) {
+                return Ok(java);
+            }
+            log(format!("Java {major} is damaged and does not start. Downloading it again..."));
         }
     }
-    // A stale or partial install (no marker): start clean, so an interrupted extract cannot leak into a launch.
-    remove_all(&home);
     fs::create_dir_all(&root).map_err(|e| format!("{}: {e}", root.display()))?;
     let (os, ext) = if cfg!(windows) {
         ("windows", "zip")
@@ -167,6 +172,8 @@ pub fn ensure_runtime(net: &dyn Net, major: i64, data_dir: &Path, arch: &str, lo
         }
     }
     fs::rename(&part, &archive).map_err(|e| format!("{}: {e}", archive.display()))?;
+    // A stale, partial or damaged install goes only now, so a failed download never leaves less than there was.
+    remove_all(&home);
     fs::create_dir_all(&home).map_err(|e| format!("{}: {e}", home.display()))?;
     log(format!("Unpacking Java {major} runtime..."));
     let unpacked = if cfg!(windows) { extract_zip(&archive, &home) } else { extract_tar_gz(&archive, &home) };
@@ -276,6 +283,36 @@ mod tests {
             }
             fs::write(target, &self.zip).map_err(|e| e.to_string())
         }
+        fn starts(&self, java: &Path) -> bool {
+            fs::read(java).unwrap() != b"damaged"
+        }
+    }
+
+    /// A runtime with its marker but missing files was used for every launch and never repaired.
+    #[cfg(windows)]
+    #[test]
+    fn a_damaged_runtime_is_downloaded_again() {
+        struct Offline;
+        impl Net for Offline {
+            fn download(&self, _: &str, _: &Path) -> Result<(), String> {
+                Err("offline".into())
+            }
+        }
+        let d = temp("damaged");
+        let net = FakeNet { zip: zip_of(&[("jre/bin/java.exe", b"exe"), ("jre/lib/modules", b"m")]), calls: Mutex::new(vec![]) };
+        let java = ensure_runtime(&net, 25, &d, "x64", &mut |_| {}).unwrap();
+        fs::write(&java, b"damaged").unwrap();
+        fs::remove_file(d.join("runtimes/temurin-25/jre/lib/modules")).unwrap();
+        // The real check refuses it too, and a failed download removes nothing.
+        assert!(!crate::javasel::starts(&java));
+        assert!(ensure_runtime(&Offline, 25, &d, "x64", &mut |_| {}).is_err());
+        assert!(java.exists());
+        let mut lines = vec![];
+        ensure_runtime(&net, 25, &d, "x64", &mut |l| lines.push(l)).unwrap();
+        assert!(lines[0].contains("damaged"), "{lines:?}");
+        assert!(d.join("runtimes/temurin-25/jre/lib/modules").exists());
+        assert_eq!(fs::read(&java).unwrap(), b"exe");
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]

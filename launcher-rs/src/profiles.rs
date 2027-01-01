@@ -107,6 +107,8 @@ pub(crate) struct Outcome {
     /// `profiles.delete`: the removed profile's folder, for `handle` to send to the Recycle Bin. None when another
     /// profile still maps to the same folder (names that differ only in characters `safe` drops).
     pub trash: Option<PathBuf>,
+    /// A toast beside the answer.
+    pub notice: Option<String>,
 }
 
 pub async fn handle(app: &AppHandle, action: &str, request: &Value) -> Option<Result<String, String>> {
@@ -133,15 +135,18 @@ pub async fn handle(app: &AppHandle, action: &str, request: &Value) -> Option<Re
             return Some(Err(e));
         }
     }
+    if let Some(message) = &out.notice {
+        app.state::<crate::PushQueue>().push(app, json!({ "type": "toast", "message": message }));
+    }
     if let Some(file) = &out.reveal {
         if let Err(e) = crate::shots::reveal(file) {
-            app.state::<crate::PushQueue>().push(app, json!({ "type": "toast", "message": format!("Could not open the folder: {e}") }));
+            app.state::<crate::PushQueue>().push(app, json!({ "type": "toast", "message": format!("Couldn’t open the folder: {e}") }));
         }
     }
     if let Some(dir) = &out.open {
         let message = fs::create_dir_all(dir).map_err(|e| java_io(&e, dir)).and_then(|_| open_folder(dir));
         if let Err(e) = message {
-            app.state::<crate::PushQueue>().push(app, json!({ "type": "toast", "message": format!("Could not open the folder: {e}") }));
+            app.state::<crate::PushQueue>().push(app, json!({ "type": "toast", "message": format!("Couldn’t open the folder: {e}") }));
         }
     }
     if let Some(folder) = out.trash.clone() {
@@ -294,7 +299,13 @@ pub(crate) fn run(action: &str, request: &Value, state: &Value, new_id: &dyn Fn(
         }
         "profiles.save" => {
             if let Some(i) = active_index(&profiles, &active_id) {
+                let folder = instance_path(&data_dir, &profiles[i]);
                 let note = save(&mut profiles, i, request, state, &data_dir);
+                if folder.is_dir() && !same_path(&folder, &instance_path(&data_dir, &profiles[i])) {
+                    if let Some(p) = profiles.iter().find(|p| same_path(&instance_path(&data_dir, p), &folder)) {
+                        out.notice = Some(format!("Both profiles used one folder. Its worlds and mods stay with “{}”.", profile_name(p)));
+                    }
+                }
                 active_id = text(&profiles[i]["id"]);
                 changed = true;
                 if let Some(note) = note {
@@ -304,7 +315,10 @@ pub(crate) fn run(action: &str, request: &Value, state: &Value, new_id: &dyn Fn(
             out.rescan_mods = true;
         }
         "profiles.create" => {
-            let mut profile = new_profile(&new_id(), "New Profile");
+            // Never another profile's name: the folder comes from it, so two would share their worlds and mods.
+            let wanted = java_trim(&text(&request["name"])).to_string();
+            let name = free_import_name("", if wanted.is_empty() { "New Profile" } else { &wanted }, &profiles);
+            let mut profile = new_profile(&new_id(), &name);
             // Settings > Game > Default memory: the -Xmx a new profile starts with (the 1 GB floor stays).
             profile["maxRamMb"] = Value::from(crate::settings::default_ram_mb(&state["settings"]));
             active_id = text(&profile["id"]);
@@ -329,7 +343,7 @@ pub(crate) fn run(action: &str, request: &Value, state: &Value, new_id: &dyn Fn(
                     changed = true;
                 }
                 _ => {
-                    reply.insert("error".into(), Value::from("This is your only profile \u{2014} create another one first."));
+                    reply.insert("error".into(), Value::from("This is your only profile. Create another one first."));
                 }
             }
         }
@@ -341,12 +355,12 @@ pub(crate) fn run(action: &str, request: &Value, state: &Value, new_id: &dyn Fn(
             };
             let raw = text_or(request, "data", "");
             let error = match base64::engine::general_purpose::STANDARD.decode(raw.as_bytes()) {
-                Err(_) => Some("Could not save the picture."),
-                Ok(png) if png.len() < 8 || png.len() as u64 > ICON_MAX_BYTES || png[0] != 0x89 || png[1] != b'P' => Some("That picture could not be used."),
+                Err(_) => Some("Couldn’t save the picture."),
+                Ok(png) if png.len() < 8 || png.len() as u64 > ICON_MAX_BYTES || png[0] != 0x89 || png[1] != b'P' => Some("That picture couldn’t be used."),
                 Ok(png) => {
                     let file = icon_path(&data_dir, p);
                     let wrote = file.parent().map(fs::create_dir_all).unwrap_or(Ok(())).and_then(|_| fs::write(&file, &png));
-                    wrote.err().map(|_| "Could not save the picture.")
+                    wrote.err().map(|_| "Couldn’t save the picture.")
                 }
             };
             if let Some(e) = error {
@@ -404,14 +418,20 @@ fn save(profiles: &mut [Value], i: usize, request: &Value, state: &Value, data_d
     let new_name = if name.is_empty() { "New Profile".to_string() } else { name };
     let old_name = profile_name(&profiles[i]);
     if new_name != old_name {
-        match move_for_rename(data_dir, &old_name, &new_name) {
-            Ok(true) => profiles[i]["name"] = Value::from(new_name.clone()),
-            Ok(false) => {
-                note = Some(format!(
-                    "Kept the name \"{old_name}\": a folder for \"{new_name}\" already exists, and renaming onto it would swap this profile's settings for its."
-                ))
+        let others: Vec<PathBuf> = profiles.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, p)| instance_path(data_dir, p)).collect();
+        match move_for_rename(data_dir, &old_name, &new_name, &others) {
+            Ok(true) => {
+                profiles[i]["name"] = Value::from(new_name.clone());
+                // Never played = just made as "New Profile": hours under that name are an earlier profile's
+                if profiles[i]["lastPlayedAt"].as_i64().unwrap_or(0) > 0 && !profiles.iter().any(|p| profile_name(p) == old_name) {
+                    crate::playtime::rename_profile(data_dir, &old_name, &new_name);
+                }
             }
-            Err(e) => note = Some(format!("Kept the name \"{old_name}\": its folder could not be renamed (is Minecraft running from it?). {e}")),
+            Ok(false) => {
+                note = Some(format!("Another profile already uses the name \"{new_name}\" or its folder. Pick another name."))
+            }
+            Err(e) if e == GAME_OPEN => note = Some(e),
+            Err(e) => note = Some(format!("The name wasn’t changed because the profile’s folder couldn’t be renamed. Close anything that uses it and try again. ({e})")),
         }
     }
     let loader = text(&request["loader"]);
@@ -425,7 +445,7 @@ fn save(profiles: &mut [Value], i: usize, request: &Value, state: &Value, data_d
         if !allowed.is_empty() && !allowed.contains(&version) {
             let fallback = if allowed.iter().any(|v| v == CLIENT_VERSION) { CLIENT_VERSION.to_string() } else { allowed[0].clone() };
             let prefix = note.map(|n| format!("{n} ")).unwrap_or_default();
-            note = Some(format!("{prefix}{loader} does not run {version} \u{2014} kept this profile on {fallback}."));
+            note = Some(format!("{prefix}{loader} doesn’t run {version} \u{2014} kept this profile on {fallback}."));
             version = fallback;
         }
         let before = profile_version(&profiles[i]);
@@ -434,10 +454,17 @@ fn save(profiles: &mut [Value], i: usize, request: &Value, state: &Value, data_d
             let instance = instance_path(data_dir, &profiles[i]);
             if let Err(e) = crate::importconv::convert_instance_options(&instance, &version) {
                 let prefix = note.map(|n| format!("{n} ")).unwrap_or_default();
-                note = Some(format!("{prefix}Your key binds could not be converted to {version} ({e})."));
+                note = Some(format!("{prefix}Your key binds couldn’t be converted to {version} ({e})."));
             }
         }
         profiles[i]["gameVersion"] = Value::from(version);
+    }
+    // "Copy keybinds" in the New profile dialog: the profile to copy them from.
+    if let Some(from) = profiles.iter().find(|p| p["id"].is_string() && p["id"] == request["keysFrom"]) {
+        if let Err(e) = crate::importconv::stage_keys(&instance_path(data_dir, from), &instance_path(data_dir, &profiles[i])) {
+            let prefix = note.map(|n| format!("{n} ")).unwrap_or_default();
+            note = Some(format!("{prefix}The keybinds couldn’t be copied ({e})."));
+        }
     }
     let ram = snap_ram(number(&request["ramMb"], max_ram(&profiles[i])));
     profiles[i]["minRamMb"] = Value::from(ram);
@@ -479,20 +506,68 @@ fn save(profiles: &mut [Value], i: usize, request: &Value, state: &Value, data_d
     note
 }
 
-/// Move an instance folder for a rename: Ok(false) = the new name's folder exists (left alone).
-fn move_for_rename(data_dir: &str, old: &str, new: &str) -> Result<bool, String> {
+const GAME_OPEN: &str = "Close the game before you rename this profile.";
+
+/// Ok(false) = the new name's folder belongs to another profile (`others`), also when it isn't on disk yet. A folder no
+/// profile uses is kept beside it as `<name>_old`: refusing there meant a profile could never get an earlier name back.
+/// A folder another profile also uses stays where it is.
+fn move_for_rename(data_dir: &str, old: &str, new: &str, others: &[PathBuf]) -> Result<bool, String> {
     let base = Path::new(data_dir).join("instances");
     let from = base.join(crate::launch::safe(old));
     let to = base.join(crate::launch::safe(new));
-    // Windows paths compare without case.
-    if same_path(&from, &to) || !from.is_dir() {
+    // WindowsPath.equals ignores case.
+    if same_path(&from, &to) {
         return Ok(true);
     }
-    if to.exists() {
+    // On a Mac "PvP" and "pvp" are the same folder: that is this profile's own, not one in the way.
+    let own = same_dir(&from, &to);
+    if !own && others.iter().any(|o| same_path(o, &to) || same_dir(o, &to)) {
         return Ok(false);
     }
-    fs::rename(&from, &to).map_err(|e| format!("{} -> {}: {}", from.display(), to.display(), io_reason(&e)))?;
+    if !from.is_dir() || others.iter().any(|o| same_path(o, &from)) {
+        return Ok(true);
+    }
+    if crate::play::instance_in_use(&from) {
+        return Err(GAME_OPEN.into());
+    }
+    let mut aside = None;
+    if to.exists() && !own {
+        if crate::play::instance_in_use(&to) {
+            return Err(GAME_OPEN.into());
+        }
+        let name = crate::launch::safe(new);
+        let free = (1..).map(|n| base.join(if n == 1 { format!("{name}_old") } else { format!("{name}_old_{n}") }));
+        let kept = free.into_iter().find(|p| !p.exists() && !others.iter().any(|o| same_path(o, p))).expect("an unused name");
+        move_logged(&to, &kept)?;
+        aside = Some(kept);
+    }
+    if let Err(e) = move_logged(&from, &to) {
+        if let Some(kept) = aside {
+            let _ = move_logged(&kept, &to);
+        }
+        return Err(e);
+    }
     Ok(true)
+}
+
+fn move_logged(from: &Path, to: &Path) -> Result<(), String> {
+    let done = fs::rename(from, to).map_err(|e| io_reason(&e));
+    let name = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    crate::log::line(&format!("profile folder {} -> {}: {}", name(from), name(to), done.as_ref().err().map_or("moved", |e| e.as_str())));
+    done
+}
+
+/// Two spellings of one folder on disk. Windows needs no look: `same_path` ignores case there.
+fn same_dir(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        matches!((fs::metadata(a), fs::metadata(b)), (Ok(x), Ok(y)) if (x.dev(), x.ino()) == (y.dev(), y.ino()))
+    }
+    #[cfg(not(unix))]
+    {
+        same_path(a, b)
+    }
 }
 
 fn same_path(a: &Path, b: &Path) -> bool {
@@ -629,7 +704,7 @@ pub(crate) fn data(state: &Value) -> Map<String, Value> {
 fn version_note(forge_versions: &[&str]) -> String {
     let one = forge_versions.len() == 1;
     let forge = format!(
-        "Forge runs on {}{} \u{2014} {} SourClient's mod is built for. Switch the loader to Vanilla to pick another version.",
+        "Forge runs on {}{} \u{2014} {} SourClient’s mod is built for. Switch the loader to Vanilla to pick another version.",
         forge_versions.join(", "),
         if one { " only" } else { "" },
         if one { "that is the version" } else { "those are the versions" }
@@ -899,7 +974,7 @@ fn trash_instance(folder: &Path, keep: bool, minecraft: Option<&Path>) -> Result
     if keep {
         if let Some(mc) = minecraft {
             keep_screenshots(folder, mc)
-                .map_err(|e| format!("The profile was removed, but its folder was kept (screenshots could not be moved: {e})."))?;
+                .map_err(|e| format!("The profile was removed, but its folder was kept (screenshots couldn’t be moved: {e})."))?;
         }
     }
     recycle(folder)
@@ -911,7 +986,7 @@ fn recycle(folder: &Path) -> Result<(), String> {
     crate::shots::win::recycle(&folder.to_string_lossy()).map_err(|e| match e {
         crate::shots::RecycleError::NoBin => "The profile was removed. The folder was kept because its drive has no Recycle Bin.".to_string(),
         crate::shots::RecycleError::Refused => {
-            "The profile was removed. Windows could not move its folder to the Recycle Bin. A file in it may be open.".to_string()
+            "The profile was removed. Windows couldn’t move its folder to the Recycle Bin. A file in it may be open.".to_string()
         }
     })
 }
@@ -939,7 +1014,12 @@ fn icon_data_uri(data_dir: &str, profile: &Value) -> Option<String> {
     Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
 
-/// A profile's name / game version / mod loader / max RAM, with their defaults.
+/// A name can belong to two profiles (before 1.2.17 the New profile dialog allowed it); an id cannot.
+pub(crate) fn by_id<'a>(state: &'a Value, id: &str) -> Option<&'a Value> {
+    state["profiles"].as_array()?.iter().find(|p| !id.is_empty() && text(&p["id"]) == id)
+}
+
+/// `Profile.getName` / `getGameVersion` / `getModLoader` / `getMaxRamMb`.
 pub(crate) fn profile_name(p: &Value) -> String {
     let n = text(&p["name"]);
     if java_blank(&n) {
@@ -1112,6 +1192,25 @@ mod tests {
         let _ = fs::remove_dir_all(&logs);
     }
 
+    /// macOS and Linux let a folder move while the game is in it (the running game lost its worlds and settings).
+    #[test]
+    fn a_profile_whose_game_is_open_is_not_moved() {
+        let data = std::env::temp_dir().join(format!("sour-rename-open-{}", std::process::id()));
+        let dir = data.to_string_lossy().into_owned();
+        let old = data.join("instances").join("Old_one");
+        fs::create_dir_all(&old).unwrap();
+        fs::create_dir_all(data.join("stats")).unwrap();
+        let marker = data.join("stats").join("pending-1-1.tsv");
+        // this test's own process stands in for the game
+        fs::write(&marker, format!("{}\t{}\tOld one\t1.8.9\t{}\tacc\r\n", now_ms(), std::process::id(), old.display())).unwrap();
+        assert_eq!(move_for_rename(&dir, "Old one", "New", &[]), Err(GAME_OPEN.to_string()));
+        assert!(old.is_dir() && !data.join("instances").join("New").exists());
+        fs::remove_file(&marker).unwrap();
+        assert_eq!(move_for_rename(&dir, "Old one", "New", &[]), Ok(true));
+        assert!(!old.exists());
+        let _ = fs::remove_dir_all(&data);
+    }
+
     /// Delete's folder half: a junction inside goes, what it points at stays; screenshots move with clash names;
     /// and a profile sharing the folder keeps it.
     #[cfg(windows)]
@@ -1137,7 +1236,7 @@ mod tests {
 
         unlink_all(&inst).unwrap();
         assert!(!link.exists() && !has_link(&inst));
-        assert!(real.join("World1").join("level.dat").is_file(), "the junction's target must survive");
+        assert!(real.join("World1").join("level.dat").is_file(), "the junction’s target must survive");
         assert_eq!(keep_screenshots(&inst, &mc).unwrap(), 1);
         assert_eq!(fs::read(mc.join("screenshots").join("a.png")).unwrap(), b"old");
         assert_eq!(fs::read(mc.join("screenshots").join("a (2).png")).unwrap(), b"new");
@@ -1213,7 +1312,7 @@ mod tests {
         let d = data(&state(&dir));
         assert_eq!(d["selected"], json!({ "id": "b", "name": "Modern", "version": "1.21.11", "loader": "Fabric", "ramMb": 6144, "fullscreen": false, "jvmArgs": "", "javaMajor": 0, "ownMods": 0, "gcCapMb": 0 }));
         assert_eq!(d["versions"], json!(["1.21.11"]));
-        assert_eq!(d["versionsByLoader"]["Vanilla"], json!([]), "Vanilla is not offered by the picker and no profile holds it");
+        assert_eq!(d["versionsByLoader"]["Vanilla"], json!([]), "Vanilla isn’t offered by the picker and no profile holds it");
         assert_eq!(d["versionsByLoader"]["Forge"], json!(["1.8.9"]));
         assert_eq!(d["loaders"], json!(["Forge", "Fabric"]));
         assert_eq!(d["versionLocked"], json!(true));
@@ -1242,8 +1341,12 @@ mod tests {
         let dir = temp("save");
         fs::create_dir_all(dir.join("instances/Modern/saves")).unwrap();
         let s = state(&dir);
+        fs::create_dir_all(dir.join("stats")).unwrap();
+        let log = dir.join("stats/playtime.tsv");
+        fs::write(&log, "1\t2\tModern\t1.8.9\t\tu\n").unwrap();
         let out = run("profiles.save", &json!({ "name": " Modern 2 ", "loader": "Forge", "version": "1.21.11", "ramMb": 5000.7, "fullscreen": true, "jvmArgs": " -Xss2m ", "javaMajor": 17 }), &s, &id);
-        assert_eq!(out.reply["error"], json!("Forge does not run 1.21.11 \u{2014} kept this profile on 1.8.9."));
+        assert_eq!(out.reply["error"], json!("Forge doesn’t run 1.21.11 \u{2014} kept this profile on 1.8.9."));
+        assert!(fs::read_to_string(&log).unwrap().starts_with("1\t2\tModern 2\t"), "its hours went with the name");
         let (profiles, active) = out.state.unwrap();
         let p = &profiles[1];
         assert_eq!((p["name"].as_str(), p["modLoader"].as_str(), p["gameVersion"].as_str()), (Some("Modern 2"), Some("Forge"), Some("1.8.9")));
@@ -1254,12 +1357,28 @@ mod tests {
         assert_eq!(off.state.unwrap().0[1]["javaMajor"].as_i64(), Some(8));
         assert_eq!((p["extraJavaArgs"].as_str(), p["lastPlayedAt"].as_i64(), active.as_str()), (Some("-Xss2m"), Some(77), "b"));
         assert!(dir.join("instances/Modern_2/saves").is_dir() && !dir.join("instances/Modern").exists(), "the folder went with the name");
-        // Onto a folder that exists: the name is kept.
+        // Onto another profile's folder: the name is kept.
         fs::create_dir_all(dir.join("instances/g")).unwrap();
         let mut s2 = s.clone();
         s2["profiles"] = profiles;
         let out = run("profiles.save", &json!({ "name": "g" }), &s2, &id);
-        assert!(out.reply["error"].as_str().unwrap().starts_with("Kept the name \"Modern 2\": a folder for \"g\" already exists"));
+        assert!(out.reply["error"].as_str().unwrap().starts_with("Another profile already uses the name \"g\""));
+        assert!(dir.join("instances/Modern_2/saves").is_dir() && dir.join("instances/g").is_dir());
+        // Back to its first name while a leftover folder has it: the rename works and the leftover is kept beside it.
+        fs::create_dir_all(dir.join("instances/Modern")).unwrap();
+        fs::write(dir.join("instances/Modern/options.txt"), "left").unwrap();
+        fs::create_dir_all(dir.join("instances/Modern_old")).unwrap();
+        let out = run("profiles.save", &json!({ "name": "Modern" }), &s2, &id);
+        assert!(out.reply.get("error").is_none(), "{:?}", out.reply);
+        assert_eq!(out.state.unwrap().0[1]["name"], json!("Modern"));
+        assert!(dir.join("instances/Modern/saves").is_dir() && !dir.join("instances/Modern_2").exists());
+        assert_eq!(fs::read_to_string(dir.join("instances/Modern_old_2/options.txt")).unwrap(), "left");
+        // "." and "_." are one folder: a live profile's folder is never moved aside.
+        assert_eq!(move_for_rename(&dir.to_string_lossy(), "Modern", ".", &[]), Ok(true));
+        fs::create_dir_all(dir.join("instances/B")).unwrap();
+        let dot = instance_path(&dir.to_string_lossy(), &json!({ "name": "." }));
+        assert_eq!(move_for_rename(&dir.to_string_lossy(), "B", "_.", &[dot.clone()]), Ok(false));
+        assert!(dot.join("saves").is_dir());
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1291,6 +1410,51 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// "Modern" to "modern": on a Mac both spell one folder on disk, which is the profile's own and not one in the way.
+    #[test]
+    fn a_case_only_rename_keeps_the_folder() {
+        let dir = temp("caseonly");
+        let base = dir.join("instances");
+        fs::create_dir_all(base.join("Modern")).unwrap();
+        fs::write(base.join("Modern/options.txt"), "x").unwrap();
+        assert_eq!(move_for_rename(&dir.to_string_lossy(), "Modern", "modern", &[]), Ok(true));
+        assert_eq!(fs::read_to_string(base.join("modern/options.txt")).unwrap(), "x");
+        assert_eq!(fs::read_dir(&base).unwrap().count(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Two profiles of one name shared a folder: 26.3 started on 1.8.9's Java, and a rename took the other's worlds.
+    #[test]
+    fn profiles_never_come_to_share_a_folder() {
+        let dir = temp("dupes");
+        let base = dir.join("instances");
+        let mut s = state(&dir);
+        // Made: a free name, also against a folder name that only looks different.
+        let made = |s: &Value, name: &str| run("profiles.create", &json!({ "name": name }), s, &id).state.unwrap().0[2]["name"].clone();
+        assert_eq!((made(&s, " Modern "), made(&s, "PvP"), made(&s, "")), (json!("Modern 2"), json!("PvP"), json!("New Profile")));
+        s["profiles"][0]["name"] = json!("A B");
+        assert_eq!(made(&s, "A_B"), json!("A_B 2"));
+        // Renamed to a name whose folder isn't on disk yet: still refused.
+        let out = run("profiles.save", &json!({ "name": "A B" }), &s, &id);
+        assert!(out.reply["error"].as_str().unwrap().starts_with("Another profile already uses the name"), "{:?}", out.reply);
+        // Two from an older launcher: the folder stays with the one that isn't renamed, and the player is told.
+        s["profiles"][0]["name"] = json!("Modern");
+        fs::create_dir_all(base.join("Modern/saves/World")).unwrap();
+        let out = run("profiles.save", &json!({ "name": "Fabric" }), &s, &id);
+        assert!(out.reply.get("error").is_none() && out.notice.is_some_and(|n| n.contains("“Modern”")));
+        let after = out.state.unwrap().0;
+        assert_eq!((after[0]["name"].as_str(), after[1]["name"].as_str()), (Some("Modern"), Some("Fabric")));
+        assert!(base.join("Modern/saves/World").is_dir() && !base.join("Fabric").exists());
+        // The launch's lookup tells them apart.
+        assert_eq!((by_id(&s, "b").unwrap()["gameVersion"].as_str(), by_id(&s, "").is_none()), (Some("1.21.11"), true));
+        // An only user of a folder still takes it along, without a notice.
+        s["profiles"] = after;
+        fs::create_dir_all(base.join("Fabric/saves")).unwrap();
+        let out = run("profiles.save", &json!({ "name": "Fabric 2" }), &s, &id);
+        assert!(out.notice.is_none() && base.join("Fabric_2/saves").is_dir());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn create_delete_select_and_the_last_profile_guard() {
         let dir = temp("cds");
@@ -1306,7 +1470,7 @@ mod tests {
         one["profiles"] = profiles;
         one["activeProfileId"] = json!("a");
         let out = run("profiles.delete", &json!({}), &one, &id);
-        assert!(out.state.is_none() && out.reply["error"] == json!("This is your only profile \u{2014} create another one first.") && out.reply["canDelete"] == json!(false));
+        assert!(out.state.is_none() && out.reply["error"] == json!("This is your only profile. Create another one first.") && out.reply["canDelete"] == json!(false));
         let out = run("profiles.select", &json!({ "id": "a" }), &s, &id);
         assert_eq!(out.state.unwrap().1, "a");
         assert!(run("profiles.select", &json!({ "id": "zz" }), &s, &id).state.is_none());
@@ -1320,8 +1484,8 @@ mod tests {
         let png = [0x89u8, b'P', b'N', b'G', 13, 10, 26, 10, 0, 0];
         let b64 = base64::engine::general_purpose::STANDARD.encode(png);
         assert_eq!(run("profiles.setIcon", &json!({ "id": "zz", "data": b64 }), &s, &id).reply, json!({ "error": "That profile no longer exists." }));
-        assert_eq!(run("profiles.setIcon", &json!({ "id": "a", "data": "!!" }), &s, &id).reply, json!({ "error": "Could not save the picture." }));
-        assert_eq!(run("profiles.setIcon", &json!({ "id": "a", "data": "aGVsbG8gd29ybGQ=" }), &s, &id).reply, json!({ "error": "That picture could not be used." }));
+        assert_eq!(run("profiles.setIcon", &json!({ "id": "a", "data": "!!" }), &s, &id).reply, json!({ "error": "Couldn’t save the picture." }));
+        assert_eq!(run("profiles.setIcon", &json!({ "id": "a", "data": "aGVsbG8gd29ybGQ=" }), &s, &id).reply, json!({ "error": "That picture couldn’t be used." }));
         let out = run("profiles.setIcon", &json!({ "id": "a", "data": b64 }), &s, &id);
         assert_eq!(out.reply["profiles"][0]["icon"], json!(format!("data:image/png;base64,{b64}")));
         assert!(out.state.is_none());

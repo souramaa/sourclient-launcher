@@ -154,6 +154,7 @@ impl Proc {
 
 struct Game {
     proc: Proc,
+    profile_id: String,
     profile: String,
     instance: String,
     /// A 1.8.9 launch on Java 21: the marker the mod writes on reaching a menu.
@@ -168,14 +169,14 @@ pub fn pid_alive(pid: u32) -> bool {
 pub fn live_game(app: &AppHandle) -> Option<(String, String)> {
     let newest = with(|c| c.games.iter().rev().find(|g| g.proc.alive()).cloned())?;
     let state = hub_state(app);
-    let version = state["profiles"].as_array().into_iter().flatten()
-        .find(|p| crate::launch::jstr(&p["name"]) == newest.profile)
+    let version = crate::profiles::by_id(&state, &newest.profile_id)
         .map(|p| crate::launch::jstr(&p["gameVersion"]))
         .unwrap_or_default();
     Some((version, newest.instance.clone()))
 }
 
-/// A game this launcher started is still running out of `folder` (or is being launched there).
+/// A game is still running out of `folder`, also one from before this launcher was restarted, or is being launched there.
+/// Ask this before moving or deleting a profile's folder: only Windows refuses that by itself while the game is open.
 pub fn instance_in_use(folder: &std::path::Path) -> bool {
     // Windows paths are case-blind; Linux ones are not.
     #[cfg(windows)]
@@ -184,7 +185,9 @@ pub fn instance_in_use(folder: &std::path::Path) -> bool {
     let norm = |p: &str| crate::launch::jpath(p);
     let want = norm(&folder.to_string_lossy());
     let same = |g: &Game| norm(&g.instance) == want;
-    with(|c| c.games.iter().any(|g| g.proc.alive() && same(g)) || c.launching.as_ref().map_or(false, |g| same(g)))
+    let preparing = |c: &Ctl| c.running && folder.file_name().is_some_and(|f| norm(&f.to_string_lossy()) == norm(&crate::launch::safe(&c.preparing)));
+    with(|c| preparing(c) || c.games.iter().any(|g| g.proc.alive() && same(g)) || c.launching.as_ref().map_or(false, |g| same(g)))
+        || crate::watch::marked_running(folder, &|i| norm(i) == want)
 }
 
 // ---- controller state ---------------------------------------------------------------------------------
@@ -192,6 +195,8 @@ pub fn instance_in_use(folder: &std::path::Path) -> bool {
 #[derive(Default)]
 struct Ctl {
     running: bool,
+    /// The profile the running launch is for.
+    preparing: String,
     /// Bumped by every start, so a launch still unwinding after a cancel cannot clear the NEXT one's flags.
     generation: u64,
     cancel_requested: bool,
@@ -228,13 +233,13 @@ pub fn second_launch_refusal(game_alive: bool, multi_allowed: bool, gold: bool, 
     }
     if !multi_allowed {
         return Some(if gold {
-            "Minecraft is already running. Turn on \"Run more than one game\" in Settings to launch a second window.".into()
+            "Minecraft is already running. Turn on “Run more than one game” in Settings to open a second one.".into()
         } else {
-            "Minecraft is already running. Close it before starting another launch. Running more than one game at once is a Sour Gold perk.".into()
+            "Minecraft is already running. Close it first, or get Sour Gold to play several games at once.".into()
         });
     }
     clashing_profile.map(|name| {
-        format!("\"{name}\" is already running. Duplicate it on the Profiles page and launch the copy — two games cannot share one profile's files.")
+        format!("“{name}” is already running. Duplicate the profile to run it twice.")
     })
 }
 
@@ -410,7 +415,7 @@ pub async fn handle(app: &AppHandle, action: &str, request: &Value) -> Option<Re
                     .map(|g| g.instance.clone())
             });
             match instance {
-                None => json!({ "ok": true, "joined": false, "error": "That game is not running." }),
+                None => json!({ "ok": true, "joined": false, "error": "That game isn’t running." }),
                 Some(dir) => match crate::launch::write_join_request(&dir, &server) {
                     Ok(()) => json!({ "ok": true, "joined": true }),
                     Err(e) => json!({ "ok": true, "joined": false, "error": e }),
@@ -471,6 +476,7 @@ async fn start(app: &AppHandle, server: Option<String>) -> Option<String> {
         ctl.cancelled_at = None;
         ctl.cancelling = false;
         ctl.running = true;
+        ctl.preparing = wanted.to_string();
         ctl.generation += 1;
         ctl.generation
     };
@@ -490,7 +496,7 @@ async fn start(app: &AppHandle, server: Option<String>) -> Option<String> {
                 // still the cancel the person asked for.
                 Err(Stop::Failed(_)) if with(|c| c.cancel_requested) => emit(&app, 0.0, Some("Launch cancelled"), false),
                 Err(Stop::Failed(detail)) => {
-                    crate::slog!("[play] launch {generation} failed");
+                    crate::slog!("[play] launch {generation} failed: {detail}");
                     push(&app, error_body(detail));
                 }
             }
@@ -538,7 +544,7 @@ fn install(app: &AppHandle) -> Result<(String, Value), Stop> {
         crate::run::Installed::Declined => {
             abort_if_cancelled()?;
             // The step's own reason is already in the launch log.
-            Err(Stop::Failed("Could not prepare the game files. Check the launch log for details.".into()))
+            Err(Stop::Failed("Couldn’t prepare the game files. Check the launch log for details.".into()))
         }
     }
 }
@@ -560,16 +566,16 @@ fn run(app: &AppHandle) -> Result<(), Stop> {
         crate::run::Launched::Started(s) => s,
         crate::run::Launched::Failed(why) => return Err(Stop::Failed(why)),
         crate::run::Launched::Declined => {
-            return Err(Stop::Failed("Could not start Minecraft. Check the launch log for details.".into()));
+            return Err(Stop::Failed("Couldn’t start Minecraft. Check the launch log for details.".into()));
         }
     };
     let instance = crate::launch::jstr(&s.adopt["instance"]);
     let game_log = crate::launch::jstr(&s.adopt["logFile"]);
     let modern_ready = (s.adopt["modern189"] == true).then(|| std::path::PathBuf::from(crate::launch::jstr(&s.adopt["readyStateFile"])));
-    let (pid, profile) = (s.pid, s.profile_name);
+    let (pid, profile_id, profile) = (s.pid, s.profile_id, s.profile_name);
     // Adopted at once, so a cancel arriving now can find it and kill it instead of leaking a running game.
     let proc = Proc::open(pid).ok_or_else(|| Stop::Failed(format!("Minecraft (PID {pid}) ended before it could be watched.")))?;
-    let game = Arc::new(Game { proc, profile, instance: instance.clone(), modern_ready });
+    let game = Arc::new(Game { proc, profile_id, profile, instance: instance.clone(), modern_ready });
     let cancelled = with(|c| {
         c.launching = Some(game.clone());
         c.cancel_requested
@@ -579,7 +585,7 @@ fn run(app: &AppHandle) -> Result<(), Stop> {
         return Err(Stop::Cancelled);
     }
     // The track job before the roster: it is what will say the playtime row is written.
-    let track = rust_track(app, pid, &game.profile, &instance);
+    let track = rust_track(app, pid, &game.profile_id, &game.profile, &instance);
     with(|c| {
         c.games.push(game.clone());
         c.launching = None;
@@ -609,12 +615,12 @@ fn run(app: &AppHandle) -> Result<(), Stop> {
 
 /// The track job: the profile's last-played time, and the
 /// playtime watch (watch.rs) on its own thread. The receiver hears once the session row is written.
-fn rust_track(app: &AppHandle, pid: u32, profile_name: &str, instance: &str) -> mpsc::Receiver<Value> {
+fn rust_track(app: &AppHandle, pid: u32, profile_id: &str, profile_name: &str, instance: &str) -> mpsc::Receiver<Value> {
     let state = hub_state(app);
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
     let profiles = state["profiles"].as_array().cloned().unwrap_or_default();
     let mut version = String::new();
-    if let Some(i) = profiles.iter().position(|p| crate::launch::jstr(&p["name"]) == profile_name) {
+    if let Some(i) = profiles.iter().position(|p| crate::launch::jstr(&p["id"]) == profile_id) {
         version = crate::launch::jstr(&profiles[i]["gameVersion"]);
         let path = vec!["profiles".to_string(), i.to_string(), "lastPlayedAt".to_string()];
         let _ = tauri::async_runtime::block_on(crate::actions::set_many(app, vec![(path, json!(now))]));
@@ -678,11 +684,11 @@ fn watch(app: &AppHandle, game: Arc<Game>, track: mpsc::Receiver<Value>) {
     // Before gamesEnded, so a "close the launcher when games end" setting does not close the one that relaunches.
     if take_restart_request(&game.instance) {
         crate::slog!("[play] game pid {} asked for a restart - launching {:?} again", game.proc.pid, game.profile);
-        match relaunch(app, &game.profile) {
+        match relaunch(app, &game.profile_id) {
             None => return,
             Some(why) => {
                 crate::slog!("[play] restart refused: {why}");
-                push(app, error_body(&format!("Minecraft closed to restart, but could not start again: {why}")));
+                push(app, error_body(&format!("Minecraft closed to restart, but couldn’t start again: {why}")));
             }
         }
     }
@@ -720,18 +726,17 @@ fn take_restart_request(instance: &str) -> bool {
     existed && fresh
 }
 
-/// Plays `profile` again: makes it the active profile if the launcher moved on, then the Play button's own start.
+/// Plays the profile with this id again: makes it the active profile if the launcher moved on, then the Play button's own start.
 /// None = started, else why not.
-fn relaunch(app: &AppHandle, profile: &str) -> Option<String> {
+fn relaunch(app: &AppHandle, id: &str) -> Option<String> {
     let state = hub_state(app);
     let active = state["activeProfileId"].as_str().unwrap_or("");
-    let id = state["profiles"].as_array().and_then(|l| l.iter().find(|p| p["name"].as_str() == Some(profile))).and_then(|p| p["id"].as_str());
-    match id {
-        None => return Some(format!("the profile \"{profile}\" is gone")),
-        Some(id) if id != active => {
+    match crate::profiles::by_id(&state, id) {
+        None => return Some("the profile is gone".into()),
+        Some(p) if id != active => {
             let set = vec![(vec!["activeProfileId".to_string()], json!(id))];
             if let Err(e) = tauri::async_runtime::block_on(crate::actions::set_many(app, set)) {
-                return Some(format!("could not select \"{profile}\": {e}"));
+                return Some(format!("couldn’t select \"{}\": {e}", crate::profiles::profile_name(p)));
             }
         }
         Some(_) => {}
@@ -772,7 +777,7 @@ fn fall_back_from_java21_if_it_crashed(app: &AppHandle, game: &Game, ready: &std
     let changes: Vec<(Vec<String>, Value)> = profiles
         .iter()
         .enumerate()
-        .filter(|(_, p)| crate::launch::jstr(&p["name"]) == game.profile)
+        .filter(|(_, p)| crate::launch::jstr(&p["id"]) == game.profile_id)
         .map(|(i, _)| (vec!["profiles".to_string(), i.to_string(), "javaMajor".to_string()], json!(crate::java189::JAVA8)))
         .collect();
     if let Err(e) = tauri::async_runtime::block_on(crate::actions::set_many(app, changes)) {
@@ -799,7 +804,7 @@ fn fall_back_from_threatengl_if_it_crashed(app: &AppHandle, game: &Game) {
         "{}: the graphics driver has no OpenGL 4.6 (exit {code}); ThreatenGL left out of this profile from now on.", game.profile)]);
     let mut body = serde_json::Map::new();
     body.insert("status".into(), json!(format!(
-        "Minecraft could not start because your graphics driver does not support OpenGL 4.6, which the ThreatenGL          speed mod asks for. {} now starts without it. Press Play again.", game.profile)));
+        "Minecraft couldn’t start because your graphics driver doesn’t support OpenGL 4.6, which the ThreatenGL          speed mod asks for. {} now starts without it. Press Play again.", game.profile)));
     push(app, payload("launch.notice", body));
 }
 
@@ -864,8 +869,8 @@ status = Ready
         std::fs::write(&file, "requested").unwrap();
         let old = std::time::SystemTime::now() - Duration::from_secs(600);
         std::fs::File::options().write(true).open(&file).unwrap().set_modified(old).unwrap();
-        assert!(!take_restart_request(&instance), "a leftover from long ago is not a restart");
-        assert!(!file.exists(), "but it is cleared");
+        assert!(!take_restart_request(&instance), "a leftover from long ago isn’t a restart");
+        assert!(!file.exists(), "but it’s cleared");
         assert!(!take_restart_request(""));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -883,15 +888,15 @@ status = Ready
         assert_eq!(second_launch_refusal(false, false, false, None), None);
         assert_eq!(
             second_launch_refusal(true, false, false, None).unwrap(),
-            "Minecraft is already running. Close it before starting another launch. Running more than one game at once is a Sour Gold perk."
+            "Minecraft is already running. Close it first, or get Sour Gold to play several games at once."
         );
         assert_eq!(
             second_launch_refusal(true, false, true, Some("g")).unwrap(),
-            "Minecraft is already running. Turn on \"Run more than one game\" in Settings to launch a second window."
+            "Minecraft is already running. Turn on “Run more than one game” in Settings to open a second one."
         );
         assert_eq!(
             second_launch_refusal(true, true, true, Some("Skyblock")).unwrap(),
-            "\"Skyblock\" is already running. Duplicate it on the Profiles page and launch the copy — two games cannot share one profile's files."
+            "“Skyblock” is already running. Duplicate the profile to run it twice."
         );
         assert_eq!(second_launch_refusal(true, true, true, None), None);
     }

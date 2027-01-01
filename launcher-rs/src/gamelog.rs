@@ -98,7 +98,7 @@ pub async fn handle(_app: &AppHandle, action: &str, request: &Value) -> Option<R
         // One earlier log, read like a live one. A big file opens on its last TAIL bytes.
         let (root, _) = instances_root(_app);
         let Some(path) = checked_path(&root, request["path"].as_str().unwrap_or("")) else {
-            return Some(Ok(json!({ "ok": false, "error": "That log could not be found." }).to_string()));
+            return Some(Ok(json!({ "ok": false, "error": "That log couldn’t be found." }).to_string()));
         };
         let from = request["from"].as_u64();
         let answer = tauri::async_runtime::spawn_blocking(move || {
@@ -119,7 +119,7 @@ pub async fn handle(_app: &AppHandle, action: &str, request: &Value) -> Option<R
     if action == "gamelog.save" {
         // Download: the whole log file, to where the player picks.
         let Some((log, profile)) = target(_app, request) else {
-            return Some(Ok(json!({ "ok": false, "error": "This game's log is no longer open." }).to_string()));
+            return Some(Ok(json!({ "ok": false, "error": "This game’s log is no longer open." }).to_string()));
         };
         let owner = crate::shots::owner(_app);
         let answer = tauri::async_runtime::spawn_blocking(move || save_copy(owner, &log, &profile)).await.unwrap_or_else(|e| Err(e.to_string()));
@@ -133,7 +133,7 @@ pub async fn handle(_app: &AppHandle, action: &str, request: &Value) -> Option<R
     if action == "gamelog.folder" {
         // Open folder: the instance's logs folder, where every older log is kept.
         let Some(dir) = target(_app, request).and_then(|(log, _)| log.parent().map(PathBuf::from)) else {
-            return Some(Ok(json!({ "ok": false, "error": "This game's log is no longer open." }).to_string()));
+            return Some(Ok(json!({ "ok": false, "error": "This game’s log is no longer open." }).to_string()));
         };
         return Some(Ok(match crate::profiles::open_folder(&dir) {
             Ok(()) => json!({ "ok": true }),
@@ -147,7 +147,7 @@ pub async fn handle(_app: &AppHandle, action: &str, request: &Value) -> Option<R
     let pid = request["pid"].as_u64().unwrap_or(0) as u32;
     let from = request["from"].as_u64().unwrap_or(0);
     let Some((log, profile)) = with(|g| g.get(&pid).map(|w| (w.log.clone(), w.profile.clone()))) else {
-        return Some(Ok(json!({ "ok": false, "error": "This game's log is no longer open." }).to_string()));
+        return Some(Ok(json!({ "ok": false, "error": "This game’s log is no longer open." }).to_string()));
     };
     let alive = crate::play::pid_alive(pid);
     let answer = tauri::async_runtime::spawn_blocking(move || read_from(&log, from)).await.unwrap_or_else(|e| Err(e.to_string()));
@@ -261,14 +261,14 @@ fn save_copy(owner: isize, log: &PathBuf, profile: &str) -> Result<Option<String
         let Some(dest) = crate::shots::win::save_file(owner, "Save the game log", &save_name(profile, &stamp), start.as_deref(), "txt", "Text files")? else {
             return Ok(None);
         };
-        let text = std::fs::read(log).map_err(|e| format!("Could not save the log: {e}"))?;
-        std::fs::write(&dest, redact(&String::from_utf8_lossy(&text))).map_err(|e| format!("Could not save the log: {e}"))?;
+        let text = std::fs::read(log).map_err(|e| format!("Couldn’t save the log: {e}"))?;
+        std::fs::write(&dest, redact(&String::from_utf8_lossy(&text))).map_err(|e| format!("Couldn’t save the log: {e}"))?;
         Ok(Some(dest))
     }
     #[cfg(not(windows))]
     {
         let _ = (owner, log, profile);
-        Err("Saving the log is not available here yet.".into())
+        Err("Saving the log isn’t available here yet.".into())
     }
 }
 
@@ -453,7 +453,7 @@ pub fn combine(instance: &std::path::Path, launch_log: &std::path::Path, started
     block.push_str(&format!("\n######## SourClient launcher, this launch (added after the game closed, exit code {code}) ########\n"));
     block.push_str("######## launcher-shell.log, from Play ########\n");
     block.push_str(if shell.trim().is_empty() { "(nothing)\n" } else { &shell });
-    block.push_str(&format!("######## game output that is not above ({}) ########\n", launch_log.display()));
+    block.push_str(&format!("######## game output that isn’t above ({}) ########\n", launch_log.display()));
     block.push_str(if missing.is_empty() { "(nothing)\n" } else { &missing });
     block.push_str("######## end of launcher lines ########\n");
     match std::fs::OpenOptions::new().append(true).open(&latest).and_then(|mut f| std::io::Write::write_all(&mut f, block.as_bytes())) {

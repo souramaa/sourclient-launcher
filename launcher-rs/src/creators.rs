@@ -107,6 +107,11 @@ pub fn member(answer: Option<(u32, Value)>) -> Option<Value> {
     answer.filter(|(s, _)| *s == 200).map(|(_, mut b)| b["member"].take()).filter(Value::is_object)
 }
 
+/// The partner pages shared with this account, out of the same answer. An older backend sends none.
+pub fn shared(answer: &Option<(u32, Value)>) -> Vec<Value> {
+    answer.as_ref().filter(|(s, _)| *s == 200).and_then(|(_, b)| b["shared"].as_array().cloned()).unwrap_or_default()
+}
+
 /// readCreators: /creators/me, then /creators/mine only if me answered 200, as one push. Somebody who owns a code may
 /// be in the Creator Program, and `program` is their own page (the Creator tab).
 async fn read(app: &AppHandle, account: &Value, kind: &str, extra: Option<Map<String, Value>>) -> Value {
@@ -115,10 +120,15 @@ async fn read(app: &AppHandle, account: &Value, kind: &str, extra: Option<Map<St
         Some(_) => call(app, "/creators/mine", None).await.filter(|(s, _)| *s == 200).and_then(|(_, b)| b["codes"].as_array().cloned()).unwrap_or_default(),
         None => Vec::new(),
     };
-    let program = if mine.is_empty() { None } else { member(call(app, "/creators/program/me", None).await) };
+    let own = if me.is_some() { call(app, "/creators/program/me", None).await } else { None };
+    let shared = shared(&own);
+    let program = if mine.is_empty() { None } else { member(own) };
     let mut out = payload(kind, Some(account), me.as_ref(), mine);
     if let Some(program) = program {
         out["program"] = program;
+    }
+    if !shared.is_empty() {
+        out["shared"] = json!(shared);
     }
     if let Some(me) = &me {
         let list = seen_list(app);
@@ -284,5 +294,12 @@ mod tests {
         let keys: Vec<&String> = p.as_object().unwrap().keys().collect();
         assert_eq!(keys, ["type", "name", "hidden", "me", "mine"]);
         assert_eq!(payload("creators", None, None, vec![]), json!({ "type": "creators", "name": "", "hidden": true, "mine": [] }));
+    }
+
+    #[test]
+    fn shared_pages() {
+        let page = json!({ "member": null, "shared": [{ "code": "TEAM" }] });
+        assert_eq!(shared(&Some((200, page.clone()))), vec![json!({ "code": "TEAM" })], "somebody who is not a member still gets the page");
+        assert!(shared(&Some((401, page))).is_empty() && shared(&Some((200, json!({ "member": null })))).is_empty() && shared(&None).is_empty());
     }
 }

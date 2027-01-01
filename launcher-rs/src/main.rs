@@ -165,7 +165,7 @@ async fn window_action(window: &WebviewWindow, action: &str, request: &Value) ->
         // macOS: the page's scale, so the red/yellow/green buttons sit centred on its top bar (maclights.rs).
         "window.macLights" => {
             maclights::set_scale(window, request.get("scale").and_then(Value::as_f64).unwrap_or(0.0));
-            ok()
+            Ok(json!({ "ok": true, "fullscreen": window.is_fullscreen().unwrap_or(false) }).to_string())
         }
         "window.state" => {
             let maximized = window.is_maximized().map_err(fail)?;
@@ -438,7 +438,9 @@ fn install_window_events(window: &WebviewWindow) {
                 queue.push(handle.app_handle(), json!({ "type": "window", "maximized": now }));
             }
         }
+        tauri::WindowEvent::Focused(false) | tauri::WindowEvent::ScaleFactorChanged { .. } | tauri::WindowEvent::ThemeChanged(_) => maclights::apply(&handle),
         tauri::WindowEvent::Focused(true) => {
+            maclights::apply(&handle);
             // A focused window is on screen: never leave its page with rendering paused (shell::memory_low).
             shell::memory_low(&handle, false);
             shell::user_brought_back(handle.app_handle())

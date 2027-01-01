@@ -268,7 +268,7 @@ mod tests {
         let apps = d.0.join("Applications");
         let installed = apps.join(APP_NAME);
         app(&installed, BUNDLE_ID, "1.2.13");
-        let new = dmg(&d.0, "1.3.0", BUNDLE_ID, "1.3.0", |_| {});
+        let new = dmg(&d.0, "1.3.4", BUNDLE_ID, "1.3.4", |_| {});
         assert!(replace(&new, &installed, 1, &Watch { refuse: true, ..Default::default() }).is_err());
         assert_eq!(plist(&installed, "CFBundleShortVersionString").unwrap(), "1.2.13");
         assert_eq!(left_over(&apps), Vec::<String>::new());

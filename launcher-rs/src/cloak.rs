@@ -71,6 +71,8 @@ pub struct Item {
     pub category: Option<String>,
     pub model: Option<String>,
     pub standing: Option<String>,
+    /// When the store got it (ISO UTC, so text order is time order).
+    pub added: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -151,7 +153,33 @@ pub fn parse_art(raw: &Value) -> Option<Art> {
     Some(Art { gif, face, face_gif, sha256: sha })
 }
 
-/// The catalogue's item list. Rows without an id are kept (a null id never matches).
+/// Looks to try before they go on the store: `~/.sourclient/test-models.json`, `{"<item id>": "<model>"}`. Looked for only
+/// where `dev-features.txt` has the line `test_models`.
+pub fn test_models(home: &Path) -> Option<Map<String, Value>> {
+    if !crate::registry::dev_feature(home, "test_models") {
+        return None;
+    }
+    match serde_json::from_str(&std::fs::read_to_string(home.join(".sourclient").join("test-models.json")).ok()?) {
+        Ok(Value::Object(m)) if !m.is_empty() => Some(m),
+        _ => None,
+    }
+}
+
+/// The catalogue with those models swapped in; every other byte stays, because the game reads it with a plain scanner.
+pub fn with_test_models(body: String, test: Option<&Map<String, Value>>) -> String {
+    let Some(test) = test else { return body };
+    let rows = serde_json::from_str::<Value>(&body).unwrap_or(Value::Null);
+    let mut out = body;
+    for row in rows["items"].as_array().into_iter().flatten() {
+        let (Some(id), Some(old)) = (row["id"].as_str(), row["model"].as_str()) else { continue };
+        if let Some(new) = test.get(id).and_then(Value::as_str) {
+            out = out.replacen(&format!("\"model\":{}", Value::from(old)), &format!("\"model\":{}", Value::from(new)), 1);
+        }
+    }
+    out
+}
+
+/// `fetchCatalog`'s item list. Rows without an id are kept as Java keeps them (id null never matches).
 pub fn parse_catalog(body: &str) -> Vec<Item> {
     let Ok(parsed) = serde_json::from_str::<Value>(body) else { return Vec::new() };
     let Some(items) = parsed["items"].as_array() else { return Vec::new() };
@@ -169,6 +197,7 @@ pub fn parse_catalog(body: &str) -> Vec<Item> {
             category: jstring(&row["category"]),
             model: jstring(&row["model"]),
             standing: jstring(&row["standing"]),
+            added: jstring(&row["added"]).unwrap_or_default(),
         })
         .collect()
 }
@@ -278,7 +307,11 @@ pub fn cloak_view(cos: &Value, gold: bool, catalog: &[Item], lib_dir: &Path) -> 
         .iter()
         .map(|(_, p)| {
             let path = p.to_string_lossy().into_owned();
-            json!({ "path": path, "name": files::file_name(p), "url": files::file_url(&path), "active": files::same_path(&path, &selected) })
+            let mut row = json!({ "path": path, "name": files::file_name(p), "url": files::file_url(&path), "active": files::same_path(&path, &selected) });
+            if let Some(at) = cos["cloakTransforms"][path.as_str()].as_array().filter(|t| t.len() == 3) {
+                row["at"] = json!(at);
+            }
+            row
         })
         .collect();
     out.insert("count".into(), json!(library.len()));
@@ -363,6 +396,14 @@ pub fn gold_view(cos: &Value, gold: bool, standing: &str, colour: &str, edge: &s
     Value::Object(out)
 }
 
+/// The four newest items on sale (Home's News), ordered as the website's Latest row: a tie keeps the later row first.
+fn newest(catalog: &[Item]) -> Vec<&Item> {
+    let mut list: Vec<&Item> = catalog.iter().rev().filter(|i| i.on_sale && !i.is_free() && i.price_cents > 0 && !i.added.is_empty() && (i.is_store_cloak() || ACCESSORY_TYPES.contains(&i.kind.as_str()))).collect();
+    list.sort_by(|a, b| b.added.cmp(&a.added));
+    list.truncate(4);
+    list
+}
+
 /// `storeCloakData` minus the background face fetch: (payload, items whose face is not on disk yet).
 pub fn store_view(cos: &Value, catalog: &[Item], owns: &dyn Fn(&str) -> bool, owned: Option<&Owned>, data: &Path, base: &str, lean: bool) -> (Value, Vec<Item>) {
     let art_url = |p: &str| if base.is_empty() { Value::Null } else { json!(format!("{base}{p}")) };
@@ -400,6 +441,10 @@ pub fn store_view(cos: &Value, catalog: &[Item], owns: &dyn Fn(&str) -> bool, ow
     out.insert("owned".into(), Value::Array(mine));
     out.insert("shop".into(), Value::Array(shop));
     out.insert("open".into(), json!(open));
+    out.insert("fresh".into(), Value::Array(newest(catalog).into_iter().map(|i| {
+        let face = i.art.as_ref().and_then(|a| a.face.as_deref()).map(art_url).unwrap_or(Value::Null);
+        json!({ "id": i.id, "name": i.name, "type": i.kind, "face": face })
+    }).collect()));
     let mut acc = Map::new();
     let mut acc_worn = Map::new();
     for kind in ACCESSORY_TYPES {
@@ -548,7 +593,7 @@ fn cape_payload(c: &Cloaks, data: &Path, catalog: &[Item], notes: &mut Vec<Strin
                 out.insert("cape".into(), json!(uri(&atlas)));
                 out.insert("capeName".into(), json!(files::gold_name(path)));
             }
-            None => notes.push("That Gold cloak could not be read.".into()),
+            None => notes.push("That Gold cloak couldn’t be read.".into()),
         }
         return out;
     }
@@ -567,7 +612,7 @@ fn cape_payload(c: &Cloaks, data: &Path, catalog: &[Item], notes: &mut Vec<Strin
         return out;
     }
     let Some(art) = cloak_art(c, path) else {
-        notes.push("That cloak image could not be read.".into());
+        notes.push("That cloak image couldn’t be read.".into());
         return out;
     };
     let matte = img::average_colour(&art);
@@ -662,7 +707,7 @@ pub async fn handle(app: &AppHandle, action: &str, r: &Value) -> Option<Result<S
         "cloak.openFolder" => {
             let dir = files::source_dir(&data_dir(app));
             if let Err(e) = std::fs::create_dir_all(&dir).map_err(|e| e.to_string()).and_then(|_| crate::profiles::open_folder(&dir)) {
-                toast(app, &format!("Could not open that folder: {e}"));
+                toast(app, &format!("Couldn’t open that folder: {e}"));
             }
             return Some(Ok(ok));
         }
@@ -674,7 +719,7 @@ pub async fn handle(app: &AppHandle, action: &str, r: &Value) -> Option<Result<S
             let (design, colour, edge) = (sval(r, "design", ""), sval(r, "colour", ""), sval(r, "edge", ""));
             let id = files::gold_id(&design, &colour, &edge);
             if files::gold_parse(&id).is_none() {
-                return Some(Ok(refused(app, "That cloak does not exist.").await));
+                return Some(Ok(refused(app, "That cloak doesn’t exist.").await));
             }
             let (gold, standing) = gold_and_standing(app).await;
             if !files::colour_allowed(&colour, gold, &standing) {
@@ -712,15 +757,15 @@ pub async fn handle(app: &AppHandle, action: &str, r: &Value) -> Option<Result<S
         }
         "storecloak.equip" => {
             let item_id = sval(r, "id", "");
-            let Some(item) = store_item(app, &item_id) else { return Some(Ok(refused(app, "That cloak is not in the store.").await)) };
+            let Some(item) = store_item(app, &item_id) else { return Some(Ok(refused(app, "That cloak isn’t in the store.").await)) };
             if !owns(app, &item_id) {
-                return Some(Ok(refused(app, "You do not own that cloak.").await));
+                return Some(Ok(refused(app, "You don’t own this cloak.").await));
             }
             let a = app.clone();
             let id = item_id.clone();
             tauri::async_runtime::spawn(async move {
                 if !ensure_store_art(&a, &item).await {
-                    toast(&a, "That cloak could not be downloaded. Check your connection and try again.");
+                    toast(&a, "That cloak couldn’t be downloaded. Check your connection and try again.");
                     return;
                 }
                 let mut cos = cosmetics(&a);
@@ -762,12 +807,12 @@ pub async fn handle(app: &AppHandle, action: &str, r: &Value) -> Option<Result<S
                 return Some(Ok(with_error(store_data(app, true), "Unknown cosmetic slot.")));
             }
             if item.as_deref().is_some_and(|i| !owns(app, i)) {
-                return Some(Ok(with_error(store_data(app, true), "You do not own that.")));
+                return Some(Ok(with_error(store_data(app, true), "You don’t own this cosmetic.")));
             }
             let a = app.clone();
             tauri::async_runtime::spawn(async move {
                 match entitlements_post(&a, "equip", equip_body(&kind, item.as_deref())).await {
-                    None => toast(&a, "That change could not be saved. Check you are signed in and online."),
+                    None => toast(&a, "That change couldn’t be saved. Check you’re signed in and online."),
                     Some(result) => {
                         *a.state::<Cloaks>().owned.lock().unwrap() = Some(result);
                         push_store(&a, true);
@@ -785,7 +830,7 @@ pub async fn handle(app: &AppHandle, action: &str, r: &Value) -> Option<Result<S
             let a = app.clone();
             tauri::async_runtime::spawn(async move {
                 match entitlements_post(&a, "fit", fit_body(&kind, fit)).await {
-                    None => toast(&a, "That fit could not be saved. Check you are signed in and online."),
+                    None => toast(&a, "That fit couldn’t be saved. Check you’re signed in and online."),
                     Some(result) => {
                         *a.state::<Cloaks>().owned.lock().unwrap() = Some(result);
                         push_store(&a, true);
@@ -793,6 +838,19 @@ pub async fn handle(app: &AppHandle, action: &str, r: &Value) -> Option<Result<S
                 }
             });
             return Some(Ok(ok));
+        }
+        // You > Logo mark. Always asked fresh: only the full entitlements answer says which roles the account has.
+        "cloak.marks" => mark_data(app).await.unwrap_or_else(|| json!({ "error": "Couldn’t load your logo marks. Check your connection and try again." })),
+        "cloak.markPick" => {
+            let id = sval(r, "id", "");
+            let saved = match account_uuid(app) {
+                Some(uuid) if cosmetic_word(&id) => entitlements_post(app, "name-color", json!({ "colorId": id }).to_string()).await.map(|_| uuid),
+                _ => None,
+            };
+            let Some(uuid) = saved else { return Some(Ok(json!({ "error": "Couldn’t change your logo mark. Try again." }).to_string())) };
+            crate::ingame::picked_mark_here(&data_dir(app), &uuid);
+            crate::friends::refresh_own_badge(app, &uuid);
+            mark_data(app).await.unwrap_or_else(|| json!({ "ok": true, "equipped": id, "explicit": true }))
         }
         "storecloak.models" => {
             // The model text of the owned accessories named (see `lean`): { models: { id: { mv, model } } }.
@@ -950,7 +1008,7 @@ async fn upload(app: &AppHandle, name: &str, encoded: &str) -> Result<(), String
     if files::blank(encoded) {
         return Err("That file came through empty.".into());
     }
-    let bytes = base64::engine::general_purpose::STANDARD.decode(encoded.trim()).map_err(|_| "That file could not be read.".to_string())?;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(encoded.trim()).map_err(|_| "That file couldn’t be read.".to_string())?;
     let scratch = std::env::temp_dir().join(format!("sour-cloak-{}-{}", std::process::id(), now_ms()));
     let result = (|| {
         std::fs::create_dir_all(&scratch).map_err(|e| e.to_string())?;
@@ -959,12 +1017,12 @@ async fn upload(app: &AppHandle, name: &str, encoded: &str) -> Result<(), String
         files::store_source(&data_dir(app), &file, now_ms())
     })();
     let _ = std::fs::remove_dir_all(&scratch);
-    let (stored, already) = result.map_err(|e| format!("Could not store cloak image: {e}"))?;
+    let (stored, already) = result.map_err(|e| format!("Couldn’t store cloak image: {e}"))?;
     if already {
         push(app, json!({
             "type": "cloak.notice",
             "title": "That cloak is already added",
-            "message": format!("\u{201c}{}\u{201d} is already in your library, so it has not been added again. It is selected now \u{2014} pick a different image if you meant to add a new one.", files::file_name(&stored)),
+            "message": format!("“{}” is already in your library and is now selected.", files::file_name(&stored)),
         }));
     }
     let (gold, _) = gold_and_standing(app).await;
@@ -984,7 +1042,7 @@ async fn delete(app: &AppHandle, path: &str) -> Result<(), String> {
     files::forget_transform(&mut cos, path);
     let file = Path::new(path);
     if file.exists() {
-        std::fs::remove_file(file).map_err(|e| format!("Could not delete cloak file: {e}"))?;
+        std::fs::remove_file(file).map_err(|e| format!("Couldn’t delete cloak file: {e}"))?;
     }
     if was_active {
         files::reset_state(&mut cos, false);
@@ -1032,8 +1090,8 @@ async fn commit(app: &AppHandle) {
         let (d, mut c) = (data.clone(), cos.clone());
         match tauri::async_runtime::spawn_blocking(move || files::process_and_persist(&mut c, &d).map(|_| c)).await {
             Ok(Ok(processed)) => cos = processed,
-            Ok(Err(e)) => return toast(app, &format!("Could not save cloak: {e}")),
-            Err(e) => return toast(app, &format!("Could not save cloak: {e}")),
+            Ok(Err(e)) => return toast(app, &format!("Couldn’t save cloak: {e}")),
+            Err(e) => return toast(app, &format!("Couldn’t save cloak: {e}")),
         }
     } else if !enabled {
         cos["capeEnabled"] = json!(false);
@@ -1041,7 +1099,7 @@ async fn commit(app: &AppHandle) {
         cos["customCloakProcessedPath"] = json!("");
         if let Some(instance) = &instance {
             if let Err(e) = files::clear_runtime_files(instance) {
-                return toast(app, &format!("Could not save cloak: {e}"));
+                return toast(app, &format!("Couldn’t save cloak: {e}"));
             }
         }
         files::write_durable_selection(&data, false, "", now_ms());
@@ -1057,7 +1115,7 @@ async fn commit(app: &AppHandle) {
             cos["customCloakProcessedPath"] = json!("");
             if let Some(instance) = &instance {
                 if let Err(e) = files::clear_runtime_files(instance) {
-                    toast(app, &format!("Could not remove the refused cloak: {e}"));
+                    toast(app, &format!("Couldn’t remove the refused cloak: {e}"));
                 }
             }
             files::write_durable_selection(&data, false, "", now_ms());
@@ -1065,7 +1123,7 @@ async fn commit(app: &AppHandle) {
             cos["capeEnabled"] = json!(true);
             if let Some(instance) = &instance {
                 if let Err(e) = files::export_to_instance(&cos, &data, instance) {
-                    toast(app, &format!("Could not apply cloak: {e}"));
+                    toast(app, &format!("Couldn’t apply cloak: {e}"));
                 }
             }
             files::write_durable_selection(&data, true, &stored, now_ms());
@@ -1149,6 +1207,9 @@ fn drain_previews(app: &AppHandle) {
         }
         let mut payload = Map::new();
         payload.insert("type".into(), json!("cosmetics.preview"));
+        // Which cloak and framing this answers: the page can have asked for another one since.
+        payload.insert("path".into(), json!(ask.path));
+        payload.insert("at".into(), json!([ask.zoom, ask.x, ask.y]));
         let mut notes = Vec::new();
         put_skin(app, &mut payload, &mut notes);
         if ask.skin_only {
@@ -1178,7 +1239,7 @@ fn put_skin(app: &AppHandle, payload: &mut Map<String, Value>, notes: &mut Vec<S
         None => {
             payload.insert("skin".into(), crate::skin::local_default_skin(&data_dir(app)).map(|p| json!(crate::heads::data_uri(&p))).unwrap_or(Value::Null));
             payload.insert("slim".into(), json!(false));
-            notes.push(if account.is_none() { "Sign in to see your own skin here." } else { "Could not load your skin from Mojang. Showing the default skin." }.into());
+            notes.push(if account.is_none() { "Sign in to see your own skin here." } else { "Couldn’t load your skin from Mojang. Showing the default skin." }.into());
         }
     }
 }
@@ -1266,7 +1327,7 @@ fn ensure_catalog(app: &AppHandle) {
         };
         let cloaks = a.state::<Cloaks>();
         match fetched {
-            Some((200, body)) => *cloaks.catalog.lock().unwrap() = Some(parse_catalog(&body)),
+            Some((200, body)) => *cloaks.catalog.lock().unwrap() = Some(parse_catalog(&with_test_models(body, test_models(&crate::install::home()).as_ref()))),
             other => crate::slog!("[cloak] catalogue -> {:?}", other.map(|(s, _)| s)),
         }
         cloaks.catalog_loading.store(false, Ordering::SeqCst);
@@ -1292,13 +1353,37 @@ fn account_uuid(app: &AppHandle) -> Option<String> {
     active(app).and_then(|a| a["uuid"].as_str().map(str::to_string)).filter(|u| !files::blank(u))
 }
 
+/// What the Logo mark page needs from an entitlements answer; None = not one.
+pub fn mark_view(body: &str) -> Option<Value> {
+    let all = serde_json::from_str::<Value>(body).ok().filter(|v| v["nameColors"].is_object())?;
+    let mut out = all["nameColors"].clone();
+    for role in ["developer", "staff", "creator", "betaTester"] {
+        out[role] = json!(all[role] == true);
+    }
+    out["gold"] = json!(all["plan"]["tier"] == "gold");
+    out["ok"] = json!(true);
+    Some(out)
+}
+
+fn cosmetic_word(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 32 && id.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+}
+
+async fn mark_data(app: &AppHandle) -> Option<Value> {
+    mark_view(&entitlements_text(app).await?)
+}
+
 async fn entitlements_get(app: &AppHandle) -> Option<Owned> {
+    entitlements_text(app).await.map(|body| parse_owned(&body))
+}
+
+async fn entitlements_text(app: &AppHandle) -> Option<String> {
     let uuid = account_uuid(app)?;
     let cf = crate::curseforge::session(app).await?;
     let url = format!("{}/entitlements/{uuid}", cf.base);
     let header = crate::curseforge::bearer_header(&cf);
     let (status, body) = tauri::async_runtime::spawn_blocking(move || crate::http::Client::new()?.exchange("GET", &url, Some(&header), None)).await.ok()?.ok()?;
-    (status == 200).then(|| parse_owned(&body))
+    (status == 200).then_some(body)
 }
 
 /// POST `/entitlements/<uuid>/<what>`; None = it did not succeed (the page keeps what the server last said).
@@ -1333,7 +1418,7 @@ async fn catalog_now(app: &AppHandle) -> Vec<Item> {
     let fetched = tauri::async_runtime::spawn_blocking(move || crate::http::Client::new().and_then(|c| c.exchange("GET", &url, Some("Accept: application/json"), None))).await.ok().and_then(|r| r.ok());
     match fetched {
         Some((200, body)) => {
-            let items = parse_catalog(&body);
+            let items = parse_catalog(&with_test_models(body, test_models(&crate::install::home()).as_ref()));
             *app.state::<Cloaks>().catalog.lock().unwrap() = Some(items.clone());
             items
         }
@@ -1356,7 +1441,7 @@ async fn launch_step_async(app: &AppHandle, instance: &Path) -> Vec<String> {
     let mut cos = cosmetics(app);
     let before = cos.clone();
     if claim_active(app, &mut cos) {
-        log.push("Loaded this account's own cloak.".to_string());
+        log.push("Loaded this account’s own cloak.".to_string());
     }
     if files::adopt_durable_selection(&mut cos, &data) {
         log.push("Adopted latest cloak pick (in-game selection) for this launch.".to_string());
@@ -1372,7 +1457,7 @@ async fn launch_step_async(app: &AppHandle, instance: &Path) -> Vec<String> {
                     None => false,
                 };
                 if !ok {
-                    log.push(format!("Store cloak art could not be downloaded this launch: {item_id}"));
+                    log.push(format!("Store cloak art couldn’t be downloaded this launch: {item_id}"));
                 }
             }
         }
@@ -1566,7 +1651,46 @@ mod tests {
             category: None,
             model: Some("m".into()),
             standing: None,
+            added: String::new(),
         }
+    }
+
+    #[test]
+    fn the_mark_page_reads_roles_gold_and_unlocks() {
+        let v = mark_view(r#"{"plan":{"tier":"gold"},"betaTester":true,"nameColors":{"goldDays":40,"lifetime":false,"equipped":"amber","explicit":true,"unlocked":["classic","amber"]}}"#).unwrap();
+        assert_eq!((v["gold"] == true, v["betaTester"] == true, v["developer"] == true, v["equipped"] == "amber"), (true, true, false, true));
+        assert!(mark_view("{}").is_none() && mark_view("torn").is_none());
+        assert!(cosmetic_word("amber") && !cosmetic_word("") && !cosmetic_word("a\"b") && !cosmetic_word("../x"));
+    }
+
+    #[test]
+    fn a_test_model_replaces_only_its_own_row() {
+        let live = r#"{"v":1,"items":[{"id":"wings_a","model":"A=1;I=old/+=","priceCents":1},{"id":"wings_b","model":"B","z":0}]}"#.to_string();
+        let test = json!({"wings_a": "A=2;I=new", "wings_gone": "x"});
+        let out = with_test_models(live.clone(), test.as_object());
+        assert_eq!(out, live.replace("A=1;I=old/+=", "A=2;I=new"));
+        assert_eq!(with_test_models(live.clone(), None), live);
+        assert_eq!(with_test_models("not json".into(), test.as_object()), "not json");
+    }
+
+    #[test]
+    fn test_models_need_the_dev_line_and_a_whole_file() {
+        let home = std::env::temp_dir().join(format!("sour-test-models-{}", std::process::id()));
+        let dir = home.join(".sourclient");
+        std::fs::create_dir_all(&dir).unwrap();
+        let live = r#"{"items":[{"id":"wings_a","model":"old"}]}"#.to_string();
+        let file = dir.join("test-models.json");
+        std::fs::write(&file, r#"{"wings_a":"new"}"#).unwrap();
+        assert_eq!(with_test_models(live.clone(), test_models(&home).as_ref()), live, "the file alone does nothing");
+        std::fs::write(dir.join("dev-features.txt"), "replay\ntest_models\n").unwrap();
+        assert_eq!(with_test_models(live.clone(), test_models(&home).as_ref()), live.replace("old", "new"));
+        for broken in ["", r#"{"wings_a":"ne"#, "[]", "{}"] {
+            std::fs::write(&file, broken).unwrap();
+            assert!(test_models(&home).is_none(), "{broken:?}");
+        }
+        std::fs::remove_file(&file).unwrap();
+        assert!(test_models(&home).is_none(), "the line alone does nothing");
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]
@@ -1657,6 +1781,10 @@ mod tests {
         let data = temp("store");
         let mut catalog = vec![item("cloak_mine", "cloak", true), item("hat_1", "hat", false), item("wings_1", "wings", false)];
         catalog.extend((0..10).map(|i| item(&format!("cloak_s{i}"), "cloak", true)));
+        catalog[1].added = "2026-11-05T00:00:00Z".into();
+        catalog[3].added = "2026-12-01T00:00:00Z".into();
+        catalog[4].added = "2026-12-01T00:00:00Z".into();
+        assert_eq!(newest(&catalog).iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), ["cloak_s1", "cloak_s0", "hat_1"]);
         let owned = Owned { owned: vec!["cloak_mine".into(), "wings_1".into()], equipped: vec![("wings".into(), "wings_1".into()), (FIT_KEY.into(), "f".into())] };
         let owns = |id: &str| owned.owned.iter().any(|x| x == id);
         let cos = json!({ "customCloakEnabled": true, "customCloakStoredPath": "store:cloak_mine" });

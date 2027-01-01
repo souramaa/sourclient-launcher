@@ -40,8 +40,11 @@ fn quick_repair(app: &AppHandle, facts: &Value) -> Result<(), String> {
     let profile = state["profiles"].as_array().into_iter().flatten().find(|p| text(&p["id"]) == id).cloned().unwrap_or(Value::Null);
     let data = text(&state["settings"]["dataDirectory"]);
     crate::profiles::ensure_base_folders(&data, &profile)?;
-    clear_dir_content(&Path::new(&text(&facts["instance"])).join("natives"))?;
-    log(app, "Cleared natives.");
+    // A file a stuck game still holds must not stop the launch; extract_natives checks what it needs.
+    match clear_dir_content(&Path::new(&text(&facts["instance"])).join("natives")) {
+        Ok(()) => log(app, "Cleared natives."),
+        Err(why) => log(app, &format!("Could not clear natives: {why}")),
+    }
     Ok(())
 }
 
@@ -283,6 +286,7 @@ pub fn install(app: &AppHandle, repair: bool) -> Installed {
 /// A game this module started.
 pub struct Started {
     pub pid: u32,
+    pub profile_id: String,
     pub profile_name: String,
     /// What play.rs tracks the game with (log file, instance, ready-state file...).
     pub adopt: Value,
@@ -312,7 +316,7 @@ macro_rules! decline_launch {
 /// The launch after the install above: the Java choice, natives, the command, the launch logs, and the start.
 /// The backend sync, the modern options seed, the OptiFine defaults and the session token come from prelaunch.rs.
 pub fn launch(app: &AppHandle, version_id: &str, facts: &Value) -> Launched {
-    let asked: Result<Value, String> = Ok(crate::prelaunch::answer(app, Path::new(&text(&facts["instance"]))));
+    let asked: Result<Value, String> = Ok(crate::prelaunch::answer(app, Path::new(&text(&facts["instance"])), &text(&facts["profileId"])));
     let pre = match asked {
         Ok(p) if p["ok"].as_bool() == Some(true) => p,
         Ok(p) => return Launched::Failed(text(&p["error"])),
@@ -322,16 +326,18 @@ pub fn launch(app: &AppHandle, version_id: &str, facts: &Value) -> Launched {
         log(app, "Syncing SourClient account services (background)...");
     }
     let state = &pre["state"];
-    let profile_name = text(&pre["profileName"]);
-    let Some(profile) = state["profiles"].as_array().into_iter().flatten().find(|p| text(&p["name"]) == profile_name).cloned() else {
-        decline_launch!(format!("no profile {profile_name:?} in the launch snapshot"));
+    // By id: two profiles can have the same name, and the other one's version picked the wrong Java (1 Jan 2027).
+    let profile_id = text(&facts["profileId"]);
+    let Some(saved) = crate::profiles::by_id(state, &profile_id) else {
+        decline_launch!(format!("no profile {profile_id:?} in the launch snapshot"));
     };
+    let profile_name = crate::profiles::profile_name(saved);
     let data_dir = text(&facts["dataDir"]);
     let game_root = text(&facts["gameRoot"]);
     let instance = std::path::PathBuf::from(text(&facts["instance"]));
     // 1.8.9: Java 21 by default, Java 8 while the profile holds the player's own mods (java189.rs).
-    let java_why = crate::java189::why(&profile, &instance);
-    let profile = crate::java189::with_effective(&profile, &instance);
+    let java_why = crate::java189::why(saved, &instance);
+    let profile = crate::java189::with_effective(saved, &instance);
     let merged = match crate::launch::load_merged(&game_root, version_id) {
         Ok(m) => m,
         Err(why) => decline_launch!(why),
@@ -390,7 +396,7 @@ pub fn launch(app: &AppHandle, version_id: &str, facts: &Value) -> Launched {
     let build = |secret: &str| {
         crate::launch::build(&crate::launch::Inputs {
             state,
-            profile_name: &profile_name,
+            profile: saved,
             version_id,
             java_exec: &java_exec,
             home: &home,
@@ -472,7 +478,7 @@ pub fn launch(app: &AppHandle, version_id: &str, facts: &Value) -> Launched {
         "command": masked,
         "modern189": modern_189.is_some(),
     });
-    Launched::Started(Started { pid, profile_name, adopt })
+    Launched::Started(Started { pid, profile_id, profile_name, adopt })
 }
 
 /// Once per launcher run, before the first launch writes its roster: blank the plain-text tokens that games and

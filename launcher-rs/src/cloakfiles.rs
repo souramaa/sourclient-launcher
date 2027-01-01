@@ -123,7 +123,8 @@ pub fn select_stored(cos: &mut Value, path: &str, gold: bool) -> Result<bool, St
     if blank(path) {
         return Err("No cloak file was given.".into());
     }
-    if same_path(path, &text(cos, "customCloakStoredPath")) {
+    // Taken off keeps the path, so the same cloak still has to be switched back on.
+    if flag(cos, "customCloakEnabled") && same_path(path, &text(cos, "customCloakStoredPath")) {
         return Ok(false);
     }
     if !wearing_custom(cos) && !gold {
@@ -159,7 +160,7 @@ pub fn wear_built_in(cos: &mut Value, id: &str) {
 }
 
 pub fn gold_message(feature: &str) -> String {
-    format!("{feature} is a Sour Gold perk. The built-in options stay free forever.")
+    format!("{feature} need Sour Gold.")
 }
 
 // ---- Gold and store cloak ids -----------------------------------------------------------------------
@@ -723,7 +724,7 @@ mod tests {
         let mut cos = json!({ "customCloakEnabled": false, "cloakZoomPercent": 0 });
         assert_eq!(zoom(&cos), 100, "a stored 0 reads as 100");
         assert_eq!(select_stored(&mut cos, " ", true).unwrap_err(), "No cloak file was given.");
-        assert_eq!(select_stored(&mut cos, "C:\\a.png", false).unwrap_err(), "Custom cloaks is a Sour Gold perk. The built-in options stay free forever.");
+        assert_eq!(select_stored(&mut cos, "C:\\a.png", false).unwrap_err(), "Custom cloaks need Sour Gold.");
         assert_eq!(select_stored(&mut cos, "C:\\a.png", true), Ok(true));
         assert!(flag(&cos, "customCloakEnabled") && flag(&cos, "capeEnabled"));
         cos["cloakZoomPercent"] = json!(140);
@@ -734,6 +735,9 @@ mod tests {
         assert_eq!(select_stored(&mut cos, "C:\\a.png", false), Ok(true));
         assert_eq!((zoom(&cos), offset(&cos, "cloakOffsetX")), (140, -12));
         assert_eq!(select_stored(&mut cos, "c:/A.PNG", false), Ok(false), "the same file, spelled differently");
+        set(&mut cos, "customCloakEnabled", json!(false));
+        assert_eq!(select_stored(&mut cos, "C:\\a.png", true), Ok(true), "taken off, then put on again");
+        assert!(flag(&cos, "customCloakEnabled"));
         // A role's Gold cloak being on does not open custom cloaks.
         wear_built_in(&mut cos, "gold:tester:beta:solid");
         assert_eq!((zoom(&cos), text(&cos, "customCloakSourcePath").as_str()), (100, "gold:tester:beta:solid"));

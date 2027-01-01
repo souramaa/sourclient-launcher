@@ -32,9 +32,11 @@ pub async fn handle(app: &AppHandle, action: &str, request: &Value) -> Option<Re
     match action {
         "appearance.browse" => {
             let app = app.clone();
+            // Set when the picture is for one profile: it joins the gallery and Home's background stays as it is.
+            let profile = request.get("profile").and_then(Value::as_str).map(str::to_string);
             std::thread::Builder::new()
                 .name("sour-background-picker".into())
-                .spawn(move || browse(&app))
+                .spawn(move || browse(&app, profile))
                 .ok()?;
             Some(Ok(json!({ "ok": true }).to_string()))
         }
@@ -91,7 +93,7 @@ fn save_background(state: &Value, data_dir: &str, gold: bool) -> String {
     if instances.is_dir() {
         match std::fs::read_dir(&instances) {
             Ok(entries) => dirs.extend(entries.flatten().map(|e| e.path()).filter(|p| p.is_dir())),
-            Err(e) => return format!("Could not read the instances folder: {e}"),
+            Err(e) => return format!("Couldn’t read the instances folder: {e}"),
         }
     }
     let look = crate::exports::Look::read(&state["settings"], &state["cosmetics"]);
@@ -133,14 +135,14 @@ fn allow_assets(app: &AppHandle, look: &Look) {
 
 /// Native picker, then the picked file is COPIED into the backgrounds folder so a wallpaper cannot
 /// vanish because somebody tidied their Pictures folder. A plain thread: blocking is safe here.
-fn browse(app: &AppHandle) {
+fn browse(app: &AppHandle, profile: Option<String>) {
     let look = Look::read(&state(app), &crate::install::home().to_string_lossy());
     let start = Path::new(&look.background_path).parent().filter(|p| p.is_dir()).map(|p| p.to_string_lossy().into_owned());
     let owner = crate::shots::owner(&app);
     let picked = match win::pick_image(owner, start.as_deref()) {
         Ok(Some(path)) => path,
         Ok(None) => return,
-        Err(e) => return toast(app, &format!("Could not add that image: {e}")),
+        Err(e) => return toast(app, &format!("Couldn’t add that image: {e}")),
     };
     let gold = tauri::async_runtime::block_on(gold(app));
     if !gold {
@@ -159,19 +161,25 @@ fn browse(app: &AppHandle) {
     });
     let target = match copied {
         Ok(target) => target,
-        Err(e) => return toast(app, &format!("Could not add that image: {e}")),
+        Err(e) => return toast(app, &format!("Couldn’t add that image: {e}")),
     };
     // Re-read: the picker may have been open for a long time.
     let mut look = Look::read(&state(app), &crate::install::home().to_string_lossy());
     let before = look.saved();
-    look.background_path = target;
+    if profile.is_none() {
+        look.background_path = target.clone();
+    }
     if let Err(e) = tauri::async_runtime::block_on(crate::actions::set_many(app, changed(&before, &look.saved()))) {
-        return toast(app, &format!("Could not add that image: {e}"));
+        return toast(app, &format!("Couldn’t add that image: {e}"));
     }
     allow_assets(app, &look);
     let mut payload = Map::new();
     payload.insert("type".into(), json!("appearance"));
     payload.extend(data(&look, gold));
+    if let Some(profile) = profile {
+        payload.insert("profile".into(), json!(profile));
+        payload.insert("added".into(), json!(target));
+    }
     push(app, Value::Object(payload));
 }
 
@@ -224,7 +232,7 @@ pub fn run(look: &mut Look, gold: bool, action: &str, request: &Value) -> Option
                         }
                     }
                     Err(e) => {
-                        reply.insert("error".into(), json!(format!("Could not delete that file: {e}")));
+                        reply.insert("error".into(), json!(format!("Couldn’t delete that file: {e}")));
                     }
                 }
             }
@@ -372,7 +380,7 @@ fn gallery(dir: &str, active: &str) -> Vec<Value> {
 }
 
 fn gold_message(feature: &str) -> String {
-    format!("{feature} is a Sour Gold perk. The built-in options stay free forever.")
+    format!("{feature} need Sour Gold.")
 }
 
 fn file_name(path: &str) -> String {

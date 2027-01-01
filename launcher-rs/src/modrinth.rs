@@ -16,9 +16,9 @@ use serde_json::{json, Map, Value};
 use tauri::{AppHandle, Manager};
 
 const API: &str = "https://api.modrinth.com/v2";
-/// Names Modrinth lists among a project's categories that are loaders, not topics.
-const LOADERS: [&str; 12] =
-    ["fabric", "forge", "neoforge", "quilt", "liteloader", "modloader", "rift", "babric", "legacy-fabric", "ornithe", "nilloader", "risugami"];
+/// Names Modrinth lists among a project's categories that are loaders (packs have "minecraft").
+const LOADERS: [&str; 13] =
+    ["minecraft", "fabric", "forge", "neoforge", "quilt", "liteloader", "modloader", "rift", "babric", "legacy-fabric", "ornithe", "nilloader", "risugami"];
 
 pub async fn handle(app: &AppHandle, action: &str, request: &Value) -> Option<Result<String, String>> {
     if !matches!(action, "mods.search" | "mods.categories" | "mods.project" | "mods.versions") {
@@ -60,16 +60,17 @@ fn answer(action: &str, request: &Value, state: &Value, cf: Option<&Cf>) -> Resu
     match action {
         "mods.search" => {
             let profile_id = text(request, "profileId", "");
-            let target = profile_target(state, &profile_id)?;
+            let target = target_for(request, state)?;
             let req = SearchRequest::from(request);
             // Modrinth, CurseForge's half and the installed mods' CurseForge titles are three round trips that do not
             // wait on each other; they ran one after another. Now together.
             let agent = format!("SourClient/{} (sourclient.com)", env!("CARGO_PKG_VERSION"));
             let (mine, theirs, have) = std::thread::scope(|sc| {
-                let theirs = (source == "both").then(|| {
+                let theirs = (source == "both" && req.env == "any").then(|| {
                     sc.spawn(|| cf.map(|cf| Client::with_agent(&agent).and_then(|c| curseforge_search(&c, cf, request, &target, true))))
                 });
                 let have = sc.spawn(|| match Client::with_agent(&agent) {
+                    _ if is_pack(&target) => installed_packs(state, &profile_id),
                     Ok(c) => installed(&c, cf, state, &profile_id),
                     Err(_) => Default::default(),
                 });
@@ -87,7 +88,7 @@ fn answer(action: &str, request: &Value, state: &Value, cf: Option<&Cf>) -> Resu
         "mods.categories" => Ok(map_categories(&get(&format!("{API}/tag/category"))?)),
         "mods.project" => Ok(map_project(&get(&format!("{API}/project/{}", enc(&text(request, "id", ""))))?)),
         "mods.versions" => {
-            let target = profile_target(state, &text(request, "profileId", ""))?;
+            let target = target_for(request, state)?;
             let versions = get(&versions_url(&text(request, "id", ""), &target))?;
             let ids = required_project_ids(&versions);
             let titles = if ids.is_empty() {
@@ -113,13 +114,14 @@ fn curseforge_answer(client: &Client, cf: &Cf, action: &str, request: &Value, st
     match action {
         "mods.search" => {
             let profile_id = text(request, "profileId", "");
-            let target = profile_target(state, &profile_id)?;
+            let target = target_for(request, state)?;
             let (out, have) = std::thread::scope(|sc| {
                 let have = sc.spawn(|| match Client::with_agent(&format!("SourClient/{} (sourclient.com)", env!("CARGO_PKG_VERSION"))) {
+                    _ if is_pack(&target) => installed_packs(state, &profile_id),
                     Ok(c) => installed(&c, Some(cf), state, &profile_id),
                     Err(_) => Default::default(),
                 });
-                (curseforge_search(client, cf, request, &target, false), have.join().unwrap_or_default())
+                (curseforge_search(client, cf, request, &target, is_pack(&target)), have.join().unwrap_or_default())
             });
             let mut out = out?;
             mark_installed(&mut out, &have);
@@ -142,7 +144,7 @@ fn curseforge_answer(client: &Client, cf: &Cf, action: &str, request: &Value, st
                 "discord": s(links, "discord"), "page": s(m, "websiteUrl") } }))
         }
         "mods.versions" => {
-            let target = profile_target(state, &text(request, "profileId", ""))?;
+            let target = target_for(request, state)?;
             let list = c::get(client, cf, &format!("/curseforge/mods/{id}/files?{}", c::query(&target)))?;
             Ok(Value::from(list["versions"].as_array().into_iter().flatten().map(c::version_row).collect::<Vec<_>>()))
         }
@@ -157,8 +159,8 @@ fn curseforge_search(client: &Client, cf: &Cf, request: &Value, target: &Target,
     let req = SearchRequest::from(request);
     let mut category = if req.category == "all" { String::new() } else { req.category.clone() };
     if mapped_category && !category.is_empty() {
-        let wanted = title_case(&category).to_lowercase();
-        let cats = c::get(client, cf, "/curseforge/categories")?;
+        let wanted = curseforge_name(&category);
+        let cats = serves(c::get(client, cf, if is_pack(target) { "/curseforge/categories?type=resourcepack" } else { "/curseforge/categories" })?, target)?;
         let found = cats["categories"].as_array().into_iter().flatten().find(|k| s(k, "slug") == category || s(k, "name").to_lowercase() == wanted);
         match found {
             Some(k) => category = c::st(k, "id"),
@@ -176,12 +178,38 @@ fn curseforge_search(client: &Client, cf: &Cf, request: &Value, target: &Target,
     if !category.is_empty() {
         path.push_str(&format!("&category={}", enc(&category)));
     }
-    let root = c::get(client, cf, &path)?;
+    if is_pack(target) {
+        path.push_str("&type=resourcepack");
+    }
+    let root = serves(c::get(client, cf, &path)?, target)?;
     let mut hits: Vec<Value> = root["hits"].as_array().into_iter().flatten().map(c::hit).collect();
     if req.sort == "az" {
         hits.sort_by_key(|h| s(h, "title").to_lowercase());
     }
     Ok(json!({ "total": root["total"].as_u64().unwrap_or(hits.len() as u64), "hits": hits }))
+}
+
+/// CurseForge's name for a Modrinth category (lower case), where the two sites differ.
+fn curseforge_name(category: &str) -> String {
+    match category {
+        "optimization" => "performance".into(),
+        "utility" => "utility & qol".into(),
+        "library" => "api and library".into(),
+        "worldgen" => "world gen".into(),
+        "adventure" => "adventure and rpg".into(),
+        "equipment" => "armor, tools, and weapons".into(),
+        "decoration" => "cosmetic".into(),
+        "management" => "server utility".into(),
+        other => title_case(other).to_lowercase(),
+    }
+}
+
+/// A backend from before packs were served ignores `type` and answers with mods: that is "not available".
+fn serves(answer: Value, target: &Target) -> Result<Value, String> {
+    if is_pack(target) && answer["type"] != "resourcepack" {
+        return Err(crate::curseforge::UNAVAILABLE.into());
+    }
+    Ok(answer)
 }
 
 /// `source: "both"`: Modrinth's page, then CurseForge's hits that are not the same mod. A mod on both is shown
@@ -266,6 +294,29 @@ pub(crate) struct Target {
     pub loader: String,
 }
 
+/// Modrinth's loader name for a resource pack.
+const PACK_LOADER: &str = "minecraft";
+
+pub(crate) fn is_pack(target: &Target) -> bool {
+    target.loader == PACK_LOADER
+}
+
+/// What a request browses for: `kind: "resourcepack"` packs for the profile's game version (its mod loader does not
+/// matter), anything else the profile's mods.
+pub(crate) fn target_for(request: &Value, state: &Value) -> Result<Target, String> {
+    let id = text(request, "profileId", "");
+    if s(request, "kind") != "resourcepack" {
+        return profile_target(state, &id);
+    }
+    let profile = state["profiles"].as_array().into_iter().flatten().find(|p| s(p, "id") == id).ok_or_else(|| format!("No profile with id {id:?}."))?;
+    Ok(Target { game_version: s(profile, "gameVersion"), loader: PACK_LOADER.into() })
+}
+
+fn installed_packs(state: &Value, profile_id: &str) -> std::collections::HashMap<String, String> {
+    let profile = state["profiles"].as_array().into_iter().flatten().find(|p| s(p, "id") == profile_id);
+    profile.map(|p| crate::modlocal::installed_packs(&crate::profmods::instance_of(state, p))).unwrap_or_default()
+}
+
 pub(crate) fn profile_target(state: &Value, profile_id: &str) -> Result<Target, String> {
     let profile = state["profiles"]
         .as_array()
@@ -312,15 +363,18 @@ impl SearchRequest {
 
 fn search_url(req: &SearchRequest, target: &Target) -> String {
     let mut facets = vec![
-        json!(["project_type:mod"]),
+        json!([if is_pack(target) { "project_type:resourcepack" } else { "project_type:mod" }]),
         json!([format!("versions:{}", target.game_version)]),
-        json!([format!("categories:{}", target.loader)]),
     ];
+    if !is_pack(target) {
+        facets.push(json!([format!("categories:{}", target.loader)]));
+    }
     if !req.category.is_empty() && req.category != "all" {
         facets.push(json!([format!("categories:{}", req.category)]));
     }
     match req.env.as_str() {
-        "client" => facets.push(json!(["client_side:required", "client_side:optional"])),
+        // "Client" and "Client and server": told apart by whether the mod also needs the server.
+        "client" => facets.push(json!(["server_side:unsupported", "server_side:optional"])),
         "server" => facets.push(json!(["server_side:required"])),
         _ => {}
     }
@@ -565,7 +619,7 @@ mod tests {
         let decoded = percent_decode(facets);
         assert_eq!(
             decoded,
-            r#"[["project_type:mod"],["versions:1.21.11"],["categories:fabric"],["categories:optimization"],["client_side:required","client_side:optional"]]"#
+            r#"[["project_type:mod"],["versions:1.21.11"],["categories:fabric"],["categories:optimization"],["server_side:unsupported","server_side:optional"]]"#
         );
         let plain = search_url(&SearchRequest::from(&json!({})), &Target { game_version: "1.8.9".into(), loader: "forge".into() });
         assert!(plain.contains("&index=relevance&offset=0&limit=20"));
@@ -585,6 +639,19 @@ mod tests {
             }
         }
         String::from_utf8(out).unwrap()
+    }
+
+    #[test]
+    fn packs_are_searched_by_version_only_and_an_old_backend_is_not_believed() {
+        let state = json!({ "profiles": [{ "id": "v", "gameVersion": "1.8.9", "modLoader": "Vanilla" }] });
+        let ask = json!({ "profileId": "v", "kind": "resourcepack" });
+        let t = target_for(&ask, &state).unwrap();
+        assert!(is_pack(&t) && target_for(&json!({ "profileId": "v" }), &state).is_err());
+        let url = percent_decode(&search_url(&SearchRequest::from(&ask), &t));
+        assert!(url.contains(r#"["project_type:resourcepack"],["versions:1.8.9"]]"#), "{url}");
+        assert_eq!(crate::curseforge::query(&t), "gameVersion=1.8.9");
+        assert!(serves(json!({ "hits": [{ "title": "A mod" }] }), &t).is_err());
+        assert!(serves(json!({ "type": "resourcepack", "hits": [] }), &t).is_ok());
     }
 
     #[test]
@@ -641,7 +708,7 @@ mod tests {
     #[test]
     fn curseforge_is_honest_about_waiting() {
         assert_eq!(curseforge_unavailable("mods.search")["total"], 0);
-        assert!(curseforge_unavailable("mods.search")["unavailable"].as_str().unwrap().contains("backend"));
+        assert!(curseforge_unavailable("mods.search")["unavailable"].as_str().unwrap().contains("isn’t available"));
     }
 
     /// Live, opt-in: SOUR_LIVE_MODRINTH=1 cargo test modrinth::tests::live -- --nocapture

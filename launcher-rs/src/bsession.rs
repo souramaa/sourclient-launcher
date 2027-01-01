@@ -1,10 +1,19 @@
 //! The backend session-token store and the ban map. Every page that talks to the backend (cloaks, creators,
 //! friends, notifications, privacy, report, standing, CurseForge) gets its bearer through [`bearer`].
 //!
-//! Rules: a token is kept until a minute before it expires (and at least a minute); success clears a recorded
-//! ban; a 403 `banned` records one; every other failure clears it; a `fresh` ask (the launch's ban check) drops
-//! the token AND the ban first, so a ban that cannot be re-confirmed is never enforced. The backoff and the
-//! one-handshake-per-account rule live in handshake.rs. No token is ever logged.
+//! Before this, every Rust page that talks to the backend (admin, cloaks, creators, friends, notifications,
+//! privacy, report, standing, CurseForge) asked Java for a bearer (`helper.backendSession`), and Java asked the
+//! shell to run the handshake when its cache was empty - two hops for a token the shell then held anyway. Now:
+//! - the cache and the ban map are HERE; Java's remaining callers (its pollers, the Play button's ban check) ask
+//!   through the existing `backend.session` ask, which reads this cache first, and `backend.forget` drops one;
+//! - Rust callers use [`bearer`] directly and never touch Java.
+//!
+//! Java's rules, unchanged: a token is kept until a minute before it expires (and at least a minute); success
+//! clears a recorded ban; a 403 `banned` records one; every other failure clears it; a `fresh` ask (the launch's
+//! ban check) drops the ban first, so a ban that cannot be re-confirmed is never enforced.
+//! It keeps the working token until the answer is a new one or a ban: Mojang being down for a moment at Play used
+//! to leave the account without a session until the backoff ended (31 Dec). The backoff and the one-handshake-per-account rule stay in handshake.rs.
+//! No token is ever logged.
 
 use crate::handshake::{Handshakes, Outcome, Request, MOJANG_JOIN_URL};
 use serde_json::Value;
@@ -51,7 +60,6 @@ impl Tokens {
         {
             let mut inner = self.inner.lock().unwrap();
             if fresh {
-                inner.tokens.remove(req.uuid);
                 inner.bans.remove(req.uuid);
             } else if let Some((token, until)) = inner.tokens.get(req.uuid) {
                 if now() < *until {
@@ -67,6 +75,7 @@ impl Tokens {
                 inner.tokens.insert(req.uuid.to_string(), (token.clone(), usable_until(now(), *expires_in)));
             }
             Outcome::Banned { reason, until } => {
+                inner.tokens.remove(req.uuid);
                 inner.bans.insert(req.uuid.to_string(), (reason.clone(), *until));
             }
             Outcome::Failed { clear_ban: true } => {
@@ -111,7 +120,7 @@ impl Tokens {
  * Kept like the account tokens and the verified plan: DPAPI-encrypted, and NEVER written when DPAPI did not really
  * encrypt it (a plain file is neither written nor trusted). Nothing is lost by trusting it: the backend checks
  * bans on EVERY request (auth.js requireAuth), the launch's ban check is a `fresh` ask that deletes this file
- * first, a forget (any caller's 401) deletes it, and meinfo's /me drops a refused token and handshakes once.
+ * when the answer is a ban, a forget (any caller's 401) deletes it, and meinfo's /me drops a refused token and handshakes once.
  */
 fn token_file(data_dir: &str, uuid: &str) -> std::path::PathBuf {
     std::path::Path::new(data_dir).join("cache").join(format!("bsession-{uuid}.dat"))
@@ -227,15 +236,14 @@ fn network(app: &AppHandle, req: &Request, log: &mut Vec<String>) -> Outcome {
 /// One session for `req` through the store: cache, then the handshake. `log` gets the backend.log lines.
 pub fn session_for(app: &AppHandle, req: &Request, fresh: bool, log: &mut Vec<String>) -> Outcome {
     let tokens = app.state::<Tokens>();
-    if fresh {
-        unpersist(app, req.uuid);
-    } else {
-        load_persisted(app, req.uuid);
-    }
+    load_persisted(app, req.uuid);
     let before = tokens.cached(req.uuid);
     let cell = std::cell::RefCell::new(std::mem::take(log));
     let outcome = tokens.session(req, fresh, &now_ms, &|r| network(app, r, &mut cell.borrow_mut()));
     *log = cell.into_inner();
+    if matches!(outcome, Outcome::Banned { .. }) {
+        unpersist(app, req.uuid);
+    }
     if matches!(outcome, Outcome::Ok { .. }) {
         let after = tokens.cached(req.uuid);
         if after != before {
@@ -278,13 +286,19 @@ pub fn bearer_for(app: &AppHandle, account: &Value, forget: bool) -> Option<(Str
     } else {
         String::new()
     };
+    if access.is_empty() && app.state::<crate::session::Sessions>().is_refreshing(account) {
+        // Its Minecraft token is being renewed: a handshake without one is refused and starts the backoff, so only a kept session counts.
+        load_persisted(app, &uuid);
+        return app.state::<Tokens>().cached(&uuid).filter(|(_, until)| now_ms() < *until).map(|(token, _)| (base, token));
+    }
     let mut log = Vec::new();
     let req = Request { base: &base, uuid: &uuid, name: &name, access_token: &access };
     let outcome = session_for(app, &req, false, &mut log);
     let data_dir = hub.get(&["settings", "dataDirectory"]).and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
     backend_log(&data_dir, &log);
     if !log.is_empty() {
-        crate::slog!("[bsession] {uuid}: shell bearer, handshake {}", if matches!(outcome, Outcome::Ok { .. }) { "ok" } else { "no session" });
+        let why = log.iter().find(|l| l.starts_with("backend handshake failed")).map(|l| format!(": {l}")).unwrap_or_default();
+        crate::slog!("[bsession] +{}ms {uuid}: shell bearer, handshake {}{why}", crate::timing::since_ms(), if matches!(outcome, Outcome::Ok { .. }) { "ok" } else { "no session" });
     }
     match outcome {
         Outcome::Ok { token, .. } => Some((base, token)),
@@ -361,7 +375,22 @@ mod tests {
     }
 
     #[test]
-    fn fresh_and_forget_drop_the_token() {
+    fn a_fresh_ask_that_fails_keeps_the_working_token_and_a_ban_drops_it() {
+        let t = Tokens::default();
+        let clock = || 0i64;
+        let ok = |_: &Request| Outcome::Ok { token: "T".into(), expires_in: 3600 };
+        let never = |_: &Request| -> Outcome { panic!("the kept token answers") };
+        t.session(&req(), false, &clock, &ok);
+        for failure in [Outcome::Failed { clear_ban: true }, Outcome::Backoff] {
+            assert_eq!(t.session(&req(), true, &clock, &|_: &Request| failure.clone()), failure, "the ban check still sees the failure");
+            assert!(matches!(t.session(&req(), false, &clock, &never), Outcome::Ok { .. }));
+        }
+        t.session(&req(), true, &clock, &|_: &Request| Outcome::Banned { reason: "x".into(), until: None });
+        assert_eq!(t.cached("u1"), None);
+    }
+
+    #[test]
+    fn a_fresh_ask_and_a_forget_ask_again() {
         let t = Tokens::default();
         let calls = Cell::new(0);
         let run = |_: &Request| {

@@ -137,22 +137,12 @@ pub fn attribute_legacy(data: &str, uuid: &str) -> std::io::Result<bool> {
     if uuid.trim().is_empty() {
         return Ok(false);
     }
-    let path = std::path::PathBuf::from(log_file(data));
-    let before = std::fs::read_to_string(&path)?;
-    let mut rows: Vec<String> = before.replace("\r\n", "\n").replace('\r', "\n").split('\n').map(str::to_string).collect();
-    if before.ends_with('\n') || before.ends_with('\r') {
-        rows.pop();
-    }
-    let mut changed = false;
-    for row in rows.iter_mut() {
-        if java_blank(row) {
-            continue;
-        }
+    rewrite(data, |row| {
         let parts: Vec<&str> = row.split('\t').collect();
         if parts.len() >= 6 && !java_blank(parts[5]) {
-            continue;
+            return None;
         }
-        let mut padded = row.clone();
+        let mut padded = row.to_string();
         for _ in parts.len()..5 {
             padded.push('\t'); // a short legacy row still has to land in column 6
         }
@@ -162,8 +152,48 @@ pub fn attribute_legacy(data: &str, uuid: &str) -> std::io::Result<bool> {
             padded.push('\t');
         }
         padded.push_str(&uuid);
-        *row = padded;
-        changed = true;
+        Some(padded)
+    })
+}
+
+/// A renamed profile keeps its hours: the log knows profiles by name only.
+pub fn rename_profile(data: &str, old: &str, new: &str) {
+    // watch.rs writes tabs and line breaks in a name as spaces
+    let clean = |s: &str| s.replace(['\t', '\n', '\r'], " ");
+    let (old, new) = (clean(old), clean(new));
+    let moved = || {
+        rewrite(data, |row| {
+            let mut parts: Vec<&str> = row.split('\t').collect();
+            if parts.len() < 4 || parts[2] != old {
+                return None;
+            }
+            parts[2] = &new;
+            Some(parts.join("\t"))
+        })
+    };
+    // false = another game's session was added meanwhile: read it again
+    match (0..3).map(|_| moved()).find(|r| !matches!(r, Ok(false))) {
+        Some(Ok(_)) => {}
+        Some(Err(e)) if e.kind() == std::io::ErrorKind::NotFound => {} // nothing played yet
+        Some(Err(e)) => slog!("[playtime] {old} -> {new}: the log kept the old name ({e})"),
+        None => slog!("[playtime] {old} -> {new}: the log kept the old name (it kept changing)"),
+    }
+}
+
+/// Runs `change` over every row and swaps the log in one step. Ok(false) = the log changed meanwhile, nothing written.
+fn rewrite(data: &str, change: impl Fn(&str) -> Option<String>) -> std::io::Result<bool> {
+    let path = std::path::PathBuf::from(log_file(data));
+    let before = std::fs::read_to_string(&path)?;
+    let mut rows: Vec<String> = before.replace("\r\n", "\n").replace('\r', "\n").split('\n').map(str::to_string).collect();
+    if before.ends_with('\n') || before.ends_with('\r') {
+        rows.pop();
+    }
+    let mut changed = false;
+    for row in rows.iter_mut().filter(|r| !java_blank(r)) {
+        if let Some(new) = change(row) {
+            *row = new;
+            changed = true;
+        }
     }
     if !changed {
         return Ok(true);
@@ -749,6 +779,25 @@ mod java_map_boundary {
         assert!(!super::has_unattributed(&data, "u1"), "runs once");
         assert_eq!(super::read_all(&data).iter().filter(|s| s.belongs_to("u1")).count(), 3);
         assert!(!dir.join("stats/playtime.tsv.tmp").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_renamed_profile_keeps_its_hours() {
+        let dir = std::env::temp_dir().join(format!("sour-pt-rename-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let data = dir.to_string_lossy().to_string();
+        super::rename_profile(&data, "a", "b"); // no log yet: nothing happens
+        assert!(!dir.exists());
+        std::fs::create_dir_all(dir.join("stats")).unwrap();
+        let file = dir.join("stats/playtime.tsv");
+        std::fs::write(&file, "1\t2\t.\t1.8.9\ta.net\tu1\n3\t4\tOther\t1.8.9\t\t.\n\n5\t6\t.\t1.8.9\n").unwrap();
+        super::rename_profile(&data, ".", "Sour Client");
+        let sep = if cfg!(windows) { "\r\n" } else { "\n" };
+        let want = ["1\t2\tSour Client\t1.8.9\ta.net\tu1", "3\t4\tOther\t1.8.9\t\t.", "", "5\t6\tSour Client\t1.8.9"].join(sep) + sep;
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), want);
+        super::rename_profile(&data, "Sour Client", "sour client");
+        assert_eq!(super::read_all(&data).iter().filter(|s| s.profile == "sour client").count(), 2);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

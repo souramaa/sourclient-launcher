@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 
 pub const PREFIX: &str = "cf:";
 /// What a failed call says when the reason is "CurseForge is not available here", so callers can tell it apart.
-pub const UNAVAILABLE: &str = "CurseForge is not available right now (the Sour Client backend does not serve it yet).";
+pub const UNAVAILABLE: &str = "CurseForge isn’t available right now. Try again later.";
 
 #[derive(Clone)]
 pub struct Cf {
@@ -33,7 +33,7 @@ impl std::fmt::Debug for Cf {
 }
 
 /// What `read` answers for a 401, so `Link::call` can ask for a fresh token and try once more.
-pub const SIGNED_OUT: &str = "CurseForge needs you signed in again (the Sour Client session ran out).";
+pub const SIGNED_OUT: &str = "Sign in again to use CurseForge.";
 
 /// The backend URL and a session token. None = no backend, not signed in, or no session.
 pub async fn session(app: &tauri::AppHandle) -> Option<Cf> {
@@ -109,7 +109,7 @@ fn header(cf: &Cf) -> String {
 
 fn read(path: &str, answer: Result<Result<String, u32>, String>) -> Result<Value, String> {
     match answer? {
-        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("The backend answered something that is not JSON ({e}): {path}")),
+        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("The backend answered something that isn’t JSON ({e}): {path}")),
         Err(404 | 503) => Err(UNAVAILABLE.into()),
         Err(401) => Err(SIGNED_OUT.into()),
         Err(429) => Err("CurseForge is busy - try again in a minute.".into()),
@@ -195,8 +195,11 @@ pub fn cdn_ok(url: &str) -> bool {
     !host.contains(['@', ':']) && (host == "forgecdn.net" || host.ends_with(".forgecdn.net"))
 }
 
-/// `loader` as the proxy spells it; the profile's Modrinth loader names are the same words.
+/// `loader` as the proxy spells it; the profile's Modrinth loader names are the same words. A pack has none.
 pub fn query(target: &crate::modrinth::Target) -> String {
+    if crate::modrinth::is_pack(target) {
+        return format!("gameVersion={}", crate::modrinth::enc(&target.game_version));
+    }
     format!("gameVersion={}&loader={}", crate::modrinth::enc(&target.game_version), crate::modrinth::enc(&target.loader))
 }
 

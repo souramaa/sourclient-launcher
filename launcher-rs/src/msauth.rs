@@ -260,7 +260,7 @@ impl Chain<'_> {
         let m = parse(&body);
         let user_code = s(&m, "user_code");
         if java_blank(&user_code) {
-            return Err(AuthError::Other(format!("Fallback sign-in did not return a user code. Response shape unexpected: {}", redact_secrets(&body))));
+            return Err(AuthError::Other(format!("Fallback sign-in didn’t return a user code. Response shape unexpected: {}", redact_secrets(&body))));
         }
         let uri = account_picker_uri(&s(&m, "verification_uri"), &user_code);
         Ok(DeviceCode {
@@ -323,7 +323,7 @@ impl Chain<'_> {
     /// Completes a legacy code login, up to the tokens.
     pub fn exchange_legacy_code(&self, code: &str) -> Result<TokenPair> {
         if java_blank(code) {
-            return Err(AuthError::Other("Microsoft did not return a sign-in code.".into()));
+            return Err(AuthError::Other("Microsoft didn’t return a sign-in code.".into()));
         }
         slog!("[SourAuth] sign-in window: exchanging the code");
         let (status, body) = self.post_form(
@@ -443,20 +443,20 @@ impl Chain<'_> {
             if reason.as_deref().is_some_and(|r| r.to_uppercase().contains("SUSPENDED")) {
                 self.step("Minecraft login_with_xbox", 403, false, "ACCOUNT_SUSPENDED \u{2014} Minecraft account is suspended");
                 return Err(AuthError::Other(format!(
-                    "This Minecraft account is SUSPENDED.\n\nMicrosoft, Xbox Live and XSTS all signed in fine \u{2014} Minecraft's own service refused the final step because the account is under suspension. That is a Mojang/Minecraft account action; nothing in the launcher or the client can work around it, and reinstalling will not change it.\n\nWhat you can do: sign in with a different account to play now, and appeal the suspension with Minecraft support.\n\nDetails: HTTP 403 {}",
+                    "This Minecraft account is SUSPENDED.\n\nMicrosoft, Xbox Live and XSTS all signed in fine \u{2014} Minecraft’s own service refused the final step because the account is under suspension. That is a Mojang/Minecraft account action; nothing in the launcher or the client can work around it, and reinstalling won’t change it.\n\nWhat you can do: sign in with a different account to play now, and appeal the suspension with Minecraft support.\n\nDetails: HTTP 403 {}",
                     redact_secrets(&body)
                 )));
             }
             if let Some(r) = reason {
                 self.step("Minecraft login_with_xbox", 403, false, &format!("403 {r}"));
                 return Err(AuthError::Other(format!(
-                    "Minecraft refused the final sign-in step (HTTP 403), reason: {r}.\n\nThis is an account-side refusal from Minecraft services, not an allow-list problem \u{2014} the appID gate does not send a reason.\n\nDetails: HTTP 403 {}",
+                    "Minecraft refused the final sign-in step (HTTP 403), reason: {r}.\n\nThis is an account-side refusal from Minecraft services, not an allow-list problem \u{2014} the appID gate doesn’t send a reason.\n\nDetails: HTTP 403 {}",
                     redact_secrets(&body)
                 )));
             }
             self.step("Minecraft login_with_xbox", 403, false, "ALLOWLIST 403 \u{2014} appID not on Minecraft API allow-list");
             return Err(AuthError::Allowlist(format!(
-                "ALLOWLIST 403 at login_with_xbox.\n\nMicrosoft, Xbox Live, and XSTS all succeeded \u{2014} Minecraft services refused the final token exchange with HTTP 403. With a valid XSTS token in hand, the only cause of a 403 here is the Azure application allow-list for the Minecraft API (https://aka.ms/mce-reviewappid).\n\nIf this appID was just approved and you still see this: the approval has not propagated yet (retry later), or the appID that was allow-listed does not match the client_id this build is using.\nclient_id in use: {client_id}\n\nDetails: HTTP 403 {}",
+                "ALLOWLIST 403 at login_with_xbox.\n\nMicrosoft, Xbox Live, and XSTS all succeeded \u{2014} Minecraft services refused the final token exchange with HTTP 403. With a valid XSTS token in hand, the only cause of a 403 here is the Azure application allow-list for the Minecraft API (https://aka.ms/mce-reviewappid).\n\nIf this appID was just approved and you still see this: the approval hasn’t propagated yet (retry later), or the appID that was allow-listed doesn’t match the client_id this build is using.\nclient_id in use: {client_id}\n\nDetails: HTTP 403 {}",
                 redact_secrets(&body)
             )));
         }
@@ -499,7 +499,7 @@ impl Chain<'_> {
         let (status, body) = self.send_with_retry("GET", &self.ends.mc_profile, &header, None, "Minecraft profile")?;
         if status == 404 {
             self.step("Minecraft profile", 404, false, "no Java Edition profile on this account (not owned)");
-            return Err(AuthError::Other("This Microsoft account doesn't own Minecraft: Java Edition. Sign in with the account that bought it.".into()));
+            return Err(AuthError::Other("This Microsoft account doesn’t own Minecraft: Java Edition. Sign in with the account that bought it.".into()));
         }
         let ok = status / 100 == 2;
         self.step("Minecraft profile", status, ok, &if ok { "profile resolved".to_string() } else { redact_secrets(&body) });
@@ -574,7 +574,7 @@ fn ensure_success(status: u32, body: &str, label: &str) -> Result<()> {
 pub fn describe_xsts_xerr(xerr: i64) -> Option<&'static str> {
     match xerr {
         2148916233 => Some("the Microsoft account has no Xbox account \u{2014} create one at xbox.com, then retry"),
-        2148916235 => Some("Xbox Live is not available in this account's country/region"),
+        2148916235 => Some("Xbox Live isn’t available in this account’s country/region"),
         2148916236 | 2148916237 => Some("the account needs adult verification (South Korea)"),
         2148916238 => Some("the account is a child (<18) and must be added to a Family group by an adult"),
         _ => None,
@@ -711,7 +711,7 @@ impl Chain<'_> {
         let redirect = create_redirect(&cfg.redirect_uri);
         let (verifier, challenge) = pkce()?;
         let listener = std::net::TcpListener::bind((redirect.host.as_str(), redirect.port))
-            .map_err(|e| AuthError::Other(format!("Could not listen for the Microsoft callback on {}: {e}", redirect.uri())))?;
+            .map_err(|e| AuthError::Other(format!("Couldn’t listen for the Microsoft callback on {}: {e}", redirect.uri())))?;
         listener.set_nonblocking(true).map_err(|e| AuthError::Other(e.to_string()))?;
         open(&authorize_url(cfg, &redirect, &challenge))?;
         // Diagnostic only: never a toast - it is the address listening for an auth code.
@@ -741,7 +741,7 @@ impl Chain<'_> {
         }
         let code = get("code").unwrap_or_default();
         if java_blank(&code) {
-            return Err(AuthError::Other("Microsoft sign-in did not return an authorization code.".into()));
+            return Err(AuthError::Other("Microsoft sign-in didn’t return an authorization code.".into()));
         }
         self.exchange_code(cfg, &redirect.uri(), &verifier, &code)
     }
@@ -783,9 +783,9 @@ const SCENE_JPG: &[u8] = include_bytes!("../../src/main/resources/backgrounds/so
 pub fn callback_page(failed: bool, detail: &str) -> String {
     use base64::Engine;
     let b64 = base64::engine::general_purpose::STANDARD;
-    let heading = if failed { "Sign-in didn't finish" } else { "You're signed in" };
+    let heading = if failed { "Sign-in didn’t finish" } else { "You’re signed in" };
     let body = if failed {
-        "Microsoft didn't hand back an authorisation. Close this tab and try again from the launcher."
+        "Microsoft didn’t hand back an authorisation. Close this tab and try again from the launcher."
     } else {
         "You can close this tab and head back to the launcher."
     };
@@ -1209,7 +1209,7 @@ pub(crate) mod tests {
         let mock = Mock::start(script);
         let ends = mock.ends();
         let chain = Chain { client: &client, ends: &ends, steps: None };
-        assert_eq!(chain.build_account("c", &t, false, "x", 0).unwrap_err().message(), "This Microsoft account doesn't own Minecraft: Java Edition. Sign in with the account that bought it.");
+        assert_eq!(chain.build_account("c", &t, false, "x", 0).unwrap_err().message(), "This Microsoft account doesn’t own Minecraft: Java Edition. Sign in with the account that bought it.");
     }
 
     #[test]
@@ -1293,7 +1293,7 @@ pub(crate) mod tests {
         let tokens = chain.interactive_authorize(&cfg, &open, &|| false).unwrap();
         assert_eq!(tokens.access_token, "A");
         let (challenge, page) = browser.lock().unwrap().take().unwrap().join().unwrap();
-        assert!(page.contains("You're signed in") && page.contains("Cache-Control: no-store"));
+        assert!(page.contains("You’re signed in") && page.contains("Cache-Control: no-store"));
         let sent: HashMap<String, String> = parse_query(&mock.seen("/t/oauth2/v2.0/token")[0].body).into_iter().collect();
         assert_eq!((sent["code"].as_str(), sent["grant_type"].as_str(), sent["redirect_uri"].as_str()), ("M.C+1", "authorization_code", format!("http://127.0.0.1:{port}/cb").as_str()));
         use base64::Engine;
@@ -1318,7 +1318,7 @@ pub(crate) mod tests {
         let e = chain.interactive_authorize(&cfg, &open, &|| false).unwrap_err();
         assert_eq!(e.message(), "Microsoft sign-in failed: The user said <no>");
         let page = browser.lock().unwrap().take().unwrap().join().unwrap();
-        assert!(page.contains("Sign-in didn't finish") && page.contains("The user said &lt;no&gt;"));
+        assert!(page.contains("Sign-in didn’t finish") && page.contains("The user said &lt;no&gt;"));
         assert!(mock.seen.lock().unwrap().is_empty(), "no token exchange after a refusal");
     }
 

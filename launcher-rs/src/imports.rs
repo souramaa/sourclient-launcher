@@ -56,6 +56,14 @@ pub async fn handle(app: &AppHandle, action: &str, request: &Value) -> Option<Re
                 let mut rows = rows(&sources, &taken, &home);
                 let targets = crate::profiles::import_targets(&state);
                 for r in rows.iter_mut() {
+                    let one = r["client"] == "OneClient";
+                    if let Some(p) = r["profiles"].as_array_mut() {
+                        // a version this account has
+                        p.retain(|p| {
+                            let id = p["id"].as_str().unwrap_or_default();
+                            id.strip_prefix(VERSION_ROW).or(one.then_some(id)).is_none_or(|v| targets.iter().any(|t| t == v))
+                        });
+                    }
                     r["versions"] = json!(targets);
                 }
                 app.state::<crate::PushQueue>().push(&app, json!({ "type": "profiles.importSources", "sources": rows }));
@@ -97,11 +105,13 @@ pub struct Flags {
     pub packs: bool,
     /// Singleplayer worlds.
     pub worlds: bool,
+    /// The mods someone added to that client themselves.
+    pub mods: bool,
 }
 
 impl Flags {
     pub fn all() -> Flags {
-        Flags { game: true, optifine: true, servers: true, hud: true, packs: true, worlds: true }
+        Flags { game: true, optifine: true, servers: true, hud: true, packs: true, worlds: true, mods: true }
     }
 }
 
@@ -121,6 +131,8 @@ async fn start_import(app: &AppHandle, request: &Value) -> Result<String, String
     if java_blank(&source_profile) {
         source_profile.clear();
     }
+    let home = crate::install::home();
+    let mods_of = source_profile.strip_prefix(VERSION_ROW).map(String::from);
     let label = java_trim(&text(request.get("profileLabel"))).to_string();
     let mut name = java_trim(&text(request.get("name"))).to_string();
     if java_blank(&name) && !java_blank(&source_profile) {
@@ -130,6 +142,9 @@ async fn start_import(app: &AppHandle, request: &Value) -> Result<String, String
     if java_blank(&name) {
         name = suggest_name(&source.client, &taken);
     }
+    if mods_of.is_some() {
+        source_profile.clear(); // a game version, not one of the client's own profiles
+    }
     let flags = Flags {
         game: flag(request, "gameSettings", true),
         optifine: flag(request, "optifine", true),
@@ -137,19 +152,34 @@ async fn start_import(app: &AppHandle, request: &Value) -> Result<String, String
         hud: flag(request, "hudLayout", true),
         packs: flag(request, "resourcePacks", true),
         worlds: flag(request, "worlds", true),
+        mods: flag(request, "extraMods", true),
     };
     // A Dawn profile is its own game folder: read that one, and default to the version it runs.
     let mut source = source;
     let mut wanted = java_trim(&text(request.get("version"))).to_string();
+    if let Some(v) = mods_of.as_ref().filter(|_| wanted.is_empty()) {
+        wanted = v.clone();
+    }
+    let mut mods: Vec<ModDir> = if flags.mods { mod_dirs(&source, &home) } else { vec![] };
     if let Some(base) = source.base.clone() {
         let profiles = dawn_profiles(&base);
         let picked = profiles.iter().find(|p| p.id == source_profile).or_else(|| dawn_default(&profiles));
         if let Some(p) = picked {
             source.root = Some(p.game_dir.clone());
+            mods.retain(|m| m.profile == p.id);
             if wanted.is_empty() {
                 wanted = p.version.clone();
             }
         }
+    }
+    // OneClient's profiles are its game versions.
+    let oneclient = source.client == "OneClient";
+    if oneclient && wanted.is_empty() {
+        wanted = source_profile.clone();
+    }
+    if source.base.is_none() {
+        let from = if !oneclient { mods_of.unwrap_or_default() } else if source_profile.is_empty() { "1.8.9".into() } else { source_profile.clone() };
+        mods.retain(|m| !from.is_empty() && (m.version == from || m.version.is_empty()));
     }
     let state = app.state::<StateHub>().get(&[]).unwrap_or(Value::Null);
     let (version, loader, refused) = crate::profiles::import_target(&state, &wanted);
@@ -164,15 +194,32 @@ async fn start_import(app: &AppHandle, request: &Value) -> Result<String, String
         return Ok(reply.to_string()); // no profile made (an error reply): pass it on as it is
     };
 
+    // The new profile is the active one.
+    let profile_id = app.state::<StateHub>().get(&["activeProfileId"]).and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
     let app2 = app.clone();
     std::thread::spawn(move || {
         let mut done = json!({ "type": "profiles.importDone", "profile": profile_name });
         match folders_failed {
             Some(e) => done["error"] = json!(e),
-            None => match run_import(&instance, &source, &source_profile, &profile_name, &flags, &crate::install::home(), &version) {
+            None => match run_import(&instance, &source, &source_profile, &profile_name, &flags, &home, &version) {
                 Ok(mut result) => {
                     if let Some(note) = target_note {
                         result.skipped.insert(0, note);
+                    }
+                    if !mods.is_empty() {
+                        match crate::modlocal::import_extra(&app2, &profile_id, &source.client, &mods) {
+                            Ok(crate::modlocal::Extras { added, left, had }) => {
+                                done["mods"] = json!(added.len());
+                                done["modsLeft"] = json!(left.iter().map(|l| l.split(": ").next().unwrap_or(l)).collect::<Vec<_>>());
+                                result.copied.extend(added.iter().map(|m| format!("Mod: {m}")));
+                                result.skipped.extend(left.iter().map(|m| format!("Mod: {m}")));
+                                result.skipped.extend(had.iter().map(|m| format!("Mod: {m}: Sour Client has it already.")));
+                            }
+                            Err(e) => {
+                                done["modsError"] = json!(true);
+                                result.skipped.push(format!("Extra mods: {e}"));
+                            }
+                        }
                     }
                     done["copied"] = json!(result.copied);
                     done["skipped"] = json!(result.skipped);
@@ -192,6 +239,8 @@ pub fn rows(sources: &[Source], taken: &[String], home: &Path) -> Vec<Value> {
         .iter()
         .map(|s| {
             let mut version = String::new();
+            let mods = mod_dirs(s, home);
+            let has = |ok: &dyn Fn(&ModDir) -> bool| mods.iter().any(ok);
             let profiles: Vec<Value> = match (&s.base, &s.root) {
                 // Dawn: each of its profiles is a game folder on its own version
                 (Some(base), _) => {
@@ -202,14 +251,23 @@ pub fn rows(sources: &[Source], taken: &[String], home: &Path) -> Vec<Value> {
                     }
                     let mut rows: Vec<Value> = all
                         .iter()
-                        .map(|p| json!({ "id": p.id, "label": format!("{} ({})", p.name, p.version), "active": Some(&p.id) == default.as_ref(), "version": p.version }))
+                        .map(|p| json!({ "id": p.id, "label": format!("{} ({})", p.name, p.version), "active": Some(&p.id) == default.as_ref(), "version": p.version, "mods": has(&|m| m.profile == p.id) }))
                         .collect();
                     rows.sort_by_key(|r| if r["active"] == json!(true) { 0 } else { 1 });
                     rows
                 }
+                (None, Some(root)) if s.client == "OneClient" => {
+                    let all = oneclient_versions(root);
+                    if let Some(v) = all.first() {
+                        version = v.clone();
+                    }
+                    all.iter().enumerate().map(|(i, v)| json!({ "id": v, "label": v, "active": i == 0, "mods": has(&|m| m.version == *v) })).collect()
+                }
                 (None, Some(root)) => layout::list_profiles(&s.client, root, home)
                     .into_iter()
                     .map(|p| json!({ "id": p.id, "label": p.label, "active": p.active }))
+                    // the client's own profiles are made on 1.8.9; a version with added mods is a choice of its own
+                    .chain(mod_versions(&mods).into_iter().map(|v| json!({ "id": format!("{VERSION_ROW}{v}"), "label": v, "active": false, "mods": true })))
                     .collect(),
                 _ => vec![],
             };
@@ -223,6 +281,108 @@ pub fn rows(sources: &[Source], taken: &[String], home: &Path) -> Vec<Value> {
             })
         })
         .collect()
+}
+
+/// Marks a row of the import list that is a game version with added mods, not one of the client's own profiles.
+const VERSION_ROW: &str = "v:";
+
+/// A folder with mods the player added to another client. `version` and `loader` are empty where the folder doesn't say.
+#[derive(Clone, Debug)]
+pub struct ModDir {
+    pub dir: PathBuf,
+    pub version: String,
+    pub loader: String,
+    /// The Dawn profile it belongs to.
+    pub profile: String,
+}
+
+/// Where `source` keeps mods the player added, only folders with a jar in them. Badlion has none: it runs no mod loader.
+/// shortcut: Lunar's modpack and custom profiles (`profiles/<name>/mods`) are left out, their game version is only in its database.
+pub fn mod_dirs(source: &Source, home: &Path) -> Vec<ModDir> {
+    let dirs = |p: PathBuf| std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect::<Vec<_>>();
+    let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut out: Vec<ModDir> = vec![];
+    let mut add = |dir: PathBuf, version: &str, loader: &str, profile: &str| out.push(ModDir { dir, version: version.into(), loader: loader.to_lowercase(), profile: profile.into() });
+    let Some(root) = source.root.as_deref() else { return out };
+    match source.client.as_str() {
+        "OneClient" => {
+            for c in dirs(root.with_file_name("clusters")) {
+                if let Some((v, loader)) = name(&c).split_once(' ') {
+                    add(c.join("mods"), v, loader, "");
+                }
+            }
+        }
+        "Dawn" => {
+            for p in source.base.as_deref().map(dawn_profiles).unwrap_or_default() {
+                add(p.mods, &p.version, &p.loader, &p.id);
+            }
+        }
+        "Lunar" => {
+            for m in dirs(home.join(".lunarclient").join("profiles")).into_iter().flat_map(|p| dirs(p.join("mods"))) {
+                if let Some(v) = name(&m).strip_prefix("fabric-") {
+                    add(m.clone(), v, "fabric", "");
+                }
+            }
+        }
+        // .feather/user-mods/<version>-<loader>, from a report on GitHub (Skidamek/AutoModpack#154); no install to check it on
+        "Feather" => {
+            let own = home.join(".feather");
+            for m in dirs(if root.join("user-mods").is_dir() { root } else { &own }.join("user-mods")) {
+                if let Some((v, loader)) = name(&m).rsplit_once('-') {
+                    add(m.clone(), v, loader, "");
+                }
+            }
+        }
+        "Vanilla" => {
+            add(root.join("mods"), "", "", "");
+            for m in dirs(root.join("mods")) {
+                if has_layout_reader(&name(&m)) {
+                    add(m.clone(), &name(&m), "forge", "");
+                }
+            }
+        }
+        _ => {}
+    }
+    out.retain(|m| !jars(&m.dir).is_empty());
+    out
+}
+
+fn jars(dir: &Path) -> Vec<PathBuf> {
+    let jar = |p: &PathBuf| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("jar"));
+    std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(jar).collect()
+}
+
+/// The versions Sour Client has that these folders hold mods for. A folder that doesn't say is judged by its jars.
+fn mod_versions(mods: &[ModDir]) -> Vec<String> {
+    let fabric = |p: &PathBuf| std::fs::File::open(p).ok().and_then(|f| zip::ZipArchive::new(f).ok()).is_some_and(|z| z.index_for_name("fabric.mod.json").is_some());
+    let mut all: Vec<&str> = vec![];
+    for m in mods {
+        if !m.version.is_empty() {
+            all.push(&m.version);
+            continue;
+        }
+        let (new, old): (Vec<_>, Vec<_>) = jars(&m.dir).into_iter().partition(fabric);
+        all.extend(if old.is_empty() { &[][..] } else { &["1.8.9"] });
+        all.extend(if new.is_empty() { &[][..] } else { &["1.21.11", "26.3"] });
+    }
+    ["1.8.9", "1.21.11", "26.3"].into_iter().filter(|v| all.contains(v)).map(String::from).collect()
+}
+
+/// OneClient's game versions that Sour Client has too, the one started last first. `root` is its `.minecraft`; each
+/// version keeps its mods and logs in `clusters/<version> <loader>` beside it.
+fn oneclient_versions(root: &Path) -> Vec<String> {
+    let used = |p: &Path| std::fs::metadata(p.join("logs").join("latest.log")).and_then(|m| m.modified()).ok();
+    let mut all: Vec<_> = std::fs::read_dir(root.with_file_name("clusters"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .filter_map(|e| Some((e.file_name().to_string_lossy().split_once(' ')?.0.to_string(), used(&e.path()))))
+        .filter(|(v, _)| has_layout_reader(v))
+        .collect();
+    let order = |v: &str| ["1.8.9", "1.21.11", "26.3"].iter().position(|x| *x == v);
+    all.sort_by(|a, b| b.1.cmp(&a.1).then(order(&a.0).cmp(&order(&b.0))));
+    all.into_iter().map(|(v, _)| v).collect()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -312,17 +472,21 @@ pub fn detect_in(r: &Roots) -> Vec<Source> {
     };
     let mut feather_dirs = vec![home.join(".feather")];
     feather_dirs.extend(in_app_data(&[".feather", "Feather", "feather-client", "feather"]));
-    let feather = first_options_holder(&feather_dirs);
+    // Feather can play from .minecraft: then only its own folder of added mods says it is here.
+    let feather = first_options_holder(&feather_dirs).or_else(|| (home.join(".feather").join("user-mods").is_dir() && options_file(&mc, true).is_some()).then(|| mc.clone()));
     let mut dawn_dirs = in_app_data(&[".dawn", "Dawn", "dawn"]);
     dawn_dirs.push(home.join(".dawn"));
     let dawn_base = dawn_dirs.into_iter().find(|d| !dawn_profiles(d).is_empty());
     let dawn_root = dawn_base.as_ref().and_then(|b| dawn_default(&dawn_profiles(b)).map(|p| p.game_dir.clone()));
     let lunar = find_lunar_settings_dir(&home.join(".lunarclient"));
+    // OneClient keeps one game folder for all its versions beside its own database
+    let oneclient = in_app_data(&["Polyfrost/OneClient", "OneClient"]).into_iter().map(|d| d.join(".minecraft")).find(|d| has_options(d));
     vec![
         Source::new("Badlion", badlion),
         Source { client: "Dawn".into(), root: dawn_root, base: dawn_base },
         Source::new("Feather", feather),
         Source::new("Lunar", lunar),
+        Source::new("OneClient", oneclient),
         Source::new("Vanilla", has_options(&mc).then_some(mc)),
     ]
 }
@@ -339,6 +503,9 @@ pub struct DawnProfile {
     pub name: String,
     pub version: String,
     pub game_dir: PathBuf,
+    pub loader: String,
+    /// Its own mods folder, also when its settings are shared with a group.
+    pub mods: PathBuf,
 }
 
 pub fn dawn_profiles(base: &Path) -> Vec<DawnProfile> {
@@ -357,6 +524,8 @@ pub fn dawn_profiles(base: &Path) -> Vec<DawnProfile> {
         out.push(DawnProfile {
             name: p["name"].as_str().unwrap_or(&id).to_string(),
             version: p["minecraftVersion"].as_str().unwrap_or("1.8.9").to_string(),
+            loader: p["loader"]["kind"].as_str().unwrap_or_default().to_string(),
+            mods: e.path().join("private-game-content").join("mods"),
             id,
             game_dir,
         });
@@ -1042,8 +1211,8 @@ pub fn write_receipt(instance: &Path, source: &Source, source_profile: &str, fla
     text += &format!("source: {}  {root}\n", source.client);
     text += &format!("source profile: {}\n", if java_blank(source_profile) { "(active)" } else { source_profile });
     text += &format!(
-        "asked: gameSettings={} optifine={} servers={} hudLayout={} resourcePacks={} worlds={}\n",
-        flags.game, flags.optifine, flags.servers, flags.hud, flags.packs, flags.worlds
+        "asked: gameSettings={} optifine={} servers={} hudLayout={} resourcePacks={} worlds={} extraMods={}\n",
+        flags.game, flags.optifine, flags.servers, flags.hud, flags.packs, flags.worlds, flags.mods
     );
     text += &format!("made for: {version}\n");
     if let Some(f) = source.root.as_deref().and_then(|r| options_file(r, source.feather_layer())) {
@@ -1315,8 +1484,73 @@ mod tests {
         }
     }
 
+    /// OneClient: the shape read off a real install - one shared game folder, one file per HUD element.
+    #[test]
+    fn fixture_oneclient() {
+        let base = tmp("oneclient");
+        let mut r = roots(&base, None);
+        r.app_data = vec![base.join("data")];
+        let mc = base.join("data").join("Polyfrost").join("OneClient").join(".minecraft");
+        game_folder(&mc, "options.txt", "guiScale:2\nkey_key.forward:17\nresourcePacks:[]\n");
+        let hud = |file: &str, class: &str, section: &str, x: f64, y: f64, more: &str| {
+            put(
+                &mc.join("config/huds").join(file),
+                &format!(
+                    r#"{{"hudClass":"org.polyfrost.{class}","section":{{"value":"{section}"}},"relativeX":{x},"relativeY":{y},"customScale":1.0,"hidden":false{more}}}"#
+                ),
+            )
+        };
+        hud("a-fps.json", "evergreenhud.client.hud.FpsHud", "TopLeft", 8.0, 6.0, r#","showBackground":true,"bgColor":-2147483648,"bgRadius":4.0,"textColor":-1"#);
+        hud("b-cps.json", "evergreenhud.client.hud.CpsHud", "BottomRight", 5.0, 7.0, r#","showBackground":false"#);
+        hud("c-ping.json", "evergreenhud.client.hud.PingHud", "Center", 8.0, -24.0, "");
+        hud("d-fps2.json", "evergreenhud.client.hud.FpsHud", "TopRight", 1.0, 1.0, "");
+        hud("e-memory.json", "evergreenhud.client.hud.MemoryHud", "TopRight", 90.0, 4.0, r#","snapEdgeX":{"value":"Start"}"#);
+        hud("f-board.json", "vanillahud.hud.ScoreboardHud", "CenterRight", 0.0, 0.0, "");
+        put(&mc.join("config/huds/g-broken.json"), "{ not json");
+        put(&mc.join("config/hud-registry.json"), r#"{"knownHuds":["org.polyfrost.evergreenhud.client.hud.FpsHud"]}"#);
+        put(&mc.join("config/polytime.json"), r#"{"isEnabled":true,"isIrlTime":false,"time":12.0}"#);
+        put(&mc.join("config/polysprint.json"), r#"{"isEnabled":true,"toggleSprint":true,"toggleSneak":false}"#);
+        put(&mc.join("config/damagetint.json"), r#"{"enabled":true,"colorV2":{"value":[255,0,16,77]}}"#);
+
+        let found = detect_in(&r);
+        let source = found.iter().find(|s| s.client == "OneClient").unwrap();
+        let one = mc.with_file_name("clusters");
+        assert_eq!(rows(&found, &[], &base).iter().find(|r| r["client"] == "OneClient").unwrap()["profiles"], json!([]), "no versions yet: one import, as before");
+        for v in ["1.8.9 Fabric", "1.21.11 Fabric", "26.3 Fabric", "26.2 Fabric"] {
+            std::fs::create_dir_all(one.join(v)).unwrap();
+        }
+        assert_eq!(oneclient_versions(&mc), ["1.8.9", "1.21.11", "26.3"]);
+        put(&one.join("26.3 Fabric/logs/latest.log"), "x");
+        assert_eq!(oneclient_versions(&mc), ["26.3", "1.8.9", "1.21.11"], "the one played last first");
+        assert_eq!(source.root.as_deref(), Some(mc.as_path()));
+        let l = layout::read_layout("OneClient", &mc, "", &base);
+        let at = |id: &str| {
+            let e = l.elements.iter().find(|e| e.id == id).unwrap_or_else(|| panic!("no {id}"));
+            (e.enabled, e.anchor.clone().unwrap_or_default(), e.fx, e.px, e.dx, e.fy, e.py, e.dy)
+        };
+        assert_eq!(at("fps"), (Some(true), "TOP_LEFT".into(), None, Some(8), None, None, Some(6), None), "the first copy wins");
+        assert_eq!(at("cps"), (Some(true), "BOTTOM_RIGHT".into(), None, Some(5), None, None, Some(7), None));
+        assert_eq!(at("ping"), (Some(true), "TOP_LEFT".into(), Some(0.5), None, Some(-22), Some(0.5), None, Some(-33)), "centred on its own middle");
+        assert_eq!(at("memory").3, Some(10), "held by its left edge 90 from the right, 80 wide");
+        assert_eq!(at("scoreboard"), (Some(true), "TOP_RIGHT".into(), None, Some(0), None, Some(0.5), None, Some(-70)));
+        assert_eq!(at("keystrokes").0, Some(false), "not on their screen, so not on ours");
+        assert_eq!(at("time_changer").0, Some(true));
+        assert_eq!(at("toggle_movement").0, Some(true));
+        let set = |k: &str| l.settings.0.iter().find(|(key, _)| key == k).map(|(_, v)| v.as_str());
+        assert_eq!(set("fps.background_color"), Some("#80000000"));
+        assert_eq!(set("fps.text_color"), Some("#FFFFFFFF"));
+        assert_eq!(set("cps.background"), Some("false"));
+        assert_eq!(set("time_changer.custom_ticks"), Some("6000"), "noon");
+        assert_eq!(set("hit_color.color"), Some("#4DFF0010"));
+        assert!(l.skipped.iter().any(|s| s.contains("g-broken.json")), "{:?}", l.skipped);
+        let inst = base.join("made");
+        run_import(&inst, source, "", "From OneClient", &Flags::all(), &base, "1.8.9").unwrap();
+        assert!(inst.join("config/sourclient-migration.properties").is_file());
+        assert_eq!(key(&std::fs::read_to_string(inst.join("options.txt")).unwrap(), "guiScale"), "2");
+    }
+
     /// HUD layout: staged for every version with a reader (1.8.9, 1.21.11, 26.3), and Dawn's explicit
-    /// on/off states read out of `feather/configuration`.
+    /// on/off states read out of `feather/configuration` (only changed keys, as strings).
     #[test]
     fn hud_layout_staged_for_modern_and_dawn_states() {
         let mig = |inst: &Path| std::fs::read_to_string(inst.join("config").join(MIGRATION_FILE)).unwrap_or_default();
@@ -1431,6 +1665,7 @@ mod tests {
                 hud: on("hudLayout"),
                 packs: on("resourcePacks"),
                 worlds: on("worlds"),
+                mods: false,
             };
             let instance = PathBuf::from(s("instances")).join(i.to_string());
             match run_import(&instance, &source, profile, c["name"].as_str().unwrap_or("null"), &flags, &home, "1.8.9") {

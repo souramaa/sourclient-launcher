@@ -348,8 +348,11 @@ impl Run<'_> {
         let ask = self.ask;
         let extra_mod_ids = &ask["extraModIds"];
         let mut replay_left_out = false;
+        // Rows with no jar this launch: the download failed, or a row they need is in here. Fabric refuses to start
+        // when a mod's library is missing, so whatever needs one stays out until it downloads.
+        let mut failed: Vec<String> = vec![];
 
-        for i in 0..ordered.len() {
+        for i in deps_first(&ordered) {
             let d = ordered[i].clone();
             if !d.enabled || metal_out.contains(&d.id) || (perf_off && crate::registry::is_perf_id(&d.id)) || (threatengl_off && d.id == crate::glfallback::THREATENGL_ID) {
                 continue;
@@ -397,6 +400,14 @@ impl Run<'_> {
                 let message = format!("{prefix} depends on missing enabled core mods: {}.", missing.join(", "));
                 if d.required { hard.push(message.clone()) } else { warnings.push(message.clone()) }
                 self.ml.push(message);
+                continue;
+            }
+            let lost: Vec<&str> = d.dependencies.iter().filter(|id| failed.contains(id)).map(String::as_str).collect();
+            if !lost.is_empty() {
+                let message = format!("{prefix} left out this time: {} could not be installed.", lost.join(", "));
+                if d.required { hard.push(message.clone()) } else { warnings.push(message.clone()) }
+                self.both(message);
+                failed.push(d.id.clone());
                 continue;
             }
             let conflicts: Vec<&str> = d.conflicts.iter().filter(|id| enabled_ids.contains(id)).map(String::as_str).collect();
@@ -475,6 +486,11 @@ impl Run<'_> {
                     let message = format!("{prefix} failed: {e}");
                     if d.required { hard.push(message.clone()) } else { warnings.push(message.clone()) }
                     self.ml.push(message);
+                    // The player's own copy does the job. Without our jar its mod id is only known from the row's id.
+                    let user = user_fabric.get_or_insert_with(|| user_fabric_mod_ids(&runtime_mods, &registry));
+                    if !crate::registry::is_perf_id(&d.id) || !user.iter().any(|m| d.id.split_once('-').is_some_and(|(_, slug)| slug == m)) {
+                        failed.push(d.id.clone());
+                    }
                 }
             }
         }
@@ -519,12 +535,16 @@ impl Run<'_> {
     }
 
     fn resolve_bundled(&mut self, d: &Desc) -> Result<Artifact, String> {
-        let (source, configured, beta) = self.bundled_source(d);
+        let (mut source, configured, beta) = self.bundled_source(d);
+        if !source.is_file() && crate::install::install_dir().is_some() {
+            source = self.restore_bundled(d, source);
+        }
         if beta {
             self.ml.push(format!("Using the beta jar fetched for this account: {}", source.display()));
         }
         if !source.is_file() {
-            return Err(format!("Bundled core mod was not found at {}", source.display()));
+            self.ml.push(format!("Bundled core mod was not found at {}", source.display()));
+            return Err(format!("{} is missing and couldn\u{2019}t be downloaded. Check your connection, or reinstall Sour Client.", file_name(&configured)));
         }
         if source != configured {
             self.ml.push(format!("Using newer local core jar override: {}", source.display()));
@@ -549,6 +569,26 @@ impl Run<'_> {
             }
         };
         Ok(Artifact { cache, version, checksum, algorithm: d.checksum_algorithm.clone() })
+    }
+
+    /// A jar the install folder lost (a hand-unpacked installer, antivirus): downloaded once per launcher version.
+    fn restore_bundled(&mut self, d: &Desc, missing: PathBuf) -> PathBuf {
+        let version = crate::meinfo::VERSION;
+        let target = self.data_dir.join("core-mod-restore").join(version).join(file_name(&missing));
+        if target.is_file() {
+            return target;
+        }
+        self.both(format!("{} is missing, downloading it again", missing.display()));
+        let done = self.client().and_then(|net| {
+            crate::update::fetch_missing(&d.bundled_path, &target, version, crate::update::default_manifest(), net, crate::update::PUBLIC_KEY_B64)
+        });
+        match done {
+            Ok(()) => target,
+            Err(e) => {
+                self.both(format!("Could not download {}: {e}", file_name(&missing)));
+                missing
+            }
+        }
     }
 
     fn client(&mut self) -> Result<&crate::http::Client, String> {
@@ -1069,6 +1109,27 @@ fn metal_left_out(rows: &[Desc], enabled_ids: &[String], profile: &Profile) -> V
         return Vec::new();
     }
     with_dependents(rows, profile, &["-sodium", "-walksylib"])
+}
+
+/// The rows' indexes in their own order, except that a row's dependencies come before it (Iris sorts before Sodium).
+fn deps_first(rows: &[Desc]) -> Vec<usize> {
+    fn visit(i: usize, rows: &[Desc], seen: &mut [bool], out: &mut Vec<usize>) {
+        if std::mem::replace(&mut seen[i], true) {
+            return;
+        }
+        for dep in &rows[i].dependencies {
+            if let Some(j) = rows.iter().position(|d| d.id == *dep) {
+                visit(j, rows, seen, out);
+            }
+        }
+        out.push(i);
+    }
+    let mut out = Vec::with_capacity(rows.len());
+    let mut seen = vec![false; rows.len()];
+    for i in 0..rows.len() {
+        visit(i, rows, &mut seen, &mut out);
+    }
+    out
 }
 
 /// This profile's perf rows whose id ends in one of `ends`, and every row that needs one of them.
@@ -1761,6 +1822,73 @@ mod tests {
         zip.finish().unwrap();
         assert!(draws_own_terrain(&own));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Deploys made-up 1.21.11 rows `(id, dependencies)`, each from `<dir>/src/<id>.jar`; a row with no such file fails.
+    fn deploy(dir: &Path, rows: &[(&str, &[&str])]) -> (Vec<String>, Outcome) {
+        let registry: Vec<Value> = rows
+            .iter()
+            .map(|(id, deps)| {
+                json!({ "id": id, "displayName": id, "required": *id == "sour", "sourceType": "bundled_local", "bundledPath": format!("{id}.jar"),
+                    "supportedMcVersions": ["1.21.11"], "loaderType": "fabric", "checksumAlgorithm": "SHA-256", "dependencies": deps })
+            })
+            .collect();
+        let src = dir.join("src").display().to_string();
+        let ask = json!({ "instance": dir.join("instance").display().to_string(), "dataDir": dir.join("data").display().to_string(),
+            "userDir": src, "codeBase": src, "profile": { "name": "T", "gameVersion": "1.21.11", "modLoader": "Fabric" },
+            "registry": registry, "validationErrors": [], "extraModIds": {}, "seedConfigs": {}, "verifyAll": true });
+        let out = handle_ask(&ask).unwrap();
+        let mut ids: Vec<String> = out.updates.iter().map(|u| u["id"].as_str().unwrap().to_string()).collect();
+        ids.sort();
+        let mut files: Vec<String> = managed_runtime_files(&dir.join("instance"));
+        files.sort();
+        assert_eq!(files, ids.iter().map(|id| format!("{id}-{id}.jar")).collect::<Vec<_>>(), "the lock lists the same mods");
+        (ids, out)
+    }
+
+    #[test]
+    fn a_mod_whose_library_failed_stays_out_until_it_downloads() {
+        let dir = std::env::temp_dir().join(format!("sour-missinglib-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("src")).unwrap();
+        fs::create_dir_all(dir.join("instance").join("mods")).unwrap();
+        let jar = |id: &str| fabric_jar(&dir.join("src").join(format!("{id}.jar")), &json!({ "id": id.trim_start_matches("perf12111-") }).to_string());
+        // "aaa" needs "mid", which needs "zlib": all sort before what they need.
+        let rows: &[(&str, &[&str])] = &[
+            ("sour", &[]),
+            ("perf12111-aaa", &["perf12111-mid"]),
+            ("perf12111-mid", &["perf12111-zlib"]),
+            ("perf12111-other", &[]),
+            ("perf12111-zlib", &[]),
+        ];
+        for id in ["sour", "perf12111-aaa", "perf12111-mid", "perf12111-other", "perf12111-zlib"] {
+            jar(id);
+        }
+        assert_eq!(deploy(&dir, rows).0.len(), 5, "everything there: everything goes in");
+
+        // The library fails: it and the chain on it go, the rest and the launch stay.
+        fs::remove_file(dir.join("src").join("perf12111-zlib.jar")).unwrap();
+        let (ids, out) = deploy(&dir, rows);
+        assert_eq!((ids, out.error), (vec!["perf12111-other".to_string(), "sour".to_string()], None));
+        for (id, lost) in [("perf12111-mid", "perf12111-zlib"), ("perf12111-aaa", "perf12111-mid")] {
+            assert!(out.log.iter().any(|l| l.contains(id) && l.contains(&format!("left out this time: {lost} could not"))), "{:?}", out.log);
+        }
+        let left: Vec<String> = glob_jars(&dir.join("instance/mods/1.21.11")).unwrap_or_default().iter().map(|j| file_name(j)).collect();
+        assert!(!left.iter().any(|f| f.contains("mid") || f.contains("aaa") || f.contains("zlib")), "{left:?}");
+
+        // The player's own copy of the library counts, whether ours fails or is skipped for it.
+        let own = dir.join("instance").join("mods").join("my-zlib.jar");
+        fabric_jar(&own, r#"{"id":"zlib"}"#);
+        assert_eq!(deploy(&dir, rows).0, ["perf12111-aaa", "perf12111-mid", "perf12111-other", "sour"]);
+        jar("perf12111-zlib");
+        assert_eq!(deploy(&dir, rows).0, ["perf12111-aaa", "perf12111-mid", "perf12111-other", "sour"]);
+        fs::remove_file(&own).unwrap();
+        assert_eq!(deploy(&dir, rows).0.len(), 5, "the library is back, so is the chain");
+
+        // Our own mod failing still stops the launch.
+        fs::remove_file(dir.join("src").join("sour.jar")).unwrap();
+        assert!(deploy(&dir, rows).1.error.is_some_and(|e| e.contains("sour")));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

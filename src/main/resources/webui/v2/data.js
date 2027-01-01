@@ -103,7 +103,7 @@ window.D = {
     { n: 'Old main', head: 'bedrock_bob', shirt: '#4b8f4e', pants: '#3b3b42', arm: '#a6785a' },
   ],
   bgs: [
-    { k: 'autumn', n: 'Autumn lake' }, { k: 'lakehouse', n: 'Lake at dusk' }, { k: 'pond', n: 'Pond at dusk' }, { k: 'night', n: 'Sour night' }, { k: 'hill', n: 'Hillside' }, { k: 'lake', n: 'Open lake' }, { k: 'beach', n: 'Current beach' },
+    { k: 'profile', n: 'Match profile' }, { k: 'autumn', n: 'Autumn lake' },
   ],
   news: ['Texture Mixer: take single textures from any pack', 'Server list explains a failed ping in plain words', 'Head items from modern servers now show on 1.8.9', 'Shurikens and spinning decorations render again'],
 };
@@ -111,11 +111,11 @@ window.D = {
 /* 24px stroke icons */
 window.IC = {
   pin: '<path d="M9 4h6l-1 6 3 3v2H7v-2l3-3-1-6z"/><path d="M12 15v5"/>',
-  smile: '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01"/>', send: '<path d="M21 3 10 14M21 3l-7 18-4-7-7-4 18-7z"/>',
+  smile: '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01"/>', send: '<path d="M5.300 4.400 19.300 10.900a1.200 1.200 0 0 1 0 2.200L5.300 19.600a1.200 1.200 0 0 1-1.650-1.450L5.600 12 3.650 5.850A1.200 1.200 0 0 1 5.300 4.400z"/><path d="M5.600 12h6.200"/>',
   home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.4 3.4-5.5 6.5-5.5s5.7 2.1 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.8c1.5.9 2.6 2.6 3 5.2"/>',
   bell: '<path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15z"/><path d="M10 21h4"/>',
-  flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+  flag: '<path d="M6.5 20.5V3.5M6.5 3.5h11l-2 4 2 4H6.5"/>',
   down: '<path d="m6 9 6 6 6-6"/>', right: '<path d="m9 6 6 6-6 6"/>', left: '<path d="m15 6-6 6 6 6"/>', up: '<path d="m6 15 6-6 6 6"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>', check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',

@@ -54,7 +54,8 @@
     return text.replace(/file:\/\/\/[^"'\s)\\]+/g, function (url) {
       var path;
       try { path = decodeURIComponent(url.slice('file:///'.length)); } catch (e) { return url; }
-      return tauri.core.convertFileSrc(path);
+      // A Mac or Linux path starts at "/", which the slice above took with it.
+      return tauri.core.convertFileSrc(/^[A-Za-z]:/.test(path) ? path : '/' + path);
     });
   }
 

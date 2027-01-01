@@ -23,7 +23,7 @@ use std::sync::{Condvar, Mutex};
 const BACKOFF_BASE_MS: i64 = 30_000;
 const BACKOFF_MAX_MS: i64 = 30 * 60_000;
 /// The first wait after a failure that sent nothing to Mojang. Same doubling, same cap.
-const QUIET_BASE_MS: i64 = 5_000;
+pub const QUIET_BASE_MS: i64 = 5_000;
 pub const MOJANG_JOIN_URL: &str = "https://sessionserver.mojang.com/session/minecraft/join";
 
 #[derive(Debug, Clone, PartialEq)]

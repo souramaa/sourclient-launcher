@@ -126,7 +126,31 @@ fn jtext(v: &Value) -> String {
     }
 }
 
-/// The logo mark poll's reading of `name-color.json`: Some(colorId, "" = the standing mark) or None (torn, bad id).
+/// When each account last picked its mark in the launcher: a request the game left before that is old news, and
+/// would otherwise put the previous mark back at the next start.
+fn mark_picks(data_dir: &Path) -> PathBuf {
+    data_dir.join("mark-picks.json")
+}
+
+pub fn picked_mark_here(data_dir: &Path, uuid: &str) {
+    let file = mark_picks(data_dir);
+    let mut all = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).filter(Value::is_object).unwrap_or_else(|| serde_json::json!({}));
+    let key = normalize_uuid(uuid).unwrap_or_else(|| uuid.to_string());
+    all[key.as_str()] = serde_json::json!(chrono::Utc::now().timestamp_millis());
+    if let Err(e) = write_if_changed(&file, &all.to_string()) {
+        crate::slog!("[marks] {}: {e}", file.display());
+    }
+    // The same mark picked in game afterwards is a change again.
+    PUBLISHED_MARK.lock().unwrap().get_or_insert_with(HashMap::new).retain(|k, _| normalize_uuid(k).unwrap_or_else(|| k.clone()) != key);
+}
+
+fn older_than_launcher_pick(data_dir: &Path, uuid: &str, request: &str) -> bool {
+    let read = |t: String| serde_json::from_str::<Value>(&t).ok();
+    let picked = std::fs::read_to_string(mark_picks(data_dir)).ok().and_then(read).and_then(|v| v[normalize_uuid(uuid).unwrap_or_else(|| uuid.to_string())].as_i64()).unwrap_or(0);
+    picked > 0 && read(request.to_string()).and_then(|v| v["updatedAt"].as_i64()).unwrap_or(0) <= picked
+}
+
+/// `pollNameColor`'s reading of `name-color.json`: Some(colorId, "" = the standing mark) or None (torn, bad id).
 pub fn mark_request(raw: &str) -> Option<String> {
     let fields: Value = serde_json::from_str(raw).ok()?;
     let raw = fields.get("colorId")?;
@@ -310,7 +334,9 @@ impl Poller {
         // Only a catalogue that is still on disk may be answered with 304. The tag is kept beside it
         // (catalog.etag), so a new game starts with it too and an unchanged catalogue is never downloaded again.
         let tag_file = self.sourclient("catalog.etag");
-        if self.catalog_etag.is_none() {
+        // Test looks: this game starts from a full download and leaves no tag, so the normal ones are back once the file is gone.
+        let test = crate::cloak::test_models(&crate::install::home());
+        if self.catalog_etag.is_none() && test.is_none() {
             self.catalog_etag = std::fs::read_to_string(&tag_file).ok().map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
         }
         let etag = self.catalog_etag.clone().filter(|_| target.is_file());
@@ -318,7 +344,7 @@ impl Poller {
         match client.exchange_full("GET", &format!("{base}/cosmetics/catalog"), header.as_deref(), None, crate::http::ReqOpts::default()) {
             Ok((304, _, _)) => {}
             Ok((200, headers, body)) => {
-                let body = String::from_utf8_lossy(&body).into_owned();
+                let body = crate::cloak::with_test_models(String::from_utf8_lossy(&body).into_owned(), test.as_ref());
                 match write_if_changed(&target, &body) {
                     Ok(true) => self.log.push(format!("catalog synced -> {}", target.display())),
                     Ok(false) => {}
@@ -329,10 +355,10 @@ impl Poller {
                 }
                 self.catalog_etag = headers.into_iter().find(|(k, _)| k.eq_ignore_ascii_case("etag")).map(|(_, v)| v.trim().to_string()).filter(|v| !v.is_empty());
                 match &self.catalog_etag {
-                    Some(tag) => {
+                    Some(tag) if test.is_none() => {
                         let _ = write_if_changed(&tag_file, tag);
                     }
-                    None => {
+                    _ => {
                         let _ = std::fs::remove_file(&tag_file);
                     }
                 }
@@ -458,8 +484,12 @@ impl Poller {
         if base.is_empty() || !request.is_file() {
             return;
         }
-        let Some(color) = std::fs::read_to_string(&request).ok().and_then(|t| mark_request(&t)) else { return };
+        let Ok(raw) = std::fs::read_to_string(&request) else { return };
+        let Some(color) = mark_request(&raw) else { return };
         let who = self.player();
+        if older_than_launcher_pick(Path::new(&self.data_dir), &who.uuid, &raw) {
+            return;
+        }
         let published = PUBLISHED_MARK.lock().unwrap().get_or_insert_with(HashMap::new).get(&who.uuid).cloned();
         if published.as_deref() == Some(color.as_str()) || !valid_name(&who.name) {
             return;
@@ -716,6 +746,21 @@ mod tests {
         assert!(accessory_posts("Bad-Type", &json!({ "item": "x" })).is_empty());
         assert!(accessory_posts("hat", &json!({ "fit": "1,2" })).is_empty(), "under four numbers is skipped");
         assert!(accessory_posts("hat", &json!({ "item": "BAD ID" })).is_empty());
+    }
+
+    #[test]
+    fn a_launcher_pick_beats_an_older_game_request() {
+        let dir = std::env::temp_dir().join(format!("sour-marks-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let at = |ms: i64| format!(r#"{{"colorId":"green","updatedAt":{ms}}}"#);
+        let now = chrono::Utc::now().timestamp_millis();
+        assert!(!older_than_launcher_pick(&dir, "u", &at(5)), "never picked here");
+        PUBLISHED_MARK.lock().unwrap().get_or_insert_with(HashMap::new).insert("u-marks".into(), "green".into());
+        picked_mark_here(&dir, "u-marks");
+        assert!(PUBLISHED_MARK.lock().unwrap().as_ref().unwrap().get("u-marks").is_none());
+        assert!(older_than_launcher_pick(&dir, "u-marks", &at(now - 1000)) && !older_than_launcher_pick(&dir, "u-marks", &at(now + 60_000)));
+        assert!(!older_than_launcher_pick(&dir, "someone-else", &at(5)));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

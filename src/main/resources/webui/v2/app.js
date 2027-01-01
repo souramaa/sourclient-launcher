@@ -1,6 +1,8 @@
 (() => {
 'use strict';
 const win = document.getElementById('win');
+// What this computer is called in the page's own words.
+const PCW = window.PCW = /Mac/i.test(navigator.platform || '') ? 'Mac' : 'PC', BIN = window.BINW = PCW === 'Mac' ? 'Trash' : 'Recycle Bin';
 const IT = window.ITEMS, BY = Object.fromEntries(IT.map((i) => [i.id, i]));
 const TY = Object.fromEntries(D.types.map((t) => [t.k, t]));
 const PR = () => D.profiles;
@@ -25,7 +27,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const LOADED = new Set();
 window.__ld = (el) => { el.classList.add('ld'); LOADED.add(el.getAttribute('src')); };
 const FB = window.IMG_FB = {}; // src -> a fallback picture when it does not load (live.js: site cut-out -> store face)
-window.__fb = (el) => { const f = FB[el.getAttribute('src')]; if (f && el.getAttribute('src') !== f) el.setAttribute('src', f); };
+window.__fb = (el) => { const f = FB[el.getAttribute('src')]; if (f && el.getAttribute('src') !== f) el.setAttribute('src', f); else el.classList.add('ld'); };
 // Load/error do not bubble, so listen in the capture phase: one listener instead of inline handlers (CSP).
 document.addEventListener('load', (e) => { const t = e.target; if (t && t.hasAttribute && t.hasAttribute('data-ld')) window.__ld(t); }, true);
 document.addEventListener('error', (e) => { const t = e.target; if (t && t.hasAttribute && t.hasAttribute('data-fb')) window.__fb(t); }, true);
@@ -43,7 +45,7 @@ const shotSrc = (s, sq) => s[3] ? (sq ? s[3] : s[4]) : shot(s[0] + (sq ? '-sq' :
 const WK = () => D.wk || (window.sour
   ? { total: '0m', diff: 'Nothing played this week', top: 'None yet', sessions: '0', streak: '0 days', best: '0 days' }
   : { total: '14h 02m', diff: '5h 33m less than last week', top: 'Hypixel', sessions: '45', streak: '46 days', best: '61 days' });
-const pic = (p, sq) => p.icon || shot(p.pic + (sq ? '-sq' : ''));
+let pic = (p, sq) => p.icon || shot(p.pic + (sq ? '-sq' : ''));
 const greet = () => { const h = new Date().getHours(); return h < 5 ? 'Good evening' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; };
 const HOOK = {}; // live.js: startLaunch / stopRun on the real launcher
 const head = (n, cls = '') => { const a = D.accounts.find((x) => x.n === n) || D.friends.find((x) => x.n === n) || {}; const h = a.head || (D.heads && D.heads[n]) || (n === ME().n ? ME().head : null);
@@ -60,7 +62,7 @@ const S = {
   skinSel: 0, skinModel: 'classic', skinCopy: '',
   pins: ['g', 'modern'], sel: 'g', detail: null, dTab: 'mods', modSrc: 'mr', modQ: '', browse: false, browseOut: false, detailOut: false, modCat: 'all', modSort: 'rel', modPick: null, inst: {}, profQ: '', dirty: false,
   wcell: null, widgets: ['week', 'friends', 'quick', 'news', 'shots'], wsize: { week: 't', friends: 's', quick: 's', news: 's', shots: 's', gold: 's', community: 's', streak: 's' }, editing: false,
-  setSec: 'appearance', bg: 'autumn', frost: 62, fblur: 40, tint: 3, vig: 50, dim: 30, bgblur: 0, accent: '#087815',
+  setSec: 'appearance', bg: 'profile', frost: 62, fblur: 40, tint: 3, vig: 50, dim: 30, bgblur: 0, accent: '#087815',
   runs: {}, popHidden: {}, menu: null, dialog: null, closing: false, drawer: null, drawerOut: false, chatWith: null, frView: null, chatMenu: false, chatDraft: '', emojiOpen: false, chats: {},
   frSet: { showServer: true, allowRequests: true, appearOffline: false, sound: false }, blocked: ['xX_Sweaty_Xx'],
   ob: null, obs: {}, tour: null, toast: null, ptRange: '7', shotF: 'All',
@@ -78,7 +80,7 @@ const homeGold = () => S.view === 'gold' || (S.view === 'staff' && (!D.me || !D.
    rail: what the bottom bar shows - both (pinned, then the rest) | pinned (pinned only).
    Discover: dm - screen (tick profiles first, the default) | dropdown (the old "Install to" menu);
    dt - which profiles start ticked: play (the one Play starts) | last (your last pick) | none; dl - that last pick. */
-const UIP_DEF = { rail: 'both', pv: 'cards', ps: 'mine', pg: 'none', dm: 'screen', dt: 'play', dl: [] };
+const UIP_DEF = { rail: 'both', hsize: 'large', pv: 'cards', ps: 'mine', pg: 'none', dm: 'screen', dt: 'play', dl: [] };
 const UIP = (() => { try { return Object.assign({}, UIP_DEF, JSON.parse(localStorage.getItem('sour.uiPrefs') || '{}')); } catch (e) { return Object.assign({}, UIP_DEF); } })();
 const saveUIP = () => { try { localStorage.setItem('sour.uiPrefs', JSON.stringify(UIP)); } catch (e) { /* no storage */ } };
 /* More than one game at once (Settings > Run more than one game). One entry per
@@ -120,27 +122,10 @@ function markSrc() {
   img.src = 'a/mark.png';
   return markUrl;
 }
-function Top() {
-  const me = ME();
-  const nav = NAV.concat(window.LIVE_CREATOR && window.LIVE_CREATOR.on() ? [['creator', 'Creator']] : []);
-  return `<header class="top frost">
-    <div class="brand" data-a="go" data-v="home" title="Home"><img src="${markSrc()}" alt=""><span><b>SOUR</b> CLIENT</span></div>
-    <nav class="nav">${nav.map(([k, n]) => `<button class="${S.page === k || (k === 'home' && (S.page === 'gamelog' || S.page === 'changelog')) ? 'on' : ''}" data-a="go" data-v="${k}" data-tour="nav-${k}">${n}</button>`).join('')}</nav>
-    <div class="sp"></div>
-    ${/* the "Playing g" pill is gone: Home shows the running game, and the Game log button there */ ''}
-    ${S.hasUpdate ? `<button class="updpill" data-a="dlg" data-v="update">${ic('download', 15, 2.2)}Update ready</button>` : ''}
-    <button class="ibtn" data-a="drawer" data-v="friends" data-tour="friends" title="Friends">${ic('users', 20)}${frAlerts() ? `<span class="dot">${frAlerts() > 9 ? '9+' : frAlerts()}</span>` : ''}</button>
-    <button class="ibtn" data-a="menu" data-v="notifs" data-tour="bell" title="Notifications">${ic('bell', 20)}${window.LIVE_NT && !window.LIVE_NT().unread ? '' : '<span class="dot small"></span>'}</button>
-    <button class="ibtn ${S.menu && S.menu.type === 'report' ? 'on' : ''}" data-a="menu" data-v="report" title="Report">${ic('flag', 19)}</button>
-    ${!me.n ? `<button class="acct" data-a="dlg" data-v="signin" data-x="add" data-tour="acct">${head('')}<span class="nm">Sign in<small style="color:var(--faint)">Microsoft account</small></span></button>` : `<button class="acct ${S.menu && S.menu.type === 'account' ? 'open' : ''}" data-a="menu" data-v="account" data-tour="acct">
-      ${(() => { const r = rankOf(me.n, gold(), me.tier); return `${head(me.n)}<span class="nm"><span style="color:${r.color}">${esc(me.n)}</span><small style="color:${r.sub}">${r.label}</small></span>`; })()}${ic('down', 16)}</button>`}
-    <div class="wctl"><button data-a="wmin" title="Minimize"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M1 6h10" stroke="currentColor" stroke-width="1.2"/></svg></button><button data-a="wmax" title="${S.winMax ? 'Restore' : 'Maximize'}">${S.winMax ? '<svg width="11" height="11" viewBox="0 0 11 11"><rect x=".6" y="2.6" width="7.8" height="7.8" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M2.6 2.6V.6h7.8v7.8h-2" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>' : '<svg width="11" height="11" viewBox="0 0 11 11"><rect x=".6" y=".6" width="9.8" height="9.8" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>'}</button><button class="x" data-a="wclose" title="Close">${ic('x', 15, 1.6)}</button></div>
-  </header>`;
-}
 function railProfiles() {
   // Pinned only (Settings > Launcher): the bar holds the pins and nothing else, however few
   if (UIP.rail === 'pinned') return S.pins.map((id) => D.profiles.find((p) => p.id === id)).filter(Boolean).slice(0, 5);
-  const list = [...S.pins.map(prof).filter(Boolean), ...PR().filter((p) => !pinned(p.id))].slice(0, 5);
+  const list = [...S.pins.map(prof).filter(Boolean), ...PR().filter((p) => !pinned(p.id)).sort((a, b) => (b.lastT || 0) - (a.lastT || 0))].slice(0, 5);
   // by the profile prof() really returns - an unknown S.sel resolves to a profile already in the list, and must not
   // be added again as a second card
   const cur = prof(S.sel);
@@ -167,19 +152,8 @@ function statusHTML(id) {
   const L = RUN(id);
   if (!L) return '';
   if (L === 'run') return `<b><i class="ok"></i>Running</b><span>${RUNNING().length > 1 ? 'Alongside ' + RUNNING().filter((x) => x !== id).map((x) => esc(prof(x).name)).join(', ') : 'The launcher minimises while you play.'}</span>`;
-  const steps = L.steps || STEPS, pct = L.pct != null ? Math.round(L.pct) : Math.round(((L.i + L.p) / steps.length) * 100);
-  return `<b><span class="spin" style="width:13px;height:13px;border-width:2px"></span><span class="lsl" title="${esc(L.label || steps[L.i])}">${esc(L.label || steps[L.i])}</span></b><div class="track"><i style="width:${pct}%"></i></div><span class="num">Step ${Math.min(L.i, steps.length - 1) + 1} of ${steps.length} · ${pct}%</span>`;
-}
-function LaunchPop() {
-  if (S.ob != null) return '';
-  const ids = RUNNING().filter((id) => !S.popHidden[id]);
-  if (!ids.length) return '';
-  return `<div class="lpops">${ids.map((id) => { const p = prof(id), run = RUN(id) === 'run';
-    return `<div class="lpop ${once('lpop' + id, 'in')}" data-key="lp-${id}" role="status">${im(pic(p, 1))}
-    <div class="t"><b>${run ? esc(p.name) + ' is running' : 'Starting ' + esc(p.name)}</b><div class="lstat" data-run="${id}">${statusHTML(id)}</div>
-      ${run ? `<div class="lpact"><button class="btn sm" data-a="stopask" data-v="${id}">Stop</button></div>`
-        : RUN(id).stopping ? '' : `<div class="lpact"><button class="btn sm" data-a="launchcancel" data-v="${id}">Cancel</button></div>`}</div>
-    <button class="x" data-a="lpopx" data-v="${id}" title="Hide" aria-label="Hide">${ic('x', 15)}</button></div>`; }).join('')}</div>`;
+  const steps = L.steps || STEPS, step = steps[Math.min(L.i, steps.length - 1)] || L.label || '', pct = L.pct != null ? Math.round(L.pct) : Math.round(((L.i + L.p) / steps.length) * 100);
+  return `<b><span class="spin" style="width:13px;height:13px;border-width:2px"></span><span class="lsl">${esc(step)}</span></b>${L.label && L.label !== step ? `<span class="lsd" title="${esc(L.label)}">${esc(L.label)}</span>` : ''}<div class="track"><i style="width:${pct}%"></i></div><span class="num">Step ${Math.min(L.i, steps.length - 1) + 1} of ${steps.length} · ${pct}%</span>`;
 }
 /* Play. Three looks, picked by
    PLAY_LOOK: a = keycap (solid accent, a lit top edge and a pressed-in bottom edge), b = dark key with an accent
@@ -224,7 +198,7 @@ function dayGrid(n, cols) {
   const days = wDays(n), max = Math.max(60, ...days.map((d) => d[1]));
   return `<div class="wdays" style="grid-template-columns:repeat(${cols},1fr)">${days.map(([d, m], i) => `<i class="${m ? 'on' : ''} ${i === n - 1 ? 'today' : ''}" style="${m ? `opacity:${(0.45 + 0.55 * Math.min(1, m / max)).toFixed(2)}` : ''}" ${tip(i === n - 1 ? 'Today' : d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }), m ? hm(m) : 'Not played')}></i>`).join('')}</div>`;
 }
-function widgetBody(k, sz0) {
+function widgetBody0(k, sz0) {
   const sz = sz0 || S.wsize[k];
   if (k === 'week' && sz === 'w') {
     const max = Math.max(1, ...D.week.map((d) => d[1]));
@@ -270,14 +244,13 @@ function widgetBody(k, sz0) {
   }
   if (k === 'news') return storiesBody(sz);
   if (k === 'news0') return `<div class="news"><b style="font-family:var(--display);font-size:15px">Sour Client ${esc((window.LIVE_UPD && window.LIVE_UPD.ver) || '1.1.13')}</b><ul>${D.news.slice(0, sz === 't' ? 4 : 2).map((n) => `<li>${n}</li>`).join('')}</ul><button class="btn sm ghost" style="align-self:flex-start;margin-left:-10px" data-a="${window.LIVE_CL && window.LIVE_CL.has() ? 'changelog' : window.sour ? 'openurl' : 'toast'}" data-v="${window.LIVE_CL && window.LIVE_CL.has() ? '' : window.sour ? 'https://sourclient.com/changelog.html' : 'Opens the full changelog'}">Read all changes ${ic('right', 14)}</button></div>`;
-  if (k === 'shots' && D.shotsLoading) return `<div class="shotstrip ${sz === 'w' ? 'six' : ''}">${'<i class="shot-ph"></i>'.repeat(sz === 's' ? 3 : 6)}</div>`;
+  if (k === 'shots' && D.shotsLoading) return `<div class="shotstrip ${sz === 'w' ? 'six' : ''}">${'<i class="shot-ph skel"></i>'.repeat(sz === 's' ? 3 : 6)}</div>`;
   if (k === 'shots') return `<div class="shotstrip ${sz === 'w' ? 'six' : ''}">${D.shots.slice(0, sz === 's' ? 3 : 6).map((s) => `<button data-a="shotview" data-v="${s[0]}">${im(shotSrc(s, 1))}</button>`).join('')}</div>`;
-  if (k === 'gold' && !gold()) return `<div class="wgold art ${sz === 'w' ? 'wide' : ''}"><div class="gad-pile ${once('wgpile', 'in')}" aria-hidden="true"><div class="gad-fan">${pileImgs(GOLD_AD_PILE)}</div></div><b>Make the client yours</b>
-      <div class="wg-perks">${[['image', 'Any image or GIF as your cloak'], ['crown', 'A gold mark next to your name'], ['grid', 'Your own home layout and colours']].slice(0, sz === 's' ? 2 : 3).map(([i, t]) => `<span>${ic(i, 15, 2.1)}${t}</span>`).join('')}</div>
-      <button class="btn sm gold" data-a="dlg" data-v="goldUpsell">${ic('crown', 14, 2.2)}Get Sour Gold</button></div>`;
+  if (k === 'gold' && !gold()) return `<div class="wgold art ${sz === 'w' ? 'wide' : ''}"><div class="gad-pile ${once('wgpile', 'in')}" aria-hidden="true">${gold3d('ad')}</div><span class="gt20"><b>Want a custom cloak?</b><small>Turn any image or GIF into a cloak with Sour Gold.</small></span>
+      <button class="btn sm gold" data-a="dlg" data-v="goldUpsell" data-x="cloak">See Sour Gold</button></div>`;
   if (k === 'gold') return gold() ? `<div style="display:flex;flex-direction:column;gap:6px"><b style="font-family:var(--display);font-size:18px;color:var(--gold-hi)">Lifetime member</b><span style="font-size:12.5px;color:var(--mute);line-height:1.45">Custom cloak, home layout, backgrounds and accent colours are unlocked.</span></div><button class="btn sm" style="margin-top:auto;align-self:flex-start" data-a="go" data-v="cosmetics:cloak">${ic('image', 14)}Edit custom cloak</button>`
     : `<div style="display:flex;flex-direction:column;gap:6px"><b style="font-family:var(--display);font-size:18px;color:var(--gold-hi)">Try Sour Gold</b><span style="font-size:12.5px;color:var(--mute);line-height:1.45">Upload your own cloak, arrange this page, pick any background.</span></div><button class="btn sm gold" style="margin-top:auto;align-self:flex-start" data-a="dlg" data-v="goldUpsell">See what you get</button>`;
-  if (k === 'community') return `<div style="display:flex;flex-direction:column;gap:6px"><b style="font-family:var(--display);font-size:18px">Sour Client Discord</b><span style="font-size:12.5px;color:var(--mute)">Ask for help, find a party, see new cosmetics first.</span></div><button class="btn sm" style="margin-top:auto;align-self:flex-start;background:#5865F2;box-shadow:none" data-a="${window.sour ? 'openurl' : 'toast'}" data-v="${window.sour ? 'https://discord.gg/HNhbhrHRtW' : 'Opens the Sour Client Discord'}">Open Discord ${ic('ext', 13)}</button>`;
+  if (k === 'community') return `<div style="display:flex;flex-direction:column;gap:6px"><b style="font-family:var(--display);font-size:18px">Sour Client Discord</b><span style="font-size:12.5px;color:var(--mute)">Get help, find a party and see new cosmetics.</span></div><button class="btn sm" style="margin-top:auto;align-self:flex-start;background:#5865F2;box-shadow:none" data-a="${window.sour ? 'openurl' : 'toast'}" data-v="${window.sour ? 'https://discord.gg/HNhbhrHRtW' : 'Opens the Sour Client Discord'}">Open Discord ${ic('ext', 13)}</button>`;
   if (k === 'streak') {
     const head0 = `<div class="big">${WK().streak}</div><span style="font-size:12.5px;color:var(--mute)">Play today to keep it going. Your best was ${WK().best}.</span>`;
     if (sz === 'w') return `<div class="wcols"><div style="display:flex;flex-direction:column;gap:8px;min-width:0">${head0}</div><div class="wside" style="width:auto;flex:1;max-width:440px"><span class="wcap">Last 14 days</span>${dayGrid(14, 14)}</div></div>`;
@@ -335,20 +308,6 @@ function Widget(k, place) {
     ${widgetBody(k, sz)}
   </section>`;
 }
-function Home() {
-  const avail = Object.keys(WDEF).filter((k) => !S.widgets.includes(k));
-  return `<div class="home">
-    <div class="hero">
-      <h2>${greet()},<br>${esc(ME().n)}</h2>
-    </div>
-    <div class="board ${S.editing ? 'editing' : ''}" data-tour="board">
-      <div class="board-head">${S.editing ? (avail.length ? `<div class="wgadd"><span>Add</span>${avail.map((k) => `<button data-a="wadd" data-v="${k}" title="Add ${esc(WDEF[k].n)}">${ic(WDEF[k].ico, 14)}${WDEF[k].n}</button>`).join('')}</div>` : '<span>Drag a widget to any free space.</span>') : '<span></span>'}
-        ${S.editing && homeGold() ? `<button class="btn sm ghost" data-a="wreset">Reset layout</button><button class="btn sm pri" data-a="wedit">${ic('check', 15, 2.4)}Done</button>`
-          : `${homeGold() ? `<button class="btn sm frost" data-a="wedit">${ic('move', 15)}Edit layout</button>` : ''}`}</div>
-    </div>
-    ${WidgetGrid()}
-  </div>`;
-}
 
 /* Home widget grid: sorted by default, never on the greeting. The whole home below the Edit layout row is a
    grid of widget-sized slots (as many ~374px columns as fit, stretched to fill the width, and 166px rows); a small widget
@@ -356,7 +315,7 @@ function Home() {
    (new, never moved, or pushed off by a smaller window) goes to its default slot or the nearest free one. Cells the
    greeting covers are never used. In Edit layout a widget follows the pointer and a ghost shows the cells it will
    take; dropped on taken cells it goes to the nearest free ones. Reset layout clears S.wcell. */
-const WG_MINW = 360, WG_GAP = 12, WG_ROWH = 166, WG_HEAD = 42;
+const WG_MINW = 300, WG_GAP = 12, WG_ROWH = 130, WG_HEAD = 42;
 // the default (the old board): two columns against the right edge, counted from the right so a wide window keeps it there
 const WG_DEF = { week: [-2, 0], friends: [-1, 0], quick: [-1, 1], news: [-2, 2], shots: [-1, 2] };
 // free accounts: News beside the tall week card, the Gold banner across the row under both
@@ -365,7 +324,7 @@ const wgSpan = (k) => { const sz = (!homeGold() && FREE_WSIZE[k]) || S.wsize[k];
 let wgHero = null; // the greeting's box in grid-layer px, measured after each render (wgMeasure)
 function wgGeo() {
   const h = win.querySelector('.home'), rw = h ? h.clientWidth - 56 : W - 56, rh = (h ? h.clientHeight - 46 : H - 212) - WG_HEAD;
-  const cols = Math.max(2, Math.floor((rw + WG_GAP) / (WG_MINW + WG_GAP))), cw = (rw - (cols - 1) * WG_GAP) / cols;
+  const cols = Math.min(3, Math.max(2, Math.floor((rw + WG_GAP) / (WG_MINW + WG_GAP)))), cw = (rw - (cols - 1) * WG_GAP) / cols;
   return { cols, cw, rows: Math.max(1, Math.floor((rh + WG_GAP) / (WG_ROWH + WG_GAP))), rw, rh };
 }
 const wgBox = (g, c, r, sc, sr) => [c * (g.cw + WG_GAP), r * (WG_ROWH + WG_GAP), sc * g.cw + (sc - 1) * WG_GAP, sr * WG_ROWH + (sr - 1) * WG_GAP];
@@ -466,50 +425,6 @@ function profSorted(list) {
   else if (UIP.ps === 'version') out.sort((a, b) => verKey(b.ver).localeCompare(verKey(a.ver)) || byName(a, b));
   return out;
 }
-function profCard(p) {
-  if (UIP.pv === 'list') return `<div data-flip="prof-${p.id}" class="prow frost ${S.sel === p.id ? 'sel' : ''}" role="button" tabindex="0" data-a="open" data-v="${p.id}" data-ctx="prof" data-id="${p.id}">
-      <span class="prow-pic">${im(pic(p, 1))}</span><span class="prow-n"><b>${esc(p.name)}</b>${ver(p)}</span>
-      <span class="prow-m">${p.mods} ${p.mods === 1 ? 'mod' : 'mods'}</span><span class="prow-m">${esc(p.hours || '0h')} played</span><span class="prow-m">${esc(p.last || 'Never')}</span>
-      <span class="prow-a"><button class="pinb ${pinned(p.id) ? 'on' : ''}" data-a="pin" data-v="${p.id}" title="${pinned(p.id) ? 'Unpin' : 'Pin to the bottom bar'}">${ic('pin', 15, 2.2)}</button><button class="more" data-a="ctxbtn" data-v="${p.id}" title="More">${ic('dots', 18)}</button><button class="btn sm pri" data-a="playp" data-v="${p.id}">${ic('play', 13)}Play</button></span></div>`;
-  return `<div data-flip="prof-${p.id}" class="prof frost ${S.sel === p.id ? 'sel' : ''}" role="button" tabindex="0" data-a="open" data-v="${p.id}" data-ctx="prof" data-id="${p.id}">
-        <div class="pic" style="background-image:url(${pic(p)})"><span class="pill">${ver(p)}</span>
-          <button class="pplay" data-a="playp" data-v="${p.id}" title="Play ${esc(p.name)}">${ic('play', 18)}</button></div>
-        <button class="pinb ${pinned(p.id) ? 'on' : ''}" data-a="pin" data-v="${p.id}" title="${pinned(p.id) ? 'Unpin' : 'Pin to the bottom bar'}">${ic('pin', 15, 2.2)}</button><button class="more" data-a="ctxbtn" data-v="${p.id}" title="More">${ic('dots', 18)}</button>
-        <div class="info"><b>${esc(p.name)}</b><div class="meta"><span>${p.mods} ${p.mods === 1 ? 'mod' : 'mods'}</span><span>${p.hours} played</span>${UIP.pv === 'compact' ? '' : `<span>${p.last}</span>`}</div></div>
-      </div>`;
-}
-function Profiles() {
-  const q = S.profQ.toLowerCase();
-  const list = profSorted(PR().filter((p) => !q || p.name.toLowerCase().includes(q)));
-  const gridCls = UIP.pv === 'list' ? 'plist' : 'pgrid' + (UIP.pv === 'compact' ? ' compact' : '');
-  const addBtn = UIP.pv === 'list' ? `<button class="prow add" data-flip="prof-add" data-a="dlg" data-v="newProfile">${ic('plus', 18, 2.2)}New profile</button>`
-    : `<button class="prof add" data-flip="prof-add" data-a="dlg" data-v="newProfile">${ic('plus', 26, 2)}New profile</button>`;
-  const pins = list.filter((p) => pinned(p.id)), rest = list.filter((p) => !pinned(p.id));
-  // groups: version (newest first) or loader, each its own heading; pinned stay on top whatever the grouping
-  let body = '';
-  if (UIP.pg === 'none') body = `${pins.length ? `<div class="psec" data-flip="psec-all">All profiles</div>` : ''}<div class="${gridCls}">${rest.map(profCard).join('')}${q ? '' : addBtn}</div>`;
-  else {
-    const keyOf = (p) => (UIP.pg === 'version' ? p.ver : p.loader) || 'Other', keys = [];
-    rest.forEach((p) => { if (!keys.includes(keyOf(p))) keys.push(keyOf(p)); });
-    if (UIP.pg === 'version') keys.sort((a, b) => verKey(b).localeCompare(verKey(a)));
-    else keys.sort((a, b) => a.localeCompare(b));
-    body = keys.map((k) => { const g = rest.filter((p) => keyOf(p) === k);
-      return `<div class="psec" data-flip="psec-g-${esc(k)}">${UIP.pg === 'version' ? 'Minecraft ' : ''}${esc(k)}<span>${g.length} ${g.length === 1 ? 'profile' : 'profiles'}</span></div><div class="${gridCls}">${g.map(profCard).join('')}</div>`; }).join('')
-      + (q ? '' : `<div class="${gridCls}" style="padding-top:0">${addBtn}</div>`);
-  }
-  const sortName = (PSORT.find((x) => x[0] === UIP.ps) || PSORT[0])[1];
-  return `<div data-key="pg-profiles" class="page ${once('pg-profiles', 'enter')} ${S.detail && !S.detailOut ? 'detail-open' : ''}"><div class="scroll" data-sk="profiles" style="height:100%">
-    <div class="phead"><h1>Profiles</h1><span class="pill">${PR().length}</span><div class="sp"></div>
-      <div class="search" style="width:220px">${ic('search', 16)}<input id="profq" class="field" data-in="profQ" placeholder="Search profiles" value="${esc(S.profQ)}"></div>
-      <div class="seg pview" role="group" aria-label="Layout">${PVIEW.map(([k, n, i]) => `<button class="${UIP.pv === k ? 'on' : ''}" data-a="pview" data-v="${k}" ${tip(n)} aria-label="${n}">${ic(i, 16)}</button>`).join('')}</div>
-      <button class="btn ${S.menu && S.menu.type === 'proflay' ? 'on' : ''}" data-a="menu" data-v="proflay">${ic('sort', 15)}${sortName}${UIP.pg !== 'none' ? ' · ' + (UIP.pg === 'version' ? 'by version' : 'by loader') : ''}${ic('down', 14, 2.2)}</button>
-      <button class="btn" data-a="dlg" data-v="import">${ic('download', 16)}Import</button>
-      <button class="btn pri" data-a="dlg" data-v="newProfile">${ic('plus', 16, 2.4)}New profile</button>${setGear('game', 'Settings for every profile')}</div>
-    <div style="padding:6px 28px 0;font-size:12.5px;color:var(--faint)">Click a profile to open it. Pinned profiles show first on the bottom bar.</div>
-    ${pins.length ? `<div class="psec" data-flip="psec-pin">${ic('pin', 14, 2.2)}Pinned<span>Always first on the bottom bar</span></div><div class="${gridCls}">${pins.map(profCard).join('')}</div>` : ''}
-    ${body}${q && !list.length ? `<p class="pnone">No profile is called “${esc(S.profQ)}”.</p>` : ''}
-  </div>${S.detail ? Detail() : ''}</div>`;
-}
 /* ------------------------------------------------------------------ get mods (its own page) */
 const MOD_CATS = [['all', 'All', 'grid'], ['perf', 'Performance', 'zap'], ['hud', 'HUD and info', 'layers'], ['pvp', 'PvP', 'shield'], ['sky', 'SkyBlock', 'spark'], ['visual', 'Visual', 'eye'], ['util', 'Utility', 'sliders'], ['lib', 'Libraries', 'puzzle']];
 const MOD_MORE = {
@@ -529,7 +444,7 @@ const MOD_MORE = {
     { n: 'Sodium Extra', a: 'FlashyReese', d: 'More video settings on top of Sodium', dl: '42M', c: '#3abfd6', src: 'mr', cat: ['perf', 'visual'], up: '2 days ago' },
     { n: 'Iris Shaders', a: 'coderbot', d: 'Run shader packs alongside Sodium', dl: '80M', c: '#8b3ad6', src: 'mr', cat: ['visual'], up: 'Yesterday', clash: 'Already part of Sour Client on 1.21.11' },
     { n: 'Mod Menu', a: 'Prospector', d: 'A list of your mods with their settings', dl: '110M', c: '#d6a53a', src: 'mr', cat: ['util'], up: '1 week ago' },
-    { n: 'Jade', a: 'Snownee', d: 'Shows what you are looking at', dl: '75M', c: '#3ad68b', src: 'cf', cat: ['hud'], up: '3 days ago' },
+    { n: 'Jade', a: 'Snownee', d: 'Shows what you’re looking at', dl: '75M', c: '#3ad68b', src: 'cf', cat: ['hud'], up: '3 days ago' },
     { n: 'Fabric API', a: 'FabricMC', d: 'The library almost every Fabric mod needs', dl: '300M', c: '#d6c8a0', src: 'mr', cat: ['lib'], up: 'Today' },
     { n: 'Continuity', a: 'PepperCode1', d: 'Connected textures for glass and bookshelves', dl: '24M', c: '#5ad63a', src: 'mr', cat: ['visual'], up: '2 weeks ago' },
     { n: 'Dynamic FPS', a: 'juliand665', d: 'Lowers the frame rate when the game is in the background', dl: '35M', c: '#3a6bd6', src: 'mr', cat: ['perf'], up: '5 days ago' },
@@ -618,14 +533,14 @@ function Detail() {
         <div class="bsec" style="padding:4px 0 0">Popular for ${p.ver}</div>
         <div class="scroll" style="flex:1;margin:0 -16px">${modPool(p).slice().sort((a, b) => dlNum(b.dl) - dlNum(a.dl)).slice(0, 5).map((m) => `<div class="mrow" style="cursor:pointer" data-a="browse" data-v="${esc(m.n)}"><span class="mico" style="background:${m.c}22;color:${m.c}">${m.n[0]}</span><span class="t"><b>${esc(m.n)}</b><span>${esc(m.d)}</span></span>${modBtn(m)}</div>`).join('')}</div>
       </div></section></div>`;
-  else if (S.dTab === 'packs') body = `<div class="dbody ${once('db-' + p.id + S.dTab, 'ob-anim')}" style="grid-template-columns:minmax(0,1fr)"><section class="mlist frost"><div class="mlist-h"><b style="font-family:var(--display);font-size:15px">Resource packs</b><span class="pill">${p.packs}</span><div style="flex:1"></div><button class="btn sm" data-a="packfolder">${ic('folder', 14)}Open folder</button><button class="btn sm pri" data-a="packadd">${ic('plus', 14, 2.3)}Add packs</button></div>
+  else if (S.dTab === 'packs') body = `<div class="dbody ${once('db-' + p.id + S.dTab, 'ob-anim')}" style="grid-template-columns:minmax(0,1fr)"><section class="mlist frost"><div class="mlist-h"><b style="font-family:var(--display);font-size:15px">Resource packs</b><span class="pill">${p.packs}</span><div style="flex:1"></div><button class="btn sm" data-a="packfolder">${ic('folder', 14)}Open folder</button><button class="btn sm" data-a="packadd">Add files</button><button class="btn sm pri" data-a="browsepacks">${ic('search', 14, 2.3)}Discover packs</button></div>
     <div class="scroll" style="flex:1">${PackList(p)}</div></section></div>`;
   else body = `<div class="dbody ${once('db-' + p.id + S.dTab, 'ob-anim')}" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
     <section class="mlist frost"><div class="mlist-h"><b style="font-family:var(--display);font-size:15px">Game</b></div>
       <div class="kv"><span class="t"><b>Name</b><span>Shown on the profile row and in Playtime</span></span><input class="sel-in" id="pname" style="width:200px" value="${esc(p.name)}" data-in="dirty"></div>
       <div class="kv"><span class="t"><b>Version</b><span>Changing it keeps your worlds and settings</span></span><select class="sel-in" id="pver" data-in="dirty">${(p.vers || [p.ver, modern ? '1.8.9' : '1.21.11']).map((v) => `<option ${v === p.ver ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
       <div class="kv"><span class="t"><b>Mod loader</b><span>${p.loader} is set up for you</span></span><span class="pill">${p.loader}</span></div>
-      <div class="kv" style="grid-template-columns:1fr"><div class="slab"><label for="mem">Memory</label><output id="memo">${p.mem} GB</output><input id="mem" type="range" class="range" min="2" max="12" value="${p.mem}" style="--p:${((p.mem - 2) / 10) * 100}%" data-in="mem"></div><span style="font-size:12px;color:var(--faint)">${D.pcGb ? `Your PC has ${D.pcGb} GB. ` : ''}4 GB suits most 1.8.9 setups; 6 GB or more for shaders on 1.21.11.</span></div>
+      <div class="kv" style="grid-template-columns:1fr"><div class="slab"><label for="mem">Memory</label><output id="memo">${p.mem} GB</output><input id="mem" type="range" class="range" min="2" max="12" value="${p.mem}" style="--p:${((p.mem - 2) / 10) * 100}%" data-in="mem"></div><span style="font-size:12px;color:var(--faint)">${D.pcGb ? `Your ${PCW} has ${D.pcGb} GB. ` : ''}4 GB suits most 1.8.9 setups; 6 GB or more for shaders on 1.21.11.</span></div>
     </section>
     <section class="mlist frost"><div class="mlist-h"><b style="font-family:var(--display);font-size:15px">Advanced</b></div>
       <div class="kv"><span class="t"><b>Java</b><span>Sour Client picks the right Java for ${p.ver}</span></span><span class="pill">Automatic</span></div>
@@ -633,85 +548,17 @@ function Detail() {
       ${p.ver === '1.8.9' || p.ver === '1.21.11' ? `<div class="kv"><span class="t"><b>Run on ${jvLabel(p.ver)}</b><span>${jvHint(p.ver, p.ver === '1.8.9' ? p.ownMods || 0 : 0)}</span></span><button class="tog ${p.jnew ? 'on' : ''}" data-a="pflag" data-v="jnew" aria-label="Run on ${jvLabel(p.ver)}"></button></div>` : ''}
       ${GcCapRow(p)}
       <div class="kv"><span class="t"><b>Extra Java arguments</b><span>Optional</span></span><input class="sel-in" id="pargs" style="width:200px" placeholder="-XX:+UseG1GC" value="${esc(p.args || '')}" data-in="dirty"></div>
-      <div class="kv"><span class="t"><b>Delete this profile</b><span>Removes its mods, worlds and screenshots from this PC</span></span><button class="btn sm danger" data-a="dlg" data-v="deleteProfile" data-x="${p.id}">${ic('trash', 14)}Delete</button></div>
+      <div class="kv"><span class="t"><b>Delete this profile</b><span>Removes its mods, worlds and screenshots from this ${PCW}</span></span><button class="btn sm danger" data-a="dlg" data-v="deleteProfile" data-x="${p.id}">${ic('trash', 14)}Delete</button></div>
     </section></div>`;
-  return `<div data-key="detail-${p.id}" class="detail ${S.detailOut ? 'slideout' : once('detail-' + p.id, 'slidein')} ${S.browse && !S.browseOut ? 'browsing' : ''}">
-    <div class="dhead"><button class="back" data-a="closedetail">${ic('left', 16, 2.2)}Profiles</button>
-      ${im(pic(p, 1))}<div class="t"><h1>${esc(p.name)}</h1>${ver(p)}</div><div style="flex:1"></div>
-      <div class="tabs">${[['mods', 'Mods'], ['packs', 'Resource packs'], ['settings', 'Settings']].map(([k, n]) => `<button class="${S.dTab === k ? 'on' : ''}" data-a="dtab" data-v="${k}">${n}</button>`).join('')}</div>
-      <button class="btn pri" id="savebtn" data-a="savep" ${S.dirty ? '' : 'hidden'}>${ic('check', 15, 2.4)}Save changes</button>
-      <button class="btn" data-a="pfolder" data-v="${p.id}">${ic('folder', 16)}Folder</button>
-      <button class="btn" data-a="plogs" data-v="${p.id}" title="Opens this profile's logs folder with the newest log picked, ready to send">${ic('note', 16)}Logs</button>
-      <button class="btn pri" data-a="playp" data-v="${p.id}">${ic('play', 15)}Play</button></div>
+  return `<div data-key="detail-${p.id}" class="detail ${''} ${S.browse && !S.browseOut ? 'browsing' : ''}">
+    ${dhead9(p)}
     ${body}${S.browse ? ModBrowse(p) : ''}</div>`;
 }
 
 /* ------------------------------------------------------------------ cosmetics */
-function Cosmetics() {
-  const tabs = [['wardrobe', 'Wardrobe', 'hanger'], ['cloak', 'Custom cloak', 'image'], ['skins', 'Skins', 'shirt']];
-  const ccOpen = S.cosTab === 'cloak' && !S.ccClosing;
-  return `<div data-key="pg-cos" class="page ${once('pg-cos', 'enter')} ${ccOpen ? 'cc-open' : ''}">
-    <div class="phead" style="padding-top:18px"><h1>Cosmetics</h1>
-      <div class="tabs">${tabs.map(([k, n, i]) => `<button class="${(S.cosTab === k) ? 'on' : ''}" data-a="costab" data-v="${k}">${ic(i, 15)}${n}${k === 'cloak' && !gold() ? ic('lock', 13) : ''}</button>`).join('')}</div>
-      <div class="sp"></div><button class="btn" data-a="${window.sour ? 'openurl' : 'toast'}" data-v="${window.sour ? 'https://sourclient.com/store' : 'Opens the store on sourclient.com'}">Browse the store ${ic('ext', 14)}</button></div>
-    ${S.cosTab === 'skins' ? Skins() : Wardrobe()}
-    ${S.cosTab === 'cloak' || S.ccClosing ? CustomCloak() : ''}
-  </div>`;
-}
 function catItems() {
   const q = S.cosQ.toLowerCase();
-  return IT.filter((i) => (S.cosCat === 'all' || i.type === S.cosCat) && (!q || i.name.toLowerCase().includes(q)));
-}
-function Wardrobe() {
-  if (S.cosState !== 'ok') return lockerEmpty();
-  const cats = D.types, main = cats.filter((c) => c.main), more = cats.filter((c) => !c.main);
-  const inMore = (chipMore ? cats.filter((c) => chipMore.includes(c.k)) : more).find((c) => c.k === S.cosCat);
-  const items = catItems();
-  const total = Object.values(D.owned).reduce((a, b) => a + b, 0);
-  const card = (i) => { const worn = S.worn[i.type] === i.id; return `<button class="citem ${worn ? 'worn' : ''} ${S.focus === i.id ? 'focus' : ''}" data-a="wear" data-v="${i.id}">
-      <span class="m ${i.type === 'cloak' ? 'cape' : 't-' + i.type}">${im(thumb(i.id), window.CARD_PIC && window.CARD_PIC(i.id) ? 'r3' : '', i.anim ? `data-anim="${esc(i.anim)}"` : '')}</span>${worn ? `<span class="badge">${ic('check', 13, 3)}</span>` : ''}${D.gold.includes(i.id) ? `<span class="gdot pill g" style="height:19px;padding:0 6px">${ic('crown', 11, 2.2)}</span>` : ''}
-      <span class="nm">${esc(i.name)}</span></button>`; };
-  let grid;
-  if (S.cosCat === 'all' && !S.cosQ) grid = cats.map((c) => { const its = items.filter((i) => i.type === c.k); return its.length ? `<div class="cgroup">${c.name}<small>${D.owned[c.k]} owned</small></div>${its.map(card).join('')}` : ''; }).join('');
-  else grid = items.map(card).join('') || `<div style="grid-column:1/-1;padding:40px;text-align:center;color:var(--faint)">No cosmetics match "${esc(S.cosQ)}".</div>`;
-  return `<div class="${once('tab-wardrobe', 'ob-anim')} cos">
-    <section class="clist frost">
-      <div class="clist-h">
-        <div class="search">${ic('search', 15)}<input id="cosq" class="field" data-in="cosQ" placeholder="Search ${total}" value="${esc(S.cosQ)}"></div>
-        <div class="chips" data-fit>
-          <button class="chip ${S.cosCat === 'all' ? 'on' : ''}" data-a="cat" data-v="all">All <small>${total}</small></button>
-          ${cats.map((c) => `<button class="chip ${S.cosCat === c.k ? 'on' : ''}" data-a="cat" data-v="${c.k}" data-cc="${c.k}">${c.name} <small>${D.owned[c.k]}</small></button>`).join('')}
-          <button class="chip ${inMore ? 'on' : ''}" data-a="menu" data-v="morecats" data-morechip>${inMore ? inMore.name + ' <small>' + D.owned[inMore.k] + '</small>' : 'More'}${ic('down', 14, 2.2)}</button>
-        </div></div>
-      <div class="scroll" data-sk="cos-${S.cosCat}" style="flex:1"><div class="cgrid">${grid}</div></div>
-    </section>
-    ${Editor()}
-  </div>`;
-}
-function Editor() {
-  const f = S.focus && BY[S.focus] ? BY[S.focus] : null;
-  const o = f ? opts(f.id) : null;
-  const worn = f && S.worn[f.type] === f.id;
-  let tf = '', flt = 'drop-shadow(0 18px 24px rgba(0,0,0,.55))';
-  if (o) {
-    const crouch = o.pose === 'crouched' ? 16 : 0;
-    tf = `translate(${o.lr * 1.4}px, ${-o.up * 1.4 + crouch}px) scale(${o.size * (1 + o.fb / 220)}) ${o.pose === 'flying' ? 'rotate(-7deg)' : ''} ${o.pose === 'crouched' ? 'scaleY(.92)' : ''}`;
-    if (o.tint != null) flt = `hue-rotate(${o.tint}deg) saturate(1.15) ` + flt;
-  }
-  const inc = f && D.incompat[f.id];
-  return `<section class="editor frost" style="position:relative">
-    <div class="stage ${o && o.pose === 'flying' ? 'pose-fly' : ''}">
-      <div class="floor"></div>
-      ${window.LIVE_3D && window.LIVE_3D() ? `<div class="stage3d" id="wstage3d"></div><div class="seg v3views">${[['front', 'Front'], ['back', 'Back'], ['whole', 'Whole body']].map(([k, l]) => `<button class="${S.v3view === k ? 'on' : ''}" data-a="v3view" data-v="${k}">${l}</button>`).join('')}</div>` : f ? `<img class="figure img-in ${LOADED.has(figure(f.id)) ? 'ld' : ''}" id="figure" src="${figure(f.id)}" data-ld alt="" style="transform:${tf};filter:${flt}${f.type === 'cloak' ? ';max-width:52%;border-radius:6px' : ''}">` : '<span style="color:var(--faint)">Pick a cosmetic to see it here</span>'}
-      ${o && f.type === 'wings' && o.pose !== 'standing' ? `<span class="posetag pill z">${o.pose === 'flying' ? 'Flying pose' : 'Crouched pose'}</span>` : ''}
-    </div>
-    <div class="slots">${D.types.map((t) => { const w = S.worn[t.k]; return `<button class="slot ${w ? 'has' : ''} ${t.k === 'cloak' ? 'cape' : ''}" data-a="slot" data-v="${t.k}" title="${t.slot}">${w ? im(thumb(w)) : ic('plus', 16)}</button>`; }).join('')}</div>
-    <div class="slot-l">${D.types.map((t) => `<span>${t.slot === 'Wrist chain' ? 'Wrist' : t.slot}</span>`).join('')}</div>
-    ${f ? `<div class="focus-bar">${im(thumb(f.id))}<span class="t"><b>${esc(f.name)}</b><span>${TY[f.type].slot}${worn ? ' · equipped' : ''}${D.gold.includes(f.id) ? ' · <span style="color:var(--gold)">Sour Gold</span>' : ''}</span>${inc ? `<span class="warn">${ic('alert', 12, 2.2)} Can't be worn with ${esc(inc)}</span>` : ''}</span>
-      ${window.LIVE_NOFIT && window.LIVE_NOFIT(f) ? '' : `<button class="ibtn ${S.gear ? 'on' : ''}" style="${S.gear ? 'background:rgba(255,255,255,.1);color:var(--fg)' : ''}" data-a="gear" title="Settings for ${esc(f.name)}">${ic('gear', 19)}</button>`}
-      ${worn ? `<button class="btn sm" data-a="unwear" data-v="${f.id}">Unequip</button>` : `<button class="btn sm pri" data-a="wear" data-v="${f.id}">Equip</button>`}</div>` : ''}
-    ${f && S.gear ? Gear(f, o) : ''}
-  </section>`;
+  return IT.filter((i) => (!q || i.name.toLowerCase().includes(q)));
 }
 function Gear(f, o) {
   const sl = (k, label, min, max, step, fmt) => `<div class="slab"><label for="g-${k}">${label}</label><output id="go-${k}">${fmt(o[k])}</output><input type="range" id="g-${k}" class="range" min="${min}" max="${max}" step="${step}" value="${o[k]}" style="--p:${((o[k] - min) / (max - min)) * 100}%" data-in="opt" data-k="${k}"></div>`;
@@ -733,44 +580,18 @@ const ccImg = (i) => window.LIVE_CCIMG ? window.LIVE_CCIMG(i) : `a/cc/${D.cloaks
    line under the controls says where this one stands. */
 function Verdict() {
   if (S.ccCheck === 'none') return '';
-  let v = { checking: ['spin', 'Checking your image', 'Usually takes a few seconds.'], good: ['ok', 'Approved', 'Everyone on Sour Client sees this cloak.'],
-    review: ['wait', 'Waiting for review', 'Only you can see it until it’s approved.'] }[S.ccCheck || 'good'];
+  let v = { checking: ['spin', 'Checking your cloak', 'This usually takes a few seconds.'], good: ['ok', 'Approved', 'Visible to everyone on Sour Client.'],
+    review: ['wait', 'Waiting for review', 'Visible to you until it’s approved.'] }[S.ccCheck || 'good'];
   if (S.ccCheck === 'live' && S.ccVerdict) v = S.ccVerdict;
   // NOT class "spin": .spin is the spinner itself, and on the verdict box it turned the whole box round.
-  return `<div class="verdict ${v[0] === 'spin' ? 'busy' : v[0]}">${v[0] === 'spin' ? '<span class="spin" style="width:16px;height:16px;border-width:2px"></span>' : `<i>${ic(v[0] === 'ok' ? 'check' : 'clock', 12, 2.6)}</i>`}<span class="t"><b>${v[1]}</b><span>${v[2]}</span></span></div>`;
+  return `<div class="verdict ${v[0] === 'spin' ? 'busy' : v[0]}">${v[0] === 'spin' ? '<span class="spin" style="width:16px;height:16px;border-width:2px"></span>' : `<i>${ic(v[0] === 'ok' ? 'check' : v[0] === 'bad' ? 'x' : 'clock', 12, 2.6)}</i>`}<span class="t"><b>${v[1]}</b><span>${v[2]}</span></span></div>`;
 }
-function CustomCloak() {
-  const img = ccImg(S.ccSel);
-  const on = S.ccOn && gold();
-  const cls = S.ccClosing ? 'slideout' : once('cc', 'slidein');
-  return `<div class="cc ${cls}">
-    <div class="cc-head"><button class="back" data-a="ccback">${ic('left', 16, 2.2)}Wardrobe</button><h2>Custom cloak</h2><span class="pill g">${ic('crown', 11, 2.2)}Sour Gold</span><div class="sp"></div>
-      <button class="btn sm" data-a="${window.sour ? 'ccfolder' : 'toast'}" data-v="Opens your cloak folder" ${on ? '' : 'disabled'}>${ic('folder', 15)}Open folder</button>
-      <label class="cc-switch">Custom cloak <button class="tog ${on ? 'on' : ''}" data-a="cctog" aria-label="Custom cloak on or off"></button></label></div>
-    <div class="cc-body ${on ? '' : 'off'}">
-      ${on ? '' : `<div class="cc-off frost ${once('ccoff', 'in')}" style="background:rgba(12,12,13,.92)"><b>Custom cloak is off</b><span>Players see the cloak you have equipped in the Wardrobe. Turn this on to show your own image.</span><button class="btn pri" data-a="cctog">${ic('power', 15)}Turn on</button></div>`}
-      <div class="cc-inner">
-        <div class="cc-top">
-          <div class="crop frost"><div class="crop-frame" id="crop" data-drag="crop"><img id="cropimg" src="${img}" alt="" draggable="false" style="${ccImgStyle()}"><div class="grid"></div></div><small>Drag the image to place it</small></div>
-          <div class="cc-ctl frost"><div class="cc-ctl-h"><h3>Position</h3><button class="btn sm" data-a="ccreset" ${on ? '' : 'disabled'}>${ic('reset', 15)}Reset position</button></div>
-            ${[['zoom', 'Zoom', CC_ZMIN, CC_ZMAX, '%'], ['x', 'Left / right', -100, 100, ''], ['y', 'Up / down', -100, 100, '']].map(([k, n, mn, mx, u]) => `<div class="slab"><label for="cc-${k}">${n}</label><output id="cco-${k}">${S.cc[k]}${u}</output><input type="range" class="range" id="cc-${k}" min="${mn}" max="${mx}" value="${S.cc[k]}" style="--p:${((S.cc[k] - mn) / (mx - mn)) * 100}%" data-in="cc" data-k="${k}" data-u="${u}"></div>`).join('')}
-            <div style="margin-top:auto;font-size:12px;color:var(--faint);line-height:1.45">Cloaks are 10 by 16. Tall images fit best. Scroll on the image to zoom.</div></div>
-          <div class="prev frost"><div class="prev-h"><b style="font-size:14px">Preview</b><div class="seg" style="width:120px">${['2d', '3d'].map((v) => `<button class="${S.ccView === v ? 'on' : ''}" data-a="ccview" data-v="${v}">${v.toUpperCase()}</button>`).join('')}</div></div>
-            <div class="prev-b">${S.ccView === '2d' ? `<div class="flat2d"><figure><div class="tex" id="tex1" style="${ccTexStyle(img)}"></div><figcaption>Outside</figcaption></figure><figure><div class="tex back" id="tex2" style="${ccTexStyle(img)}"></div><figcaption>Inside</figcaption></figure></div>`
-              : window.LIVE_CC3D && window.LIVE_CC3D() ? '<div class="stage3d" id="ccstage3d"></div>' : `${P3D(img)}<span class="hint" style="position:absolute;left:14px;bottom:12px;font-size:12px;color:var(--faint);display:flex;gap:6px;align-items:center">${ic('rotate', 13)}Drag to turn</span>`}</div></div>
-        </div>
-        <div class="cc-saved"><div class="cc-saved-h"><b>Your cloaks</b><span>${D.cloaks.length} saved</span><div class="sp"></div>
-</div>
-          <div class="ccgrid scroll" data-sk="ccgrid">
-            <button class="cct add" data-a="${window.sour ? 'ccupload' : 'toast'}" data-v="Pick an image to add"><span style="display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px;font-weight:700">${ic('plus', 22, 2)}Add<small style="font-weight:600;color:var(--faint);font-size:11px">or drop one</small></span></button>
-            ${D.cloaks.map((c, i) => `<div class="cct ${S.ccSel === i ? 'on' : ''}" data-flip="cct-${esc(D.cloakNames[i])}" role="button" tabindex="0" data-a="ccpick" data-v="${i}" title="${esc(D.cloakNames[i])}">${im(ccImg(i))}<span class="nm">${esc(D.cloakNames[i].replace(/\.[a-z]+$/i, ''))}</span><button class="del" data-a="dlg" data-v="deleteCloak" data-x="${i}" title="Delete">${ic('trash', 14)}</button></div>`).join('')}
-          </div></div>
-        <div class="cc-foot">${Verdict()}<button class="btn pri lgsave" style="margin-left:auto" data-a="ccsave" ${S.ccCheck === 'checking' ? 'disabled' : ''}>${S.ccCheck === 'checking' ? '<span class="spin" style="width:14px;height:14px;border-width:2px"></span>Checking' : `${ic('check', 15, 2.4)}Save cloak`}</button></div>
-      </div>
-    </div></div>`;
-}
-const ccImgStyle = () => `width:${S.cc.zoom}%;height:auto;min-height:${S.cc.zoom}%;transform:translate(calc(-50% + ${S.cc.x * 1.2}px), calc(-50% + ${S.cc.y * 1.2}px))`;
-const ccTexStyle = (img) => `background-image:url(${img});background-size:${S.cc.zoom}% auto;background-position:calc(50% + ${S.cc.x * 0.9}px) calc(50% + ${S.cc.y * 0.9}px)`;
+/* The editor frames the picture exactly as the launcher cuts it (cloakimg.rs frame_for_cape): cover a 250 x 400 window, then zoom and move. */
+const CCN = {};
+const ccImgStyle = (img) => { const [w, h] = CCN[img] || [250, 400], k = Math.max(250 / w, 400 / h) * S.cc.zoom / 100; return `width:${w * k / 2.5}%;height:${h * k / 4}%;object-fit:fill;margin:${S.cc.y * .4}% 0 0 ${S.cc.x * .4}%;transform:translate(-50%, -50%)`; };
+win.addEventListener('load', (e) => { const i = e.target; if (i.id !== 'cropimg') return; CCN[i.getAttribute('src')] = [i.naturalWidth, i.naturalHeight]; i.style.cssText = ccImgStyle(i.getAttribute('src')); }, true);
+// The two faces are cut from the finished 64 x 32 cape sheet: outside at 1,1 and inside at 12,1, each 10 x 16.
+const ccTexStyle = (inside) => (S.ccFlat ? `background:url(${S.ccFlat}) ${(inside ? 12 : 1) / 54 * 100}% 6.25%/640% 200% no-repeat` : '');
 function P3D(img) {
   const sk = D.skins[0];
   const box = (w, h, d, x, y, z, c) => {
@@ -786,7 +607,7 @@ function P3D(img) {
     ${box(64, 96, 32, 48, 64, 0, sk.shirt)}${box(32, 96, 32, 16, 64, 0, sk.arm)}${box(32, 96, 32, 112, 64, 0, sk.arm)}
     ${box(32, 96, 32, 48, 160, 0, sk.pants)}${box(32, 96, 32, 80, 160, 0, sk.pants)}
     <div class="b" style="left:40px;top:62px;width:80px;height:128px;transform-origin:50% 0;transform:translateZ(-18px) rotateX(-10deg)">
-      <i class="face" id="cape3d" style="width:80px;height:128px;transform:rotateY(180deg);${ccTexStyle(img)}"></i>
+      <i class="face" id="cape3d" style="width:80px;height:128px;transform:rotateY(180deg);background:url(${img}) center/cover"></i>
       <i class="face" style="width:80px;height:128px;background:#2a2a30"></i></div>
   </div></div>`;
 }
@@ -803,7 +624,7 @@ function PackList(p) {
       return `<div class="pkread"><span class="spin" style="width:16px;height:16px"></span><div class="t"><b>Reading your packs</b><span>${pr && pr.total ? `${pr.done} of ${pr.total} checked` : 'Looking in the folder…'}</span></div>
         <div class="pkbar"><i style="width:${(f * 100).toFixed(1)}%"></i></div></div>`;
     }
-    return `<div style="margin:14px 16px;padding:18px;border-radius:12px;border:1.5px dashed rgba(255,255,255,.12);text-align:center;color:var(--faint);font-size:12.5px">No resource packs yet. Add .zip packs to use them here.</div>`;
+    return `<div style="margin:14px 16px;padding:18px;border-radius:12px;border:1.5px dashed rgba(255,255,255,.12);text-align:center;color:var(--faint);font-size:12.5px">${window.PACKS_FAIL && window.PACKS_FAIL(p) ? 'Couldn’t read your packs. Open this tab again to retry.' : 'No resource packs yet. Find some with Discover packs, or add .zip files from this PC.'}</div>`;
   }
   const row = (k, i, inFolder) => `<div class="mrow ${inFolder ? 'pkin' : ''}" data-pack="${esc(k.name)}" draggable="${k.on ? 'true' : 'false'}"><span style="color:var(--faint);cursor:${k.on ? 'grab' : 'default'};opacity:${k.on ? 1 : .35}">${ic('grip', 16)}</span>${k.icon ? `<span class="mico img"><img src="${k.icon}" style="image-rendering:pixelated" alt=""></span>` : `<span class="mico" style="background:hsl(${i * 50 + 120} 40% 22%);color:hsl(${i * 50 + 120} 60% 70%)">${esc((k.t || '?')[0])}</span>`}<span class="t"><b>${esc(k.t)}${k.mc ? ` <span class="pill pkver ${k.other ? 'warn' : ''}" ${tip(k.other ? 'Made for another version' : 'Made for this version', 'Minecraft ' + k.mc)}>${esc(k.mc)}</span>` : ''}</b><span>${k.on ? 'On, order ' + k.order : 'Off'}${k.on && k.g ? ' · in ' + esc(k.g) : ''}</span>${k.d ? `<small>${esc(k.d)}</small>` : ''}</span><button class="tog ${k.on ? 'on' : ''}" data-a="packon" data-v="${esc(k.name)}"></button></div>`;
   const on = list.filter((k) => k.on).sort((a, b) => a.order - b.order), off = list.filter((k) => !k.on);
@@ -820,7 +641,7 @@ function PackList(p) {
 function Skins() {
   const sk = D.skins[S.skinSel];
   const fig = (s, z) => { const slim = z > 1 || s.slim == null ? S.skinModel === 'slim' : s.slim, P = s.parts, bg = (u, c) => P ? `url(${u}) 0 0/100% 100% no-repeat` : c;
-    return `<div class="mcfig" style="zoom:${z}"><img class="hd head" src="${s.headUrl || `a/head/${s.head}.png`}" alt=""><i class="al" style="background:${bg(P && (slim ? P.armRs : P.armR), s.arm)};${slim ? 'width:18px;justify-self:end' : ''}"></i><i class="bd" style="background:${bg(P && P.body, s.shirt)}"></i><i class="ar" style="background:${bg(P && (slim ? P.armLs : P.armL), s.arm)};${slim ? 'width:18px' : ''}"></i><div class="lg"><i style="background:${bg(P && P.legR, s.pants)}"></i><i style="background:${bg(P && P.legL, s.pants)};${P ? '' : 'filter:brightness(.85)'}"></i></div></div>`; };
+    return `<div class="mcfig" style="zoom:${z}">${s.headUrl || s.head ? `<img class="hd head" src="${s.headUrl || `a/head/${s.head}.png`}" alt="">` : '<i class="hd" style="background:#b3825f"></i>'}<i class="al" style="background:${bg(P && (slim ? P.armRs : P.armR), s.arm)};${slim ? 'width:18px;justify-self:end' : ''}"></i><i class="bd" style="background:${bg(P && P.body, s.shirt)}"></i><i class="ar" style="background:${bg(P && (slim ? P.armLs : P.armL), s.arm)};${slim ? 'width:18px' : ''}"></i><div class="lg"><i style="background:${bg(P && P.legR, s.pants)}"></i><i style="background:${bg(P && P.legL, s.pants)};${P ? '' : 'filter:brightness(.85)'}"></i></div></div>`; };
   /* Laid out like the in-game Skins screen: copy-a-player above the saved skins on the left,
      the preview on the right with the arms pill on top and the name + Use bar under it. Every saved skin has its own
      delete button on hover, easier to find than the right-click menu. */
@@ -828,12 +649,12 @@ function Skins() {
   const arms = (s, i) => (i === S.skinSel ? S.skinModel === 'slim' : s.slim) ? 'Slim arms' : 'Classic arms';
   return `<div class="${once('tab-skins', 'ob-anim')} skins">
     <section class="clist frost sklist">
-      <div class="skhead"><b>Copy a player's skin</b></div>
-      <div class="skfind"><div class="search" style="flex:1">${ic('search', 15)}<input id="skincopy" class="field" placeholder="Type a Minecraft name" data-in="skinCopy" value="${esc(S.skinCopy)}"></div>
-        <button class="btn" data-a="skincopy">${ic('copy', 15)}Copy</button>
-        <button class="btn" data-a="${window.sour ? 'skinupload' : 'toast'}" data-v="Pick a 64 × 64 skin file">${ic('upload', 15)}Upload a skin</button></div>
-      <div class="skhead"><b>Saved skins</b><span class="pill">${D.skins.length}</span><span class="skhint">Changes your Minecraft skin on every server and client</span></div>
-      <div class="scroll" style="flex:1"><div class="skgrid">${D.skins.map((s, i) => `<div class="sk ${S.skinSel === i ? 'on' : ''}" role="button" tabindex="0" data-a="skinpick" data-v="${i}" data-ctx="skin" data-id="${i}">
+      <div class="skhead"><b>Find a player’s skin</b></div>
+      <div class="skfind"><div class="search" style="flex:1">${ic('search', 15)}<input id="skincopy" class="field" placeholder="Search by Minecraft name" maxlength="16" spellcheck="false" autocomplete="off" data-in="skinCopy" value="${esc(S.skinCopy)}"></div><button class="btn pri" data-a="skincopy" ${S.skF && S.skF.st === 'busy' ? 'disabled' : ''}>Search</button></div>
+      ${(() => { const f = S.skF; if (!f) return ''; const spin = '<span class="spin" style="width:18px;height:18px;border-width:2px"></span>';
+        return `<div class="skres" role="status">${f.sk ? `<span class="skfig">${fig(f.sk, 0.62)}</span>` : f.st === 'busy' ? spin : ''}<span class="t"><b>${f.st === 'busy' ? `Searching for ${esc(f.q)}` : esc(f.n || 'No skin found')}</b><small>${f.st === 'err' ? esc(f.say) : f.sk ? (f.sk.slim ? 'Slim arms' : 'Classic arms') : ''}</small></span>${f.sk ? `<button class="btn pri" data-a="skinkeep" ${f.st === 'save' ? 'disabled' : ''}>${f.st === 'save' ? 'Saving' : 'Save skin'}</button>` : ''}${f.st === 'busy' ? '' : `<button class="ibtn" data-a="skinfx" title="Close">${ic('x', 15)}</button>`}</div>`; })()}
+      <div class="skhead sv"><b>Saved skins</b>${D.skWait ? '' : `<span class="pill">${D.skins.length}</span>`}<i class="sp"></i><button class="btn" data-a="${window.sour ? 'skinupload' : 'toast'}" data-v="Pick a 64 × 64 skin file">${ic('upload', 15)}Upload skin</button></div>
+      <div class="scroll" style="flex:1"><div class="skgrid">${D.skWait ? '<div class="sk skc" aria-hidden="true"><span class="skfig skel"></span><i class="skel b"></i></div>'.repeat(4) : D.skins.map((s, i) => `<div class="sk ${S.skinSel === i ? 'on' : ''}" role="button" tabindex="0" data-a="skinpick" data-v="${i}" data-ctx="skin" data-id="${i}">
           <span class="skfig">${fig(s, 0.62)}</span><span class="sknm"><b>${esc(s.n)}</b><span>${i === 0 ? 'Equipped' : 'Saved'} · ${arms(s, i)}</span></span>
           ${i === 0 ? `<span class="skok">${ic('check', 13, 3)}</span>` : `<button class="skdel" data-a="dlg" data-v="deleteSkin" data-x="${i}" title="Delete this skin">${ic('trash', 15)}</button>`}</div>`).join('')}
         <button class="sk add" data-a="${window.sour ? 'skinupload' : 'toast'}" data-v="Pick a skin file to save">${ic('plus', 24, 2)}<b>Add a skin</b></button></div></div>
@@ -841,7 +662,7 @@ function Skins() {
     <section class="skin-stage frost">
       <div class="sktop"><div class="seg" style="width:170px">${['classic', 'slim'].map((m) => `<button class="${S.skinModel === m ? 'on' : ''}" data-a="skinmodel" data-v="${m}">${m[0].toUpperCase() + m.slice(1)}</button>`).join('')}</div></div>
       ${window.LIVE_SK3D && window.LIVE_SK3D() && sk.src ? '<div class="stage3d" id="skstage3d" style="flex:1"></div>' : `<div class="stage" style="flex:1">${fig(sk, 1.9)}<div class="floor" style="bottom:9%"></div></div>`}
-      <div class="skbar"><b>${esc(sk.n)}</b>${S.skinSel === 0 && window.LIVE_SKINREVERT && window.LIVE_SKINREVERT() ? `<button class="btn ghost" data-a="skinrevert" ${busy ? 'disabled' : ''} ${tip('Revert to original', 'Restores the skin this account had before you changed it here')}>${ic('reset', 15)}Revert to original</button>` : ''}${dirty ? `<button class="btn pri" data-a="skinapply" ${busy ? 'disabled' : ''}>${ic('check', 15, 2.4)}Use this skin</button>` : `<span class="btn skeq">${ic('check', 15, 2.4)}Equipped</span>`}</div>
+      <div class="skbar"><b>${esc(sk.n)}</b>${S.skinSel === 0 && window.LIVE_SKINREVERT && window.LIVE_SKINREVERT() ? `<button class="btn ghost" data-a="skinrevert" ${busy ? 'disabled' : ''} ${tip('Revert to original', 'Restores the skin this account had before you changed it here')}>${ic('reset', 15)}Revert</button>` : ''}${dirty ? `<button class="btn pri" data-a="skinapply" ${busy ? 'disabled' : ''}>${busy ? 'Changing skin' : S.skinSel === 0 ? 'Save skin' : 'Use this skin'}</button>` : `<span class="btn skeq">${ic('check', 15, 2.4)}Equipped</span>`}</div>
     </section>
   </div>`;
 }
@@ -908,24 +729,23 @@ function Playtime() {
     const m0 = mon((HW - 1 - w) * 7 + 6), lab = m0 !== lastM && w < HW - 2 ? MONTHS[m0] : ''; lastM = m0;
     return `<span class="hm">${lab}</span>` + Array.from({ length: 7 }, (_, d) => { const v = rnd(), back = (HW - 1 - w) * 7 + ((TODAY.getDay() + 6) % 7 - d), H = L && back >= 0 ? L.heat(back) : null, m = H ? H.m : v < .18 ? 0 : Math.round(v * 240);
       if (back < 0) return '<i class="fut"></i>';
-      return `<i style="background:${m ? `rgba(47,194,74,${(H ? .18 + .8 * Math.min(1, H.m / L.heatMax) : .18 + v * .8).toFixed(2)})` : 'rgba(255,255,255,.05)'}" ${tip(m ? hm(m) : 'Did not play', [back === 0 ? 'Today' : dayName(back)].concat(m ? (H ? H.tip.split(' · ').slice(1) : [`${sessOf(m)} session${sessOf(m) > 1 ? 's' : ''}`]) : []).join(' · '))}></i>`; }).join(''); }).join('');
+      return `<i style="background:${m ? `rgba(24,146,42,${(H ? .18 + .8 * Math.min(1, H.m / L.heatMax) : .18 + v * .8).toFixed(2)})` : 'rgba(255,255,255,.05)'}" ${tip(m ? hm(m) : 'Did not play', [back === 0 ? 'Today' : dayName(back)].concat(m ? (H ? H.tip.split(' · ').slice(1) : [`${sessOf(m)} session${sessOf(m) > 1 ? 's' : ''}`]) : []).join(' · '))}></i>`; }).join(''); }).join('');
   const tsum = TS.reduce((a, x) => a + x[1], 0) || 1, psum = BP.reduce((a, x) => a + x[1], 0) || 1;
   const tmax = (TS[0] || [0, 1])[1] || 1, pmax = (BP[0] || [0, 1])[1] || 1;
-  return `<div data-key="pg-pt" class="page ${once('pg-pt', 'enter')}"><div class="scroll" data-sk="pt" style="height:100%">
-    <div class="phead"><h1>Playtime</h1><div class="sp"></div><div class="seg" style="width:300px">${[['7', 'Last 7 days'], ['30', 'Last 30 days'], ['all', 'All time']].map(([k, n]) => `<button class="${S.ptRange === k ? 'on' : ''}" data-a="ptrange" data-v="${k}">${n}</button>`).join('')}</div></div>
+  return `<div data-key="pg-pt" class="page y9 ${once('pg-pt', 'enter')}">${YouHead(`<div class="seg" style="width:300px">${[['7', 'Last 7 days'], ['30', 'Last 30 days'], ['all', 'All time']].map(([k, n]) => `<button class="${S.ptRange === k ? 'on' : ''}" data-a="ptrange" data-v="${k}">${n}</button>`).join('')}</div>`)}<div class="scroll" data-sk="pt">
     <div class="pt">
       <div style="display:flex;flex-direction:column;gap:16px;min-width:0">
         <div class="stat3">${(L ? L.stats : [['Played', '14h 02m', 'Was 19h 35m the week before'], ['Sessions', '45', 'Longest: 1h 48m on Friday'], ['Streak', '46 days', 'Since 24 Sep. Play today to keep it going.'], ['Average session', '19m', 'Up 3m on the week before']]).map(([a, b, h]) => `<div class="frost" ${tip(a, h)}><span>${a}</span><b class="num">${b}</b></div>`).join('')}</div>
         <section class="pt-card frost"><div style="display:flex;justify-content:space-between;align-items:baseline"><h3>${L ? L.dayTitle : 'By day'}</h3><span style="font-size:12.5px;color:var(--faint)">${L ? L.dayNote : '5h 33m less than the week before'}</span></div>
-          <div class="bigbars${L && L.bars.length > 14 ? ' dense' : ''}" style="margin-top:12px">${L ? L.bars.map((b) => `<div ${tip(b.m ? hm(b.m) : 'Did not play', [b.t].concat(b.m ? b.h.split(' · ').slice(1) : []).join(' · '))}><i class="${b.on ? 'on' : ''}${b.m && b.m === L.barMax ? ' top' : ''}" style="height:${Math.max(4, (b.m / L.barMax) * 100)}%"><em>${b.m ? hm(b.m) : ''}</em></i><small>${b.l}</small></div>`).join('') : D.week.map(([d, m], i) => `<div ${tip(i === 6 ? 'Today' : dayName(6 - i), `${hm(m)} · ${sessOf(m)} session${sessOf(m) > 1 ? 's' : ''} · mostly Hypixel`)}><i class="${i === 6 ? 'on' : ''}" style="height:${Math.max(4, (m / max) * 100)}%"><em>${hm(m)}</em></i><small>${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][i]}</small></div>`).join('')}</div></section>
+          ${L ? area9(L.bars.map((b) => b.m), L.bars.map((b) => b.l), L.bars.map((b) => [b.t, b.m ? b.h : 'Did not play']), L.bars.findIndex((b) => b.on), { card: 1 }) : area9(D.week.map((d) => d[1]), ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], D.week.map(([, m], i) => [i === 6 ? 'Today' : dayName(6 - i), hm(m)]), 6, { card: 1 })}</section>
         <section class="pt-card frost"><div style="display:flex;justify-content:space-between;align-items:baseline"><h3>Last 6 months</h3><span class="legend">Less<i style="background:rgba(255,255,255,.05)"></i><i style="background:rgba(47,194,74,.3)"></i><i style="background:rgba(47,194,74,.55)"></i><i style="background:rgba(47,194,74,.8)"></i><i style="background:rgba(47,194,74,.98)"></i>More</span></div>
           <div class="heat" style="--hw:${HW}">${heat}</div>
           <div class="heatnote">${(L ? L.notes : [['Best day', 'Saturday, 7 Nov', '3h 41m on Hypixel'], ['Most active', 'Evenings', '7 to 10 pm'], ['Days played', '139 of 182', '76% of days'], ['Longest streak', '46 days', 'Still going']]).map(([a, b, c]) => `<div><b>${a}</b><span>${b}</span><small>${c}</small></div>`).join('')}</div></section>
       </div>
       <div style="display:flex;flex-direction:column;gap:16px">
-        <section class="pt-card frost"><h3>Top servers</h3>${TS.map(([n, m]) => `<div class="hbar" ${tip(n, `${hm(m)} · ${Math.round((m / tsum) * 100)}% of your time`)}><b style="font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${n}</b><i style="width:${(m / tmax) * 100}%"></i><span>${hm(m)}</span></div>`).join('')}</section>
-        <section class="pt-card frost"><h3>By profile</h3>${BP.map(([n, m, mod]) => `<div class="hbar" ${tip(n, `${hm(m)} · ${Math.round((m / psum) * 100)}% of your time`)}><b style="font-size:13px">${n}</b><i style="width:${(m / pmax) * 100}%;background:${(L ? mod : n === 'Modern') ? 'var(--v1211)' : 'var(--zest)'}"></i><span>${hm(m)}</span></div>`).join('')}</section>
-        <section class="pt-card frost" style="gap:0"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><h3 style="margin:0">Recent sessions</h3><button class="btn sm ghost" data-a="ptall">All sessions${ic('right', 13, 2.4)}</button></div>${SE.map((s) => `<div class="srow"><span class="t"><b>${esc(s.srv)}</b><span>${s.when} · ${esc(s.prof)}</span></span><b class="num" style="font-size:13px">${s.len}</b></div>`).join('')}</section>
+        <section class="pt-card frost"><h3>Top servers</h3>${TS.map(([n, m]) => `<div class="hbar" ${tip(n, `${hm(m)} · ${Math.round((m / tsum) * 100)}% of your time`)}><b style="font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${n}</b><i style="width:${(m / tmax) * 100}%"></i><span>${hm(m)}</span></div>`).join('') || '<p class="anote">No playtime yet</p>'}</section>
+        <section class="pt-card frost"><h3>By profile</h3>${BP.map(([n, m, mod]) => `<div class="hbar" ${tip(n, `${hm(m)} · ${Math.round((m / psum) * 100)}% of your time`)}><b style="font-size:13px">${n}</b><i style="width:${(m / pmax) * 100}%;background:${(L ? mod : n === 'Modern') ? 'var(--v1211)' : 'var(--zest)'}"></i><span>${hm(m)}</span></div>`).join('') || '<p class="anote">No playtime yet</p>'}</section>
+        <section class="pt-card frost" style="gap:0"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><h3 style="margin:0">Recent sessions</h3><button class="btn sm ghost" data-a="ptall">All sessions${ic('right', 13, 2.4)}</button></div>${SE.map((s) => `<div class="srow"><span class="t"><b>${esc(s.srv)}</b><span>${s.when} · ${esc(s.prof)}</span></span><b class="num" style="font-size:13px">${s.len}</b></div>`).join('') || '<p class="anote">No playtime yet</p>'}</section>
       </div></div></div></div>`;
 }
 const selN = (n) => `${n} selected`;
@@ -995,8 +815,9 @@ function Screenshots() {
   const fs = shotFolders(), list = shotList0(), view = S.shotSel ? 'all' : UIP.sv || 'all', z = shotZ();
   const sel = S.shotSel; // null = not selecting; else the ids picked
   const pills = fs.slice(0, SHOT_PILLS), more = fs.slice(SHOT_PILLS), moreOn = more.includes(S.shotF);
-  const chip = (f) => `<button class="chip ${S.shotF === f ? 'on' : ''}" data-a="shotf" data-v="${esc(f)}">${esc(f)}<small>${shotCount(f)}</small></button>`;
-  const folderRow = `<div class="chips shotfs">${chip('All')}${pills.map(chip).join('')}${fs.length > SHOT_PILLS || fs.length ? `<button class="chip ${moreOn ? 'on' : ''}" data-a="shotfmenu" ${tip('Folders', 'Every folder, in your order. Drag to reorder.')}>${moreOn ? esc(S.shotF) + `<small>${shotCount(S.shotF)}</small>` : more.length ? `More<small>${more.length}</small>` : 'Folders'}${ic('down', 13, 2.4)}</button>` : ''}</div>`;
+  const rm = (f) => `<button class="ibtn sfx" data-a="dlg" data-v="rmShotFolder" data-x="${esc(f)}" title="Remove folder" aria-label="Remove ${esc(f)}">${ic('x', 14, 2.2)}</button>`;
+  const chip = (f) => `<button class="chip ${S.shotF === f ? 'on' : ''}" data-a="shotf" data-v="${esc(f)}">${esc(f)}<small>${shotCount(f)}</small></button>${S.shotF === f && f !== 'All' ? rm(f) : ''}`;
+  const folderRow = `<div class="chips shotfs">${chip('All')}${pills.map(chip).join('')}${fs.length > SHOT_PILLS || fs.length ? `<button class="chip ${moreOn ? 'on' : ''}" data-a="shotfmenu" ${tip('Folders', 'Every folder, in your order. Drag to reorder.')}>${moreOn ? esc(S.shotF) + `<small>${shotCount(S.shotF)}</small>` : more.length ? `More<small>${more.length}</small>` : 'Folders'}${ic('down', 13, 2.4)}</button>${moreOn ? rm(S.shotF) : ''}` : ''}</div>`;
   const zoom = view === 'all' ? `<div class="shotzoom" ${tip('Size', 'Ctrl + scroll works too')}><button class="ibtn" data-a="shotzoom2" data-v="-1" ${z === 0 ? 'disabled' : ''} aria-label="Smaller">${ic('minus', 15, 2.4)}</button><button class="ibtn" data-a="shotzoom2" data-v="1" ${z === 4 ? 'disabled' : ''} aria-label="Bigger">${ic('plus', 15, 2.4)}</button></div>` : '';
   const views = `<div class="seg shotviews">${[['years', 'Years'], ['months', 'Months'], ['all', 'All']].map(([k, n]) => `<button class="${view === k ? 'on' : ''}" data-a="shotv" data-v="${k}">${n}</button>`).join('')}</div>`;
   const head = sel
@@ -1006,7 +827,7 @@ function Screenshots() {
        <button class="btn danger" data-a="dlg" data-v="deleteShots" ${sel.length ? '' : 'disabled'}>${ic('trash', 15)}Delete</button><button class="btn" data-a="shotselx">Done</button>`
     : `${views}${zoom}<button class="btn" data-a="shotsel" ${tip('Select', 'Click, drag across, or shift-click a run')}>${ic('check', 15, 2.3)}Select</button><button class="btn" data-a="${window.sour ? 'shotaddfolder' : 'toast'}" data-v="Pick a folder to include">${ic('plus', 15, 2.3)}Add folder</button>`;
   let body;
-  if (!list.length) body = `<div class="shotempty">No screenshots here yet. Press F2 in game to take one.</div>`;
+  if (!list.length) body = `<div class="shotempty">${S.shotF === 'All' ? 'No screenshots yet. Press F2 in game to take one.' : 'No screenshots in this folder.'}</div>`;
   else if (view === 'years') {
     const ys = []; list.forEach((s) => { const y = new Date(shotT(s)).getFullYear(); let g = ys[ys.length - 1]; if (!g || g.y !== y) ys.push(g = { y, rows: [] }); g.rows.push(s); });
     body = `<div class="shotyears">${ys.map((g) => `<button class="shotcard big" data-a="shotyear" data-v="${g.y}">${im(shotSrc(g.rows[0], 0))}<span class="sc-t"><b>${g.y}</b><small>${g.rows.length} ${g.rows.length === 1 ? 'screenshot' : 'screenshots'}</small></span></button>`).join('')}</div>`;
@@ -1022,9 +843,8 @@ function Screenshots() {
       return `<div class="sgh" data-shotg="${g.key}"><b>${esc(g.label)}</b><small>${total[g.key]}</small>${sel ? `<button class="btn sm ghost" data-a="shotselsec" data-v="${g.key}">${all ? 'Unselect' : 'Select'}</button>` : ''}</div>${g.rows.map((s) => shotTile(s, sel)).join('')}`;
     }).join('')}${list.length > shown.length ? `<div class="smore" data-key="smore">Showing ${shown.length} of ${list.length}</div>` : ''}</div>`;
   }
-  return `<div data-key="pg-shots" class="page ${once('pg-shots', 'enter')}"><div class="scroll" data-sk="shots" style="height:100%">
-    <div class="phead"><h1>Screenshots</h1><span class="pill">${D.shots.length}</span><div class="sp"></div>${head}</div>
-    <div class="shotbar">${folderRow}</div>
+  return `<div data-key="pg-shots" class="page y9 ${once('pg-shots', 'enter')}">${YouHead()}
+    <div class="shotbar">${folderRow}<i class="sp"></i>${head}</div><div class="scroll" data-sk="shots">
     ${body}</div></div>`;
 }
 
@@ -1045,7 +865,7 @@ function perfRows(r) {
     ['Performance', [['Average FPS', f.avg], ['1% low', f.low1], ['Stutters', f.stutters], ['Time measured', perfMin(f.minutes || 0)], ['Time played', perfMin(p.lobbyMin || 0) + ' in lobbies, ' + perfMin(p.gameMin || 0) + ' in games']]
       .concat(t ? [['Processor use', PERF_THREADS.filter(([k]) => t[k] != null).map(([k, n]) => n + ' ' + t[k] + '%').join(', ')]] : [])
       .concat([['Game memory', gb(m.usedMb || 0) + ' of ' + gb(m.maxMb || 0) + ' GB used'], ['Memory cleanup', m.pauses + ' pauses, ' + m.pauseMs + ' ms in total, longest ' + m.longestMs + ' ms']])],
-    ['Your PC', [['Processor', pc.cpu + ', ' + pc.threads + ' threads'], ['Graphics card', pc.gpu], ['Graphics driver', pc.driver], ['Memory', pc.ramGb + ' GB'], ['System', PERF_OS[pc.os] || pc.os]]],
+    ['Your ' + PCW, [['Processor', pc.cpu + ', ' + pc.threads + ' threads'], ['Graphics card', pc.gpu], ['Graphics driver', pc.driver], ['Memory', pc.ramGb + ' GB'], ['System', PERF_OS[pc.os] || pc.os]]],
     ['Game', [['Version', r.game + ', Sour Client ' + r.client], ['Settings', s.width + ' x ' + s.height + ', ' + s.chunks + ' chunks, shaders ' + (s.shaders ? 'on' : 'off') + ', ' + (s.vulkan ? 'Vulkan' : 'OpenGL')]]],
   ];
 }
@@ -1055,24 +875,23 @@ const tg = (k, label, hint) => `<div class="kv"><span class="t"><b>${label}</b><
 function Settings() {
   const sec = S.setSec;
   let main = '';
-  if (sec === 'account') main = `<div class="sbox frost"><div class="sbox-h"><h3>Accounts on this PC</h3><p>Switch from the account menu at the top right.</p></div>
+  if (sec === 'account') main = `<div class="sbox frost"><div class="sbox-h"><h3>Accounts on this ${PCW}</h3><p>Switch from the account menu at the top right.</p></div>
     ${D.accounts.map((a) => `<div class="kv"><span style="display:flex;align-items:center;gap:12px">${head(a.n, 'acc-h')}<span class="t"><b>${a.n}${a.n === 'NovaRunner' ? ' <span class="pill z" style="height:18px">Playing as</span>' : ''}</b><span style="${a.gold ? 'color:var(--gold)' : ''}">${a.sub}</span></span></span><button class="btn sm ghost" data-a="dlg" data-v="signout" data-x="${a.n}">Sign out</button></div>`).join('')}
     <div style="padding:12px 18px 16px"><button class="btn" data-a="dlg" data-v="signin" data-x="add">${ic('plus', 15, 2.3)}Add account</button></div></div>
     <div class="sbox frost"><div class="sbox-h"><h3>Your sourclient.com account</h3><p>Linked to NovaRunner. Cosmetics, friends and playtime are saved to this account.</p></div><div style="padding:8px 18px 16px;display:flex;gap:8px"><button class="btn" data-a="${window.sour ? 'openurl' : 'toast'}" data-v="${window.sour ? 'https://sourclient.com/account' : 'Opens your account page'}">Account page ${ic('ext', 14)}</button></div></div>`;
-  else if (sec === 'gold') main = gold() ? `<div class="sbox frost"><div class="sbox-h"><h3 style="color:var(--gold-hi);display:flex;gap:8px;align-items:center">${ic('crown', 18, 2)}Sour Gold, lifetime</h3><p>Your plan has no end date.</p></div>
+  else if (sec === 'gold') main = gold() ? `<div class="sbox frost"><div class="sbox-h"><h3 style="color:var(--gold-hi);display:flex;gap:8px;align-items:center">${ic('crown', 18, 2)}${planNow()[0]}</h3><p>${planNow()[1]}</p></div>
       <div style="padding:10px 18px 16px">${perks()}</div><div style="padding:0 18px 16px;display:flex;gap:8px"><button class="btn" data-a="${window.sour ? 'openurl' : 'toast'}" data-v="${window.sour ? 'https://sourclient.com/account' : 'Opens your plan on sourclient.com'}">Manage plan ${ic('ext', 14)}</button></div></div>${codeBoxes()}`
-    : `<div class="sbox frost"><div class="sbox-h"><h3>You're on the free plan</h3><p>Sour Gold adds the extras below. All game features are free.</p></div><div style="padding:10px 18px 16px">${perks()}</div><div style="padding:0 18px 16px;display:flex;gap:8px"><button class="btn gold" data-a="dlg" data-v="goldUpsell">${ic('crown', 15, 2)}Get Sour Gold</button></div></div>${codeBoxes()}`;
+    : `<div class="sbox frost"><div class="sbox-h"><h3>Free plan</h3><p>Sour Gold adds the extras below. All game features are free.</p></div><div style="padding:10px 18px 16px">${perks()}</div><div style="padding:0 18px 16px;display:flex;gap:8px"><button class="btn gold" data-a="dlg" data-v="goldUpsell">${ic('crown', 15, 2)}Get Sour Gold</button></div></div>${codeBoxes()}`;
   else if (sec === 'appearance') { const lk = !gold(), GL = lk ? '<span class="pill g" style="margin-left:6px">Sour Gold</span>' : '';
     // The whole page is Sour Gold: free players see it, every control asks for Gold.
     const ACC = ['#087815', '#3FD7A0', '#9BE04A', '#33B9E0', '#7FA6FF', '#E0A63F', '#E05A8B'], own = !ACC.includes(String(S.accent).toUpperCase());
-    main = `${lk ? `<div class="sbox frost lookgate"><span class="lg-t"><b>${ic('crown', 16, 2.1)}Make the launcher yours with Sour Gold</b><span>Custom backgrounds, glass and accent colours are part of Sour Gold.</span></span><button class="btn gold" data-a="dlg" data-v="goldUpsell">${ic('crown', 15, 2)}Get Sour Gold</button></div>` : ''}
-    <div class="sbox frost ${lk ? 'locked' : ''}"><div class="sbox-h"><h3>Background${GL}</h3><p>Shown behind every page. Dimmed so text stays readable.</p></div>
-      <div class="bgpick">${D.bgs.map((b) => `<button class="${S.bg === b.k ? 'on' : ''}" style="${b.k === 'night' ? 'background:radial-gradient(60% 70% at 70% 30%,#14391f,transparent 70%),#030504' : `background-image:url(a/bg/${b.k}.jpg)`}" data-a="bg" data-v="${b.k}"><span>${b.n}</span></button>`).join('')}</div>
-      <div style="padding:0 18px 16px;display:flex;gap:8px;align-items:center"><button class="btn sm" data-a="${gold() ? 'toast' : 'dlg'}" data-v="${gold() ? 'Pick an image or a video' : 'goldUpsell'}">${gold() ? ic('upload', 14) : ic('lock', 14)}Use your own image or video</button></div></div>
-    <div class="sbox frost ${lk ? 'locked' : ''}"><div class="sbox-h"><h3>Glass and light${GL}</h3><p>Changes apply straight away.</p></div>
+    main = `${lk ? `<div class="sbox frost lookgate"><span class="lg-t"><b>${ic('crown', 16, 2.1)}Make the launcher yours with Sour Gold</b><span>Pick a background, glass style and accent colour.</span></span><button class="btn gold" data-a="dlg" data-v="goldUpsell" data-x="look">${ic('crown', 15, 2)}Get Sour Gold</button></div>` : ''}
+    <div class="sbox frost"><div class="sbox-h"><h3>Background</h3><p>Shown on Home and blurred behind other pages.</p></div>
+      <div class="bgpick">${D.bgs.map((b) => `<button class="${S.bg === b.k ? 'on' : ''}" style="background-image:url('${esc(b.k === 'profile' ? bigArt(prof(S.sel)) : `a/bg/${b.k}.jpg`)}')" data-a="bg" data-v="${b.k}"><span>${b.n}</span></button>`).join('')}${UPS().map((u) => `<div class="up9"><button class="${S.bg === 'custom' && S.bgUrl === u.url ? 'on' : ''}" style="background-image:url('${u.url}')" data-a="bg" data-v="custom" data-x="${esc(u.k)}"><span>${esc(u.n)}</span></button>${upDel(u)}</div>`).join('')}<button class="add9" ${gold() ? 'data-a="setbgpick"' : 'data-a="dlg" data-v="goldUpsell"'}>${ic(gold() ? 'upload' : 'lock', 18)}Upload picture</button></div></div>
+    <div class="sbox frost ${lk ? 'locked' : ''}"><div class="sbox-h"><h3>Glass and light${GL}</h3><p>Changes apply immediately.</p></div>
       <div class="sliders">${[['frost', 'Glass darkness', 40, 100, '%'], ['fblur', 'Glass blur', 0, 60, 'px'], ['tint', 'Green tint', 0, 30, '%'], ['vig', 'Vignette', 0, 100, '%'], ['dim', 'Background dim', 0, 85, '%'], ['bgblur', 'Background blur', 0, 16, 'px']].map(([k, n, mn, mx, u]) => `<div class="slab"><label for="ap-${k}">${n}</label><output id="apo-${k}">${S[k]}${u}</output><input type="range" class="range" id="ap-${k}" min="${mn}" max="${mx}" value="${S[k]}" style="--p:${((S[k] - mn) / (mx - mn)) * 100}%" data-in="ap" data-k="${k}" data-u="${u}" ${lk ? 'disabled' : ''}></div>`).join('')}</div>
       <div style="padding:0 18px 16px"><button class="btn sm ghost" data-a="dlg" data-v="restore">${ic('reset', 14)}Restore defaults</button></div></div>
-    <div class="sbox frost ${lk ? 'locked' : ''}"><div class="sbox-h"><h3>Accent colour${GL}</h3><p>Used for Play, selections, progress and the Sour Client mark.</p></div>
+    <div class="sbox frost ${lk ? 'locked' : ''}"><div class="sbox-h"><h3>Accent colour${GL}</h3><p>Used for buttons, selections and progress.</p></div>
       <div style="padding:10px 18px 18px" class="swatches acc">${ACC.map((c) => `<button class="${String(S.accent).toUpperCase() === c ? 'on' : ''}" style="background:${c}" data-a="accent" data-v="${c}" title="${c}"></button>`).join('')}
         <span class="accsep"></span>
         ${lk ? `<button class="accown" data-a="accent" data-v="#087815" title="Pick any colour">${ic('plus', 16, 2.2)}</button>`
@@ -1080,23 +899,23 @@ function Settings() {
         <span class="acclabel">${own ? `Your colour <b>${esc(String(S.accent).toUpperCase())}</b>` : 'Or pick any colour'}</span></div></div>`; }
   else if (sec === 'launcher') main = `<div class="sbox frost"><div class="sbox-h"><h3>Launcher</h3></div>
       ${tg('startup', 'Start with Windows', 'Open Sour Client when you sign in to Windows')}
-      <div class="kv"><span class="t"><b>While you play</b><span>What the launcher does once the game opens</span></span><select class="sel-in" data-in="close">${['Keep open', 'Minimize launcher', 'Hide to system tray'].map((o) => `<option ${S.prefs.close === o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>
-      ${tg('autoupd', 'Update automatically', 'Install new launcher builds when Sour Client starts')}${tg('rpc', 'Discord status', 'Show your server and profile on Discord')}${railRow()}${discRows()}
-      <div class="kv"><span class="t"><b>Version ${esc((window.LIVE_UPD || { ver: '1.1.13', next: '1.1.14', notes: ['Profile row along the bottom', 'Mods from Modrinth and CurseForge', 'Skins live inside Cosmetics'] }).ver)}</b><span>${S.hasUpdate ? esc((window.LIVE_UPD || { ver: '1.1.13', next: '1.1.14', notes: ['Profile row along the bottom', 'Mods from Modrinth and CurseForge', 'Skins live inside Cosmetics'] }).next) + ' is downloaded and ready' : 'You have the newest version'}</span></span><button class="btn sm" data-a="${S.hasUpdate ? 'dlg' : window.LIVE_UPD ? 'updcheck' : 'toast'}" data-v="${S.hasUpdate ? 'update' : 'Checked. You have the newest version'}">${S.hasUpdate ? 'Restart to update' : 'Check for updates'}</button></div>
+      <div class="kv"><span class="t"><b>While you play</b><span>What the launcher does when the game starts</span></span><select class="sel-in" data-in="close">${['Keep open', 'Minimize launcher', 'Hide to system tray'].map((o) => `<option ${S.prefs.close === o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>
+      ${tg('autoupd', 'Update automatically', 'Install new launcher builds when Sour Client starts')}${tg('rpc', 'Discord status', 'Show your server and profile on Discord')}${railRow()}
+      <div class="kv"><span class="t"><b>Version ${esc((window.LIVE_UPD || { ver: '1.1.13', next: '1.1.14', notes: ['Profile row along the bottom', 'Mods from Modrinth and CurseForge', 'Skins live inside Cosmetics'] }).ver)}</b><span>${S.hasUpdate ? esc((window.LIVE_UPD || { ver: '1.1.13', next: '1.1.14', notes: ['Profile row along the bottom', 'Mods from Modrinth and CurseForge', 'Skins live inside Cosmetics'] }).next) + ' is downloaded and ready' : 'Up to date'}</span></span><button class="btn sm" data-a="${S.hasUpdate ? 'dlg' : window.LIVE_UPD ? 'updcheck' : 'toast'}" data-v="${S.hasUpdate ? 'update' : 'Checked. Up to date'}">${S.hasUpdate ? 'Restart to update' : 'Check for updates'}</button></div>
       ${window.LIVE_CL && window.LIVE_CL.has() ? `<div class="kv"><span class="t"><b>Changelog</b><span>What changed in every version</span></span><button class="btn sm" data-a="changelog">${ic('list', 14)}Open</button></div>` : ''}</div>`;
-  else if (sec === 'game') main = `<div class="sbox frost"><div class="sbox-h"><h3>Every profile</h3><p>Each profile can change memory and window size on its Settings tab.</p></div>
+  else if (sec === 'game') main = `<div class="sbox frost"><div class="sbox-h"><h3>All profiles</h3><p>Each profile can change memory and window size on its Settings tab.</p></div>
       <div class="kv" style="grid-template-columns:1fr"><div class="slab"><label for="dmem">Default memory for new profiles</label><output id="dmemo">4 GB</output><input id="dmem" type="range" class="range" min="2" max="12" value="4" style="--p:20%" data-in="dmem"></div></div>
       ${tg('multi', 'Run more than one game', 'Lets you open two profiles at once')}${tg('verify', 'Check files before launch', 'Checks game files before Minecraft starts')}${tg('repair', 'Repair broken files', 'Re-downloads files that fail the check')}${tg('console', 'Show the game log', 'Opens a live log window beside the game')}</div>
     <div class="sbox frost"><div class="sbox-h"><h3>Mods</h3><p>Updates mods from Modrinth and CurseForge, including ones you added yourself. Each profile can change this on its Mods tab.</p></div>
-      <div class="kv"><span class="t"><b>Mod updates</b><span>${S.prefs.modUpd === 'auto' ? 'Installs updates for that profile’s version before you play' : S.prefs.modUpd === 'ask' ? 'Shows a list before you play so you can pick' : 'Only when you press Update'}</span></span><div class="seg" style="padding:2px">${[['auto', 'Automatic'], ['ask', 'Ask me'], ['off', 'Off']].map(([k, n]) => `<button class="${S.prefs.modUpd === k ? 'on' : ''}" style="padding:4px 10px" data-a="modupd" data-v="${k}">${n}</button>`).join('')}</div></div>
-      ${tg('modFix', 'Fix broken mods', 'Re-downloads damaged files, removes duplicates, adds missing dependencies and disables a mod that crashed the game')}${tg('modBackup', 'Back up before changing a mod', 'Old files are kept in the profile’s Backups folder for 30 days')}</div>`;
-  else if (sec === 'privacy') main = `<div class="sbox frost"><div class="sbox-h"><h3>Your public profile</h3><p>sourclient.com has a players page. You choose whether you are on it and what it shows.</p></div>
-      ${[['on', 'Appear on the players page', 'Others can look you up by name'], ['playtime', 'Playtime', 'Hours you have played'], ['plan', 'Plan', 'Free or Sour Gold'], ['cosmetics', 'Cosmetics', 'What you own and wear'], ['joined', 'Join date', 'When you first played']].map(([k, n, h]) => `<div class="kv"><span class="t"><b>${n}</b><span>${h}</span></span><button class="tog ${S.pub[k] ? 'on' : ''}" data-a="pub" data-v="${k}"></button></div>`).join('')}</div>`;
+      <div class="kv"><span class="t"><b>Mod updates</b><span>${S.prefs.modUpd === 'auto' ? 'Installs updates before the game starts' : S.prefs.modUpd === 'ask' ? 'Shows available updates before the game starts' : 'Updates are installed from the Mods tab'}</span></span><div class="seg" style="padding:2px">${[['auto', 'Automatic'], ['ask', 'Ask first'], ['off', 'Manual']].map(([k, n]) => `<button class="${S.prefs.modUpd === k ? 'on' : ''}" style="padding:4px 10px" data-a="modupd" data-v="${k}">${n}</button>`).join('')}</div></div>
+      ${tg('modFix', 'Fix broken mods', 'Repairs damaged files, adds missing dependencies and disables mods that crash the game')}${tg('modBackup', 'Back up before changing a mod', 'Old files are kept in the profile’s Backups folder for 30 days')}</div>`;
+  else if (sec === 'privacy') main = `<div class="sbox frost"><div class="sbox-h"><h3>Your public profile</h3><p>Choose what the players page on sourclient.com shows about you.</p></div>
+      ${[['on', 'Appear on the players page', 'Players can find you by name'], ['playtime', 'Playtime', 'Hours you have played'], ['plan', 'Plan', 'Free or Sour Gold'], ['cosmetics', 'Cosmetics', 'What you own and wear'], ['joined', 'Join date', 'When you first played']].map(([k, n, h]) => `<div class="kv"><span class="t"><b>${n}</b><span>${h}</span></span><button class="tog ${S.pub[k] ? 'on' : ''}" data-a="pub" data-v="${k}"></button></div>`).join('')}</div>`;
   else if (sec === 'notifications') main = `<div class="sbox frost"><div class="sbox-h"><h3>Notifications</h3></div>${tg('nfReq', 'Friend requests', 'When someone adds you')}${tg('nfOnline', 'Friends come online', 'Only friends you have starred')}${tg('nfMsg', 'Messages', 'New chats while the launcher is open')}${tg('nfUpd', 'Updates', 'When a new version is ready')}${tg('nfSound', 'Sounds', 'Play a sound with each one')}</div>`;
   else main = `<div class="sbox frost"><div class="sbox-h"><h3>Sour Client ${esc((window.LIVE_UPD && window.LIVE_UPD.ver) || '1.1.13')}</h3><p>Launcher, 1.8.9 client and 1.21.11 client.</p></div>
-      <div class="kv"><span class="t"><b>About Sour Client</b><span>Build, channel and the legal pages</span></span><button class="btn sm" data-a="dlg" data-v="about">${ic('info', 14)}About</button></div>
+      <div class="kv"><span class="t"><b>About Sour Client</b><span>Version, channel and legal information</span></span><button class="btn sm" data-a="dlg" data-v="about">${ic('info', 14)}About</button></div>
       <div class="kv"><span class="t"><b>Welcome tour</b><span>A short tour of the launcher</span></span><button class="btn sm" data-a="tour">${ic('play', 12)}Replay tour</button></div>
-      <div class="kv"><span class="t"><b>Setup guide</b><span>Run sign-in, terms, public profile and imports again</span></span><button class="btn sm" data-a="ob">Open setup guide</button></div>
+      <div class="kv"><span class="t"><b>Setup guide</b><span>Repeat the first-time setup</span></span><button class="btn sm" data-a="ob">Open setup guide</button></div>
       <div class="kv"><span class="t"><b>Legal</b><span>Terms of Use, Privacy Policy and third party notices</span></span><span style="display:flex;gap:6px"><button class="btn sm ghost" data-a="toast" data-v="Opens Terms of Use">Terms</button><button class="btn sm ghost" data-a="toast" data-v="Opens Privacy Policy">Privacy</button><button class="btn sm ghost" data-a="toast" data-v="Opens third party notices">Third party</button></span></div></div>`;
   if (window.LIVE_SET && window.LIVE_SET[sec]) main = window.LIVE_SET[sec](main);
   return `<div data-key="pg-set" class="page ${once('pg-set', 'enter')}"><div class="phead" style="padding-top:18px"><h1>Settings</h1></div>
@@ -1104,13 +923,24 @@ function Settings() {
       <div class="scroll" data-sk="set-${sec}" style="min-height:0"><div class="set-main ${once('set-' + sec, 'ob-anim')}">${main}</div></div></div></div>`;
 }
 /* Settings > Launcher: what the bottom bar shows. Same switch as the Profiles page's sort menu. */
-const railRow = () => `<div class="kv"><span class="t"><b>Profiles on the bottom bar</b><span>${UIP.rail === 'pinned' ? 'Only the profiles you pin' : 'Your pinned profiles, then the ones you played last'}</span></span><div class="seg" style="padding:2px">${[['both', 'Pinned and recent'], ['pinned', 'Pinned only']].map(([k, n]) => `<button class="${UIP.rail === k ? 'on' : ''}" style="padding:4px 10px" data-a="prail" data-v="${k}">${n}</button>`).join('')}</div></div>`;
-/* Settings > Launcher > Discover. id="set-discover" is where Discover's gear lands. */
-const discRows = () => `<div class="kv ${UIP.dm === 'dropdown' ? 'dim' : ''}"><span class="t"><b>Adding mods in Discover</b><span>${UIP.dk === 'each' ? 'Discover shows mods for all your profiles, and you pick profiles when you add one' : 'Discover shows mods for your default profiles, and adds to all of them'}</span></span><div class="seg" style="padding:2px">${[['def', 'Default profiles'], ['each', 'Choose each time']].map(([k, n]) => `<button class="${(UIP.dk || 'def') === k ? 'on' : ''}" style="padding:4px 10px" data-a="dkset" data-v="${k}">${n}</button>`).join('')}</div></div>
-  <div class="kv" id="set-discover"><span class="t"><b>Picking profiles in Discover</b><span>${UIP.dm === 'dropdown' ? 'One profile at a time, from a menu at the top' : 'A screen first, where you tick one or more profiles'}</span></span><div class="seg" style="padding:2px">${[['screen', 'Pick screen'], ['dropdown', 'Menu at the top']].map(([k, n]) => `<button class="${UIP.dm === k ? 'on' : ''}" style="padding:4px 10px" data-a="discmode" data-v="${k}">${n}</button>`).join('')}</div></div>
-  <div class="kv ${UIP.dm === 'dropdown' ? 'dim' : ''}"><span class="t"><b>Ticked to start with</b><span>${{ play: 'The profile Play starts', last: 'The ones you picked last time', none: 'None' }[UIP.dt] || ''}</span></span><div class="seg" style="padding:2px">${[['play', 'Play’s profile'], ['last', 'Last pick'], ['none', 'None']].map(([k, n]) => `<button class="${UIP.dt === k ? 'on' : ''}" style="padding:4px 10px" data-a="disctdef" data-v="${k}">${n}</button>`).join('')}</div></div>`;
-const PERKS = [['image', 'Upload your own cloak'], ['move', 'Arrange your home page'], ['monitor', 'Any background, or your own'], ['wand', 'Accent colours'], ['crown', 'Gold name in the launcher and in game'], ['spark', 'Gold-only cosmetics']];
-const perks = () => `<div class="perks">${PERKS.map(([i, t]) => `<div>${ic(i, 16)}<span>${t}</span></div>`).join('')}</div>`;
+const railRow = () => `<div class="kv"><span class="t"><b>Profiles on Home</b><span>${UIP.rail === 'pinned' ? 'Pinned profiles only' : 'Pinned profiles, then recently played'}</span></span><div class="seg" style="padding:2px">${[['both', 'Pinned and recent'], ['pinned', 'Pinned only']].map(([k, n]) => `<button class="${UIP.rail === k ? 'on' : ''}" style="padding:4px 10px" data-a="prail" data-v="${k}">${n}</button>`).join('')}</div></div>
+  <div class="kv"><span class="t"><b>Profile cards</b><span>${UIP.hsize === 'small' ? 'Small cards beside Play' : 'Large cards below Play'}</span></span><div class="seg" style="padding:2px">${[['large', 'Large'], ['small', 'Small']].map(([k, n]) => `<button class="${UIP.hsize === k ? 'on' : ''}" style="padding:4px 10px" data-a="hsize" data-v="${k}">${n}</button>`).join('')}</div></div>`;
+const PERKS = [['image', 'Your own cloak'], ['cape', 'Gold cloaks'], ['crown', 'Gold name and icons'], ['wand', 'Accent colours'], ['monitor', 'Your own background'], ['move', 'Your own home layout'], ['play', 'Several games at once'], ['coin', '10% off the store'], ['ban', 'No launcher ads'], ['chat', 'Priority support']];
+/* What the Gold pop-up says, by what was pressed: title, line, and the perk it is about (left out of the list below). */
+const GOLD_WHY = {
+  all: ['Get more with Sour Gold', 'Extras for your player and your launcher. All game features are free.'],
+  cloak: ['Wear your own cloak', 'Upload any image or GIF and wear it in game with Sour Gold. Other Sour Client players see it too.', 'Your own cloak'],
+  home: ['Arrange your Home page', 'Add, move and resize widgets with Sour Gold.', 'Your own home layout'],
+  accent: ['Pick your accent colour', 'Change the colour of buttons, selections and progress bars with Sour Gold.', 'Accent colours'],
+  background: ['Use your own background', 'Set any picture as the launcher background with Sour Gold.', 'Your own background'],
+  look: ['Change the launcher’s look', 'Pick a background, glass style and accent colour with Sour Gold.', 'Accent colours'],
+  multi: ['Play several games at once', 'Open more than one profile at the same time with Sour Gold.', 'Several games at once'],
+};
+const perks = (skip) => `<div class="perks">${PERKS.filter((p) => p[1] !== skip).map(([i, t]) => `<div>${ic(i, 16)}<span>${t}</span></div>`).join('')}</div>`;
+/* What this account's plan is, from the server's own answer (standing.get, kept in window.LIVE_PLAN): [title, line]. */
+const planNow = () => { const p = window.LIVE_PLAN || (window.sour ? {} : { lifetime: true }), dev = window.sour && D.me && D.me.tier === 'developer';
+  if (p.lifetime || dev) return ['Sour Gold, lifetime', 'Your plan has no end date.'];
+  return ['Sour Gold', p.expiresAt ? 'Active until ' + new Date(p.expiresAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) + '.' : 'Your plan is on your sourclient.com account page.']; };
 const codeBoxes = () => codeBoxes2();
 
 /* ------------------------------------------------------------------ menus */
@@ -1118,39 +948,31 @@ function Menu() {
   const m = S.menu; if (!m) return '';
   const st = `left:${m.x}px;top:${m.y}px;${m.up ? 'transform-origin:bottom left;' : ''}${m.w ? 'width:' + m.w + 'px;' : ''}`;
   let h = '';
-  if (m.type === 'account') h = `${D.accounts.map((a) => `<button class="macct" data-a="${a.n === ME().n ? 'closemenu' : 'switchacct'}" data-v="${a.n}">${head(a.n)}<span class="t">${(() => { const r = rankOf(a.n, a.gold, a.tier); return `<b style="color:${r.color}">${esc(a.n)}</b><span style="color:${r.sub}">${r.label}</span>`; })()}</span>${a.n === ME().n ? `<span style="color:var(--zest-txt)">${ic('check', 16, 2.4)}</span>` : ''}</button>`).join('')}
-    <button class="mi" data-a="dlg" data-v="signin" data-x="add">${ic('plus', 17)}Add account</button><div class="msep"></div>
-    <button class="mi" data-a="go" data-v="settings">${ic('gear', 17)}Settings</button><div class="msep"></div>
-    <button class="mi red" data-a="dlg" data-v="signout" data-x="${esc(ME().n)}">${ic('logout', 17)}Sign out of ${esc(ME().n)}</button><button class="mi" data-a="${window.sour ? 'quit' : 'toast'}" data-v="Sour Client would close here">${ic('power', 17)}Quit Sour Client</button>`;
+  if (m.type === 'account') h = AcctMenu();
   else if (m.type === 'notifs' && window.LIVE_NT) { const nt = window.LIVE_NT(); h = `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px 6px"><b style="font-family:var(--display);font-size:15px">Notifications</b><span style="display:flex;gap:2px">${nt.items.length ? '<button class="btn sm ghost" data-a="ntclearnow">Clear all</button>' : ''}<button class="ibtn" style="width:32px;height:32px" data-a="go" data-v="settings:notifications" title="Notification settings">${ic('gear', 16)}</button></span></div>
-    ${nt.items.length ? `<div style="max-height:420px;overflow-y:auto">${nt.items.map((n) => `<div class="notif" data-a="ntread" data-v="${esc(n.id)}" style="cursor:${n.link ? 'pointer' : 'default'}"><span class="dlg-ico${n.type === 'creator' ? ' gold' : ''}" style="width:34px;height:34px;border-radius:9px;flex-shrink:0">${ic(n.icon, 16)}</span><div class="t" style="flex:1;min-width:0"><b>${esc(n.title)}</b>${n.body ? `<span style="color:var(--mute)">${esc(n.body)}</span>` : ''}<span>${esc(n.ago)}</span></div><button class="nt-x" data-a="ntdel" data-v="${esc(n.id)}" title="Clear">${ic('x', 13)}</button></div>`).join('')}</div>` : `<div style="padding:22px 12px 26px;text-align:center;color:var(--faint);font-size:13px">${nt.error ? 'Notifications could not be loaded. Try again later.' : 'No notifications yet. Friend requests, creator news and announcements show here.'}</div>`}`; }
+    ${nt.items.length ? `<div style="max-height:420px;overflow-y:auto">${nt.items.map((n) => `<div class="notif" data-a="ntread" data-v="${esc(n.id)}" style="cursor:${n.link ? 'pointer' : 'default'}"><span class="dlg-ico${n.type === 'creator' ? ' gold' : ''}" style="width:34px;height:34px;border-radius:9px;flex-shrink:0">${ic(n.icon, 16)}</span><div class="t" style="flex:1;min-width:0"><b>${esc(n.title)}</b>${n.body ? `<span style="color:var(--mute)">${esc(n.body)}</span>` : ''}<span>${esc(n.ago)}</span></div><button class="nt-x" data-a="ntdel" data-v="${esc(n.id)}" title="Clear">${ic('x', 13)}</button></div>`).join('')}</div>` : `<div style="padding:22px 12px 26px;text-align:center;color:var(--faint);font-size:13px">${nt.error ? 'Notifications couldn’t be loaded. Try again later.' : 'No notifications yet. Friend requests, creator news and announcements show here.'}</div>`}`; }
   else if (m.type === 'notifs') h = `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px 6px"><b style="font-family:var(--display);font-size:15px">Notifications</b><span style="display:flex;gap:2px"><button class="btn sm ghost" data-a="closemenu">Clear all</button><button class="ibtn" style="width:32px;height:32px" data-a="go" data-v="settings:notifications" title="Notification settings">${ic('gear', 16)}</button></span></div>
     <div class="notif">${head('mossy_rook')}<div class="t" style="flex:1"><b>mossy_rook wants to be friends</b><span>4 minutes ago</span><span style="display:flex;gap:6px;margin-top:6px"><button class="btn sm pri" data-a="toast" data-v="You and mossy_rook are friends">Accept</button><button class="btn sm ghost" data-a="closemenu">Ignore</button></span></div></div>
-    <div class="notif"><span class="dlg-ico" style="width:34px;height:34px;border-radius:9px">${ic('download', 16)}</span><div class="t"><b>Sour Client 1.1.14 is ready</b><span>Restart when you are done playing</span></div></div>
+    <div class="notif"><span class="dlg-ico" style="width:34px;height:34px;border-radius:9px">${ic('download', 16)}</span><div class="t"><b>Sour Client 1.1.14 is ready</b><span>Restart when you’re done playing</span></div></div>
     <div class="notif">${head('pixelfox')}<div class="t"><b>pixelfox: did the texture mixer work?</b><span>1 hour ago</span></div></div>
     <div class="notif"><span class="dlg-ico gold" style="width:34px;height:34px;border-radius:9px">${ic('spark', 16)}</span><div class="t"><b>Guardian Bear wings are in the store</b><span>Yesterday</span></div></div>`;
-  else if (m.type === 'prof') { const p = prof(m.id); h = `<div style="padding:6px 10px 8px;display:flex;flex-direction:column;gap:3px"><b style="font-family:var(--display)">${esc(p.name)}</b>${ver(p)}</div>
-    <button class="mi" data-a="playp" data-v="${p.id}">${ic('play', 16)}Play</button><button class="mi" data-a="open" data-v="${p.id}">${ic('right', 17)}Open</button><button class="mi" data-a="psettings" data-v="${p.id}">${ic('gear', 17)}Settings</button><button class="mi" data-a="pin" data-v="${p.id}">${ic('pin', 16)}${pinned(p.id) ? 'Unpin' : 'Pin to the bottom bar'}</button><div class="msep"></div>
-    <button class="mi" data-a="dlg" data-v="rename" data-x="${p.id}">${ic('pencil', 17)}Rename<kbd>F2</kbd></button><button class="mi" data-a="dlg" data-v="changePic" data-x="${p.id}">${ic('image', 17)}Change picture</button>
-    <button class="mi" data-a="${window.sour ? 'pdup' : 'toast'}" data-v="${window.sour ? p.id : 'Made a copy of ' + esc(p.name)}">${ic('copy', 17)}Duplicate</button><button class="mi" data-a="${window.sour ? 'pfolder' : 'toast'}" data-v="${window.sour ? p.id : 'Opens the ' + esc(p.name) + ' folder'}">${ic('folder', 17)}Open folder</button><button class="mi" data-a="${window.sour ? 'plogs' : 'toast'}" data-v="${window.sour ? p.id : 'Opens the ' + esc(p.name) + ' logs folder'}">${ic('note', 17)}Open logs folder</button>
-    <button class="mi" data-a="${window.sour ? 'pexport' : 'toast'}" data-v="${window.sour ? p.id : 'Saved ' + esc(p.name) + '.zip to Downloads'}">${ic('upload', 17)}Export to share</button><div class="msep"></div>
-    <button class="mi red" data-a="dlg" data-v="deleteProfile" data-x="${p.id}">${ic('trash', 17)}Delete<kbd>Del</kbd></button>`; }
+  else if (m.type === 'prof') h = ProfMenu(m);
   else if (m.type === 'allprof') h = `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 8px 10px"><b style="font-family:var(--display);font-size:15px">Pick a profile</b><button class="btn sm ghost" data-a="go" data-v="profiles">Manage ${ic('right', 14)}</button></div>
-    <div class="apgrid">${[...PR().filter((p) => pinned(p.id)), ...PR().filter((p) => !pinned(p.id))].map((p) => `<div class="apwrap" data-flip="ap-${p.id}"><button class="pcard ${S.sel === p.id ? 'on' : ''}" style="width:100%" data-a="pick" data-v="${p.id}" data-ctx="prof" data-id="${p.id}">${im(pic(p, 1))}<span class="t"><b>${esc(p.name)}</b>${ver(p)}</span></button><button class="pinb ${pinned(p.id) ? 'on' : ''}" data-a="pin" data-v="${p.id}" title="${pinned(p.id) ? 'Unpin' : 'Pin to the bottom bar'}">${ic('pin', 14, 2.2)}</button></div>`).join('')}
+    <div class="apgrid">${[...PR().filter((p) => pinned(p.id)), ...PR().filter((p) => !pinned(p.id))].map((p) => `<div class="apwrap" data-flip="ap-${p.id}"><button class="pcard ${S.sel === p.id ? 'on' : ''}" style="width:100%" data-a="pick" data-v="${p.id}" data-ctx="prof" data-id="${p.id}">${im(pic(p, 1))}<span class="t"><b>${esc(p.name)}</b>${ver(p)}</span></button><button class="pinb ${pinned(p.id) ? 'on' : ''}" data-a="pin" data-v="${p.id}" title="${pinned(p.id) ? 'Unpin' : 'Pin to Home'}">${ic('pin', 14, 2.2)}</button></div>`).join('')}
       <button class="pcard" style="width:auto;justify-content:center;color:var(--mute)" data-a="dlg" data-v="newProfile">${ic('plus', 18, 2.3)}<b style="font-family:var(--display)">New profile</b></button></div>`;
-  else if (m.type === 'discprof') h = `<div class="mhead">Install mods to</div><div class="dplist">${profSorted(PR()).map((p) => `<button class="mi dpi ${S.discP === p.id ? 'on' : ''}" data-a="discto" data-v="${p.id}">${im(pic(p, 1))}<span class="t"><b>${esc(p.name)}</b>${ver(p)}</span>${S.discP === p.id ? `<span style="margin-left:auto;color:var(--zest-txt)">${ic('check', 15, 2.4)}</span>` : ''}</button>`).join('')}</div>`;
+  else if (m.type === 'discprof') h = ToMenu();
   else if (m.type === 'proflay') { const chk = (on) => on ? `<span style="margin-left:auto;color:var(--zest-txt)">${ic('check', 15, 2.4)}</span>` : '';
-    h = `<div class="mhead">Sort</div>${PSORT.map(([k, l]) => `<button class="mi" data-a="psort" data-v="${k}">${l}${chk(UIP.ps === k)}</button>`).join('')}<div class="msep"></div>
+    h = `<div class="mhead">View</div><div class="seg" style="margin:2px 6px 6px">${PVIEW.map(([k, n]) => `<button class="${UIP.pv === k ? 'on' : ''}" data-a="pview" data-v="${k}">${n}</button>`).join('')}</div><div class="msep"></div><div class="mhead">Sort</div>${PSORT.map(([k, l]) => `<button class="mi" data-a="psort" data-v="${k}">${l}${chk(UIP.ps === k)}</button>`).join('')}<div class="msep"></div>
       <div class="mhead">Group</div>${PGROUP.map(([k, l]) => `<button class="mi" data-a="pgroup" data-v="${k}">${l}${chk(UIP.pg === k)}</button>`).join('')}<div class="msep"></div>
-      <div class="mhead">Bottom bar</div>${[['both', 'Pinned, then recent'], ['pinned', 'Pinned only']].map(([k, l]) => `<button class="mi" data-a="prail" data-v="${k}">${l}${chk(UIP.rail === k)}</button>`).join('')}`; }
-  else if (m.type === 'report') h = `<button class="mi" data-a="dlg" data-v="report">${ic('cape', 17)}Report a cape…</button><button class="mi" data-a="dlg" data-v="reportPick">${ic('chat', 17)}Report a chat…</button>`;
-  else if (m.type === 'mod') { const r = pmods(prof(S.detail || 'g')).find((x) => x.n === m.id) || {}; h = `<button class="mi" data-a="modvers" data-v="${esc(m.id)}">${ic('layers', 17)}Versions…</button><button class="mi" data-a="modpin" data-v="${esc(m.id)}">${ic('pin', 16)}${r.pin ? 'Let it update again' : 'Keep this version'}</button>${!window.sour ? `<button class="mi" data-a="toast" data-v="Opens ${esc(m.id)} on modrinth.com">${ic('ext', 16)}View on Modrinth</button>` : r.site ? `<button class="mi" data-a="modview" data-v="${esc(m.id)}">${ic('search', 16)}View in Get mods</button>` : ''}<button class="mi" data-a="${window.sour ? 'modsfolder' : 'toast'}" data-v="Opens the mods folder">${ic('folder', 16)}Show the file</button><div class="msep"></div><button class="mi red" data-a="dlg" data-v="removeMod" data-x="${esc(m.id)}">${ic('trash', 16)}Remove</button>`; }
+      <div class="mhead">On Home</div>${[['both', 'Pinned, then recent'], ['pinned', 'Pinned only']].map(([k, l]) => `<button class="mi" data-a="prail" data-v="${k}">${l}${chk(UIP.rail === k)}</button>`).join('')}`; }
+  else if (m.type === 'report') h = `<button class="mi" data-a="dlg" data-v="report">${ic('cape', 17)}Report a cloak…</button><button class="mi" data-a="dlg" data-v="reportPick">${ic('chat', 17)}Report a chat…</button>`;
+  else if (m.type === 'mod') { const r = pmods(prof(S.detail || 'g')).find((x) => x.n === m.id) || {}; h = `${r.unknown ? '' : `<button class="mi" data-a="modvers" data-v="${esc(m.id)}">${ic('layers', 17)}Change version</button>`}<button class="mi" data-a="modpin" data-v="${esc(m.id)}">${ic('pin', 16)}${r.pin ? 'Unlock version' : 'Lock version'}</button>${!window.sour ? `<button class="mi" data-a="toast" data-v="Opens ${esc(m.id)} on modrinth.com">${ic('ext', 16)}View on Modrinth</button>` : r.site ? `<button class="mi" data-a="modview" data-v="${esc(m.id)}">${ic('search', 16)}View in Discover</button>` : ''}<button class="mi" data-a="${window.sour ? 'modsfolder' : 'toast'}" data-v="Opens the mods folder">${ic('folder', 16)}Open file location</button><div class="msep"></div><button class="mi red" data-a="dlg" data-v="removeMod" data-x="${esc(m.id)}">${ic('trash', 16)}Remove</button>`; }
   else if (m.type === 'shotfolders') { const fs = shotFolders();
     h = `<div class="mhead" style="display:flex;justify-content:space-between;align-items:center">${UIP.sfm ? 'Your order' : 'Last picked first'}${UIP.sfm ? `<button class="btn sm ghost" data-a="shotfreset" style="height:24px;padding:0 8px">Sort by last picked</button>` : ''}</div>
-      <div class="sflist">${fs.map((f) => `<div class="mi sfrow ${S.shotF === f ? 'on' : ''}" role="button" data-a="shotf" data-v="${esc(f)}" data-sf="${esc(f)}"><span class="sfgrip" ${tip('Drag to reorder')}>${ic('grip', 15)}</span><span class="sfn">${esc(f)}</span><kbd>${shotCount(f)}</kbd><span class="x" data-a="dlg" data-v="rmShotFolder" data-x="${esc(f)}" title="Take this folder off">${ic('x', 12, 2.4)}</span></div>`).join('')}</div>
+      <div class="sflist">${fs.map((f) => `<div class="mi sfrow ${S.shotF === f ? 'on' : ''}" role="button" data-a="shotf" data-v="${esc(f)}" data-sf="${esc(f)}"><span class="sfgrip" ${tip('Drag to reorder')}>${ic('grip', 15)}</span><span class="sfn">${esc(f)}</span><kbd>${shotCount(f)}</kbd><span class="x" data-a="dlg" data-v="rmShotFolder" data-x="${esc(f)}" title="Remove folder">${ic('x', 12, 2.4)}</span></div>`).join('')}</div>
       <div class="msep"></div><button class="mi" data-a="${window.sour ? 'shotaddfolder' : 'toast'}" data-v="Pick a folder to include">${ic('plus', 16, 2.2)}Add folder</button>`; }
   else if (m.type === 'morecats') h = D.types.filter((c) => (chipMore ? chipMore.includes(c.k) : !c.main)).map((c) => `<button class="mi" data-a="cat" data-v="${c.k}">${c.name}<kbd>${D.owned[c.k]}</kbd></button>`).join('');
-  else if (m.type === 'shot') h = `<button class="mi" data-a="shotview" data-v="${m.id}">${ic('eye', 17)}View</button><button class="mi" data-a="shotsel" data-v="${m.id}">${ic('check', 17)}${S.shotSel && S.shotSel.includes(m.id) ? 'Unselect' : 'Select'}</button><button class="mi" data-a="${window.sour ? 'shotcopy' : 'toast'}" data-v="${window.sour ? m.id : 'Image copied'}">${ic('copy', 17)}Copy image</button><button class="mi" data-a="${window.sour ? 'shotreveal' : 'toast'}" data-v="${window.sour ? m.id : 'Opens the screenshots folder'}">${ic('folder', 17)}Show in folder</button><button class="mi" data-a="${window.sour ? 'shotopen' : 'toast'}" data-v="${window.sour ? m.id : 'Opens in your photo viewer'}">${ic('ext', 17)}Open in photo viewer</button><div class="msep"></div><button class="mi" data-a="${window.sour ? 'shotcopytrash' : 'toast'}" data-v="${window.sour ? m.id : 'Copied and moved to the Recycle Bin'}" ${tip('Copy & delete', 'Copies the image, then moves the file to the Recycle Bin')}>${ic('copy', 17)}Copy & delete</button><button class="mi red" data-a="dlg" data-v="deleteShot" data-x="${m.id}">${ic('trash', 17)}Delete</button>`;
+  else if (m.type === 'shot') h = `<button class="mi" data-a="shotview" data-v="${m.id}">${ic('eye', 17)}View</button><button class="mi" data-a="shotsel" data-v="${m.id}">${ic('check', 17)}${S.shotSel && S.shotSel.includes(m.id) ? 'Unselect' : 'Select'}</button><button class="mi" data-a="${window.sour ? 'shotcopy' : 'toast'}" data-v="${window.sour ? m.id : 'Image copied'}">${ic('copy', 17)}Copy image</button><button class="mi" data-a="${window.sour ? 'shotreveal' : 'toast'}" data-v="${window.sour ? m.id : 'Opens the screenshots folder'}">${ic('folder', 17)}Show in folder</button><button class="mi" data-a="${window.sour ? 'shotopen' : 'toast'}" data-v="${window.sour ? m.id : 'Opens in your photo viewer'}">${ic('ext', 17)}Open in photo viewer</button><div class="msep"></div><button class="mi" data-a="${window.sour ? 'shotcopytrash' : 'toast'}" data-v="${window.sour ? m.id : 'Copied and moved to the ' + BIN}" ${tip('Copy & delete', 'Copies the image, then moves the file to the Recycle Bin')}>${ic('copy', 17)}Copy & delete</button><button class="mi red" data-a="dlg" data-v="deleteShot" data-x="${m.id}">${ic('trash', 17)}Delete</button>`;
   else if (m.type === 'frrow') {
     // right-click on a friend, chat or group in the friends list
     const id = String(m.id || ''), g = id.startsWith('g:') ? grp(id.slice(2)) : null, n = g ? '' : id.slice(2);
@@ -1203,30 +1025,37 @@ function pmods(p) {
   return S.pm[p.id];
 }
 const latest = (m) => m.versions[0];
-const hasUpd = (r) => { const m = mByName(r.n); return m && !r.pin && r.v !== latest(m).v; };
+const hasUpd = (r) => { if (window.LIVE_PM) return !!r.upd && !r.pin; const m = mByName(r.n); return m && !r.pin && r.v !== latest(m).v; };
 const isInst = (p, n) => pmods(p).some((r) => r.n === n) || isBund(p, n);
 const modAuto = (p) => (S.modAutoP && S.modAutoP[p.id] != null ? S.modAutoP[p.id] : S.prefs.modUpd);
 
+/* The browser shows mods, or resource packs for the same game version (S.mbKind). Each kind keeps its own results. */
+const mbPack = () => S.mbKind === 'pack';
+// CurseForge is offered for mods only; the choice made there is kept for when Mods is open again.
+const mbF = () => (mbPack() ? Object.assign({}, S.mb, { src: 'mr', hideNodl: false }) : S.mb);
+const mbKey = (p) => (mbPack() ? 'pack:' : '') + p.ver;
+const folNum = (m) => m.foln != null ? m.foln : (parseFloat(m.fol) || 0) * (/M/.test(m.fol) ? 1e6 : /k/i.test(m.fol) ? 1e3 : 1);
 function modsFilter(p) {
-  const q = S.modQ.toLowerCase(), f = S.mb;
+  const q = S.modQ.toLowerCase(), f = mbPack() ? Object.assign({}, mbF(), { env: 'any', hideClash: false, hideInst: false, hideBund: false, hideSrv: false }) : S.mb;
   const src = cfOut() ? 'mr' : f.src;
-  let list = (MODS[p.ver] || []).filter((m) => (src !== 'cf' || m.cf) && (f.cat === 'all' || m.cats.includes(f.cat))
-    && (f.env === 'any' || (f.env === 'client' ? m.server === 'unsupported' : m.server !== 'unsupported'))
+  const live = !!window.sour; // the launcher's search already answered the words, category and environment
+  let list = (MODS[mbKey(p)] || []).filter((m) => (src !== 'cf' || m.cf) && (live || f.cat === 'all' || m.cats.includes(f.cat))
+    && (live || f.env === 'any' || (f.env === 'client' ? m.server === 'unsupported' : m.server !== 'unsupported'))
     // The smart filter: by default only mods you can actually add. Each kind has its own switch.
-    && (!f.hideClash || !m.clash) && (!f.hideInst || !discFits(m).every((id) => isInst(prof(id), m.n)))
+    && (!f.hideClash || !modWarnOf(m)) && (!f.hideInst || !discFits(m).every((id) => isInst(prof(id), m.n)))
     && (!f.hideBund || !discFits(m).every((id) => isBund(prof(id), m.n))) && (!f.hideNodl || !m.nodl)
     && (!f.hideSrv || m.client !== 'unsupported')
-    && (!q || (m.n + ' ' + m.d + ' ' + m.a + ' ' + m.cats.join(' ')).toLowerCase().includes(q)));
-  const by = { dl: (a, b) => b.dln - a.dln, fol: (a, b) => parseFloat(b.fol) * (/M/.test(b.fol) ? 1e6 : 1e3) - parseFloat(a.fol) * (/M/.test(a.fol) ? 1e6 : 1e3), upd: (a, b) => b.upd.localeCompare(a.upd), az: (a, b) => a.n.localeCompare(b.n) }[f.sort];
+    && (live || !q || (m.n + ' ' + m.d + ' ' + m.a + ' ' + m.cats.join(' ')).toLowerCase().includes(q)));
+  const by = { dl: (a, b) => b.dln - a.dln, fol: (a, b) => folNum(b) - folNum(a), upd: (a, b) => b.upd.localeCompare(a.upd), az: (a, b) => a.n.localeCompare(b.n) }[f.sort];
   return by ? list.slice().sort(by) : list;
 }
-const srcTags = (m) => (S.mb.src === 'cf' ? srcTag('cf') : srcTag('mr') + (m.cf && S.mb.src === 'all' && !cfOut() ? srcTag('cf') : ''));
-function addBtn(p, m, big) {
+const srcTags = (m) => (mbF().src === 'cf' ? srcTag('cf') : srcTag('mr') + (m.cf && mbF().src === 'all' && !cfOut() ? srcTag('cf') : ''));
+function addBtn0(p, m, big) {
   const st = S.inst[m.n], ids = discFits(m), have = ids.filter((id) => isInst(prof(id), m.n)), inst = ids.length > 0 && have.length === ids.length;
   if (ids.every((id) => isBund(prof(id), m.n))) return `<span class="pill" ${big ? 'style="height:38px;padding:0 14px;justify-content:center"' : ''}>${ic('lock', 12)}Comes with Sour Client</span>`;
   if (st === 'wait') return `<button class="btn ${big ? '' : 'sm'}" data-a="dlg" data-v="cfWait" data-x="${esc(m.n)}" ${tip('Waiting for the file', 'Click if the download doesn’t start')}><span class="spin" style="width:13px;height:13px;border-width:2px"></span>Waiting for the file</button>`;
-  if (m.nodl && S.mb.src === 'cf' && !inst && st !== 'done') return `<button class="btn ${big ? '' : 'sm'}" data-a="dlg" data-v="cfManual" data-x="${esc(m.n)}" ${tip('Download on CurseForge', 'This mod can only be downloaded from the CurseForge website')}>${ic('ext', 14)}${big ? 'Download on CurseForge' : 'On CurseForge'}</button>`;
-  // Installed: under the pointer it turns into Remove.
+  if (m.nodl && mbF().src === 'cf' && !inst && st !== 'done') return `<button class="btn ${big ? '' : 'sm'}" data-a="dlg" data-v="cfManual" data-x="${esc(m.n)}" ${tip('Download on CurseForge', 'This mod can only be downloaded from the CurseForge website')}>${ic('ext', 14)}${big ? 'Download on CurseForge' : 'On CurseForge'}</button>`;
+  // Installed: under the pointer it turns into Remove (undoes an accidental add without leaving Discover).
   if (inst || (st === 'done' && !have.length)) return `<button class="btn ${big ? '' : 'sm'} instrm" data-a="discrm" data-v="${esc(m.n)}" ${big ? 'style="height:38px"' : ''}><span class="ir-a">${ic('check', 12, 2.6)}Installed</span><span class="ir-b">${ic('trash', 13)}Remove</span></button>`;
   if (st === 'err') return `<button class="btn ${big ? '' : 'sm'} danger" data-a="modadd" data-v="${esc(m.n)}">${ic('reset', 14)}Try again</button>`;
   if (st && st !== 'done') { const pr = (S.instP || {})[m.n]; return `<span class="btn ${big ? '' : 'sm'}" style="pointer-events:none"><span class="spin" style="width:13px;height:13px;border-width:2px"></span>Adding${pr ? ' ' + pr.done + ' of ' + pr.total : ''}</span>`; }
@@ -1235,17 +1064,15 @@ function addBtn(p, m, big) {
   const label = have.length ? (big ? `Add to the other ${left}` : `Add to ${left} more`) : big ? 'Add to ' + (ids.length === 1 ? esc(prof(ids[0]).name) : ids.length + ' profiles') : 'Add';
   return `<button class="btn ${big ? '' : 'sm'} ${m.clash ? '' : 'pri'}" data-a="modadd" data-v="${esc(m.n)}">${ic('download', 14)}${label}</button>`;
 }
-// With several profiles ticked the counts would be one profile's catalogue, so none are shown.
-const mbN = (c, loaded) => { if (S.page === 'discover' && discMulti()) return ''; const n = window.LIVE_MBCOUNT ? window.LIVE_MBCOUNT(c) : loaded; return n == null ? '' : n.toLocaleString(); };
 /* Discover's target: the profile picked there, else the one Play starts. */
-const discProf = () => (S.discP && D.profiles.find((x) => x.id === S.discP)) || D.profiles.find((x) => x.id === S.sel) || D.profiles[0] || null;
+let discProf = () => (S.discP && D.profiles.find((x) => x.id === S.discP)) || D.profiles.find((x) => x.id === S.sel) || D.profiles[0] || null;
 /* Discover's profiles. By default it opens on a screen where you tick one or more profiles; with more
    than one, the search runs for each version + loader and every mod says which of them it fits (live.js). Settings >
    Launcher can bring back the single "Install to" dropdown instead. */
-const discMulti = () => S.page === 'discover' && UIP.dm !== 'dropdown' && (S.discPs || []).length > 1;
+const discMulti = () => S.page === 'discover' && (S.discPs || []).length > 1;
 /* The first visit asks how to work. 'def' = default profiles (the pick screen, results
    filtered to them); 'each' = no pick first, results cover every profile, and Add asks which profiles (discInto). */
-const discEach = () => S.page === 'discover' && UIP.dm !== 'dropdown' && (UIP.dk === 'each' || !discPicked().length);
+const discEach = () => false; // the page always adds to a named profile; one mod can still be sent elsewhere from its details
 // The default profiles picked before, minus deleted ones. None yet = Discover works like 'each': Add asks.
 const discPicked = () => (UIP.dl || []).filter((id) => PR().some((p) => p.id === id));
 const discTicked = () => (discMulti() ? S.discPs : [S.detail]).filter((id) => D.profiles.some((p) => p.id === id));
@@ -1279,133 +1106,73 @@ function discBrowse() {
 const setGear = (to, title) => `<button class="ibtn pgear" data-a="setgo" data-v="${to}" title="${esc(title)}">${ic('gear', 18)}</button>`;
 function Discover() {
   const p = discProf();
-  if (!p) return `<div data-key="pg-discover" class="page ${once('pg-discover', 'enter')}"><div class="phead"><h1>Discover</h1></div><p class="pnone">Make a profile first, then pick mods for it here.</p></div>`;
+  if (!p) return `<div data-key="pg-discover" class="page ${once('pg-discover', 'enter')}"><div class="phead"><h1>Discover</h1></div><p class="pnone">Create a profile to add mods.</p></div>`;
   return `<div data-key="pg-discover" class="page disc ${once('pg-discover', 'enter')}">${S.browse ? ModBrowse(p, true) : ''}</div>`;
 }
-function ModBrowse(p, disc) {
-  const all = MODS[p.ver] || [], list = mbBusy() ? [] : modsFilter(p), f = S.mb;
-  // The counts are the WHOLE catalogue for this search, not the page loaded so far. live.js keeps S.mbTotal (this
-  // search's total) and the per-category totals behind LIVE_MBCOUNT; the file-opened mock falls back to its fixed
-  // totals.
-  const tot = window.sour ? (S.mbTotal != null ? S.mbTotal : null) : (f.cat === 'all' && !S.modQ ? MOD_TOTAL[p.ver] : null);
-  // The smart filter is on by default now, so the header keeps the catalogue's total and says how many of the loaded
-  // ones it hid; only a filter the search itself cannot do (Runs on, Hide mods I have) falls back to the loaded count.
-  const localF = f.hideInst || f.env !== 'any';
-  const hdrN = tot != null && !localF ? tot : list.length;
-  const hid = mbBusy() ? 0 : all.length - list.length;
-  const tk = disc ? discTicked() : [p.id], kinds = [...new Set(tk.map((id) => prof(id).ver + ' ' + prof(id).loader))];
-  const pick = S.modPick && all.find((m) => m.n === S.modPick);
-  const cats0 = [...new Set(all.flatMap((m) => m.cats))].sort(), cats = window.LIVE_MBCATS ? window.LIVE_MBCATS(cats0) : cats0;
-  const srcName = f.src === 'cf' ? 'CurseForge' : f.src === 'all' ? 'Modrinth and CurseForge' : 'Modrinth';
-  const added = Object.keys(S.inst).filter((k) => S.inst[k] === 'done').length;
-  const tgl = (k, label) => `<button class="bchk" data-a="mbflip" data-v="${k}"><span class="cbox ${f[k] ? 'on' : ''}">${f[k] ? ic('check', 13, 3) : ''}</span>${label}</button>`;
-  const head = disc
-    ? `<div class="dhead disc-h"><div class="t"><h1>Discover</h1><span style="font-size:12.5px;color:var(--faint)">Mods from Modrinth and CurseForge. Only ones made for ${kinds.map(esc).join(' or ')} are shown.</span></div><div style="flex:1"></div>
-      ${added ? `<span class="pill z" style="height:30px;padding:0 12px">${ic('check', 12, 2.6)}${added} added${tk.length === 1 ? ' to ' + esc(p.name) : ''}</span>` : ''}
-      ${UIP.dm === 'dropdown'
-        ? `<span class="disc-to">Install to</span><button class="disc-pick ${S.menu && S.menu.type === 'discprof' ? 'open' : ''}" data-a="menu" data-v="discprof" title="Mods you add go into this profile">${im(pic(p, 1))}<span class="t"><b>${esc(p.name)}</b>${ver(p)}</span>${ic('down', 15, 2.2)}</button>`
-        : discEach() ? `<button class="disc-pick disc-set" data-a="discmodeopen" title="Change how Discover works"><span class="t"><b>All profiles</b><span style="font-size:11.5px;color:var(--faint)">You choose when adding</span></span><span class="dps-chg">Change</span></button>`
-        : `<button class="disc-pick disc-set" data-a="discchange" title="Pick other profiles"><span class="dps-pics">${tk.slice(0, 3).map((id) => im(pic(prof(id), 1))).join('')}</span><span class="t"><b>${tk.length === 1 ? esc(p.name) : tk.length + ' profiles'}</b>${tk.length === 1 ? ver(p) : ''}</span><span class="dps-chg">Change</span></button>`}
-      ${tk.length === 1 ? `<button class="btn" data-a="${window.sour ? 'modfiles' : 'toast'}" data-v="Pick .jar files to add">${ic('upload', 15)}Add from a file</button>` : ''}${setGear('launcher:discover', 'Discover settings')}</div>`
-    : `<div class="dhead"><button class="back" data-a="browseclose">${ic('left', 16, 2.2)}${esc(p.name)}</button>
-      <div class="t"><h1>Get mods</h1><span style="display:flex;gap:8px;align-items:center">${ver(p)}<span style="font-size:12.5px;color:var(--faint)">Only mods made for ${p.ver} ${p.loader} are shown</span></span></div><div style="flex:1"></div>
-      ${added ? `<span class="pill z" style="height:30px;padding:0 12px">${ic('check', 12, 2.6)}${added} added this time</span>` : ''}
-      <button class="btn" data-a="${window.sour ? 'modfiles' : 'toast'}" data-v="Pick .jar files to add">${ic('upload', 15)}Add from a file</button>
-      <button class="btn pri" data-a="browseclose">${ic('check', 15, 2.4)}Done</button></div>`;
-  return `<div data-key="browse-${disc ? 'disc' : p.id}" class="browse ${disc ? 'disc-b' : ''} ${S.browseOut ? 'slideout' : disc ? '' : once('browse-' + p.id, 'slidein')}">
-    ${head}
-    <div class="bbody ${pick ? 'has-pick' : ''}">
-      <aside class="bside frost"><div class="bside-in scroll" data-sk="bside">
-        <div class="search">${ic('search', 16)}<input id="modq" class="field" data-in="modQ" placeholder="Search ${srcName}" value="${esc(S.modQ)}"></div>
-        <div class="bsec">From</div>
-        <div class="srcs">${[['mr', 'Modrinth'], ['cf', 'CurseForge'], ['all', 'Both']].map(([k, n]) => `<button class="${k} ${f.src === k ? 'on' : ''} ${k === 'cf' && cfOut() ? 'down' : ''}" data-a="mbset" data-v="src" data-x="${k}"><span class="smk">${k === 'all' ? srcMark('mr', 15) + srcMark('cf', 15) : srcMark(k, 18)}</span><span>${n}</span><small>${k === 'cf' && cfOut() ? (S.mbNet === 'cfbusy' ? 'Busy' : 'Not answering') : (window.MB_SRC && !(disc && tk.length > 1) && window.MB_SRC[k] != null ? Number(window.MB_SRC[k]).toLocaleString() : '')}</small></button>`).join('')}</div>
-        <div class="bsec">Category</div>
-        <div class="bcats"><button class="${f.cat === 'all' ? 'on' : ''}" data-a="mbset" data-v="cat" data-x="all">${ic('grid', 16)}<span>All</span><small>${mbN('all', all.length)}</small></button>
-          ${cats.map((c) => `<button class="${f.cat === c ? 'on' : ''}" data-a="mbset" data-v="cat" data-x="${c}">${ic(MB_ICO[c] || 'puzzle', 16)}<span>${c}</span><small>${mbN(c, all.filter((m) => m.cats.includes(c)).length)}</small></button>`).join('')}</div>
-        <div class="bsec">Runs on</div>
-        <div class="seg fit">${[['any', 'Any'], ['client', 'Your game'], ['server', 'Needs server']].map(([k, n]) => `<button class="${f.env === k ? 'on' : ''}" data-a="mbset" data-v="env" data-x="${k}">${n}</button>`).join('')}</div>
-        <div class="bsec">Show</div>
-        ${tgl('hideBund', 'Hide mods Sour Client comes with')}${tgl('hideClash', 'Hide mods that clash with Sour Client')}${tgl('hideNodl', 'Hide mods only CurseForge’s site can download')}${tgl('hideSrv', 'Hide server-only mods')}${tgl('hideInst', 'Hide mods I have')}
-        <div class="bnote">${ic('shield', 15)}<span>Mods that clash with Sour Client or your other mods show a warning before they’re added.</span></div>
-      </div></aside>
-      <section class="bres">
-        <div class="bres-h"><b>${S.mbNet === 'loading' ? 'Searching ' + srcName : S.mbNet === 'offline' ? 'Offline' : hdrN === 1 ? '1 mod' : `${hdrN.toLocaleString()} mods`}${f.cat !== 'all' ? ' in ' + f.cat : ''}</b>${hid > 0 ? `<span class="bres-hid" ${tip('Hidden by the Show switches', 'Mods that can’t be added or are already installed. Turn a switch off to show them.')}>${hid} hidden</span>` : ''}<div style="flex:1"></div>
-          <span style="font-size:12.5px;color:var(--faint)">Sort</span><div class="seg" style="padding:2px">${[['rel', 'Relevance'], ['dl', 'Downloads'], ['fol', 'Followers'], ['upd', 'Updated'], ['az', 'A to Z']].map(([k, n]) => `<button class="${f.sort === k ? 'on' : ''}" style="padding:4px 10px" data-a="mbset" data-v="sort" data-x="${k}">${n}</button>`).join('')}</div></div>
-        ${cfOut() ? mbCfDown() : ''}<div class="scroll" data-sk="bres" style="flex:1"><div class="bgrid">${list.map((m) => { const r = pmods(p).find((x) => x.n === m.n);
-          // A bundled mod's tag sits bottom-left, shaped like the category tags, not in the Add slot.
-          const fits = discFits(m), bund = fits.every((id) => isBund(prof(id), m.n)), tags = `<span class="tags">${m.cats.slice(0, 2).map((c) => `<i>${c}</i>`).join('')}</span>`;
-          // Several profiles ticked: which of them this mod fits.
-          // It sits on the bottom row with the tags, so it lines up on every card instead of wrapping with the stats.
-          const fitB = disc && tk.length > 1 ? `<span class="fitb ${fits.length === tk.length ? 'all' : ''}" ${tip('Fits ' + (fits.length === tk.length ? 'all of them' : fits.length + ' of ' + tk.length), fits.map((id) => prof(id).name).join(', '))}>${ic('layers', 12)}${fits.length === tk.length ? 'Fits all' : `Fits ${fits.length} of ${tk.length}`}</span>` : '';
-          return `<div data-flip="mc-${esc(m.n)}" class="mcard frost ${S.modPick === m.n ? 'on' : ''}" role="button" tabindex="0" data-a="modpick" data-v="${esc(m.n)}">
-            <div class="mc-top">${modIco(m, 48)}<span class="t"><b>${esc(m.n)}</b><span>by ${esc(m.a)}</span></span>${bund ? '' : addBtn(p, m)}</div>
-            <p>${esc(m.d)}</p>
-            ${S.inst[m.n] === 'err' ? `<div class="clash err">${ic('alert', 13)}The download didn’t finish</div>` : m.clash ? `<div class="clash">${ic('alert', 13)}${esc(m.clash)}</div>` : r && hasUpd(r) ? `<div class="clash" style="color:var(--zest-txt)">${ic('download', 13)}Update ready: ${esc(r.v)} to ${esc(latest(m).v)}</div>` : ''}
-            <div class="mc-f"><span ${tip('Downloads')}>${ic('download', 13)}${m.dl}</span><span ${tip('Followers')}>${ic('star', 13)}${m.fol}</span><span ${tip('Last updated', m.upd)}>${ic('clock', 13)}${fmtDate(m.upd)}</span>${srcTags(m)}${bund || fitB ? '' : tags}</div>${bund || fitB ? `<div class="mc-b">${fitB}${bund ? `<span class="mc-bund">${ic('lock', 11, 2.2)}Comes with Sour Client</span>` : ''}${tags}</div>` : ''}</div>`; }).join('')
-          || (mbBusy() ? mbState(S.mbNet, srcName) : '') || `<div class="bempty">${ic('search', 26)}<b>Nothing found</b><span>Try another word, clear a filter, or look in ${f.src === 'mr' ? 'CurseForge' : 'Modrinth'} too.</span><button class="btn sm" data-a="mbreset">Clear filters</button></div>`}</div>
-          ${list.length && tot != null && (!window.sour || all.length < tot) ? `<div class="bmore"><span>Showing ${all.length.toLocaleString()} of ${tot.toLocaleString()}</span><button class="btn sm" data-a="${window.sour ? 'mbmore' : 'toast'}" data-v="Loads the next 20 from ${srcName}">${S.mbMore ? 'Loading…' : 'Load more'}</button></div>` : ''}</div>
-      </section>
-      ${pick ? ModPick(p, pick) : ''}
-    </div></div>`;
-}
 const MB_ICO = { Performance: 'zap', Utility: 'sliders', Visual: 'eye', Social: 'chat', Management: 'layers', Library: 'puzzle', Adventure: 'spark', Minigame: 'play', Equipment: 'shield', Storage: 'folder', 'Game mechanics': 'gear', Maps: 'image', Food: 'spark', Mobs: 'users', Technology: 'code' };
+const OPTIM_WARN = 'Sour Client already has its own optimizations. This mod can conflict with them.';
 function ModPick(p, m) {
   const tab = S.pickTab || 'about', v0 = latest(m), deps = v0.deps;
   let body = '';
   if (tab === 'about') body = `<p style="margin:0;color:#d6dcd7;font-size:13.5px;line-height:1.55">${esc(m.d)}</p>
     ${deps ? `<div class="bp-note">${ic('puzzle', 15)}<span>Needs ${deps} other ${deps === 1 ? 'mod' : 'mods'} to run. Sour Client adds ${deps === 1 ? 'it' : 'them'} with it.</span></div>` : ''}
     ${OPT_DEPS[m.n] ? `<div class="bp-note">${ic('plus', 15)}<span>Works even better with ${OPT_DEPS[m.n].map(esc).join(', ')}. It’s optional, so add it if you want it.</span></div>` : ''}
-    <div class="kvs">${[['Downloads', m.dl], [S.mb.src === 'cf' ? 'Likes' : 'Followers', m.fol], ['Updated', fmtDate(m.upd)], ['Newest', esc(v0.v)], ['Runs on', S.mb.src === 'cf' ? '' : envOf(m)], ['From', srcTags(m)], ['Licence', S.mb.src === 'cf' ? '' : esc(m.lic || 'Unknown')]].filter(([a, b]) => b && b !== '0').map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('')}</div>
+    <div class="kvs">${[['Downloads', m.dl], [mbF().src === 'cf' ? 'Likes' : 'Followers', m.fol], ['Updated', fmtDate(m.upd)], ['Newest', esc(v0.v)], ['Runs on', mbF().src === 'cf' || mbPack() ? '' : envOf(m)], ['From', srcTags(m)], ['Licence', mbF().src === 'cf' ? '' : esc(m.lic || 'Unknown')]].filter(([a, b]) => b && b !== '0').map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('')}</div>
     <div class="chips">${m.cats.map((c) => `<span class="pill">${c}</span>`).join('')}</div>`;
   else if (tab === 'versions') body = `<div class="vlist">${m.versions.map((v, i) => `<div class="vrow"><span class="t"><b>${esc(v.v)}</b><span>${fmtDate(v.d)} · ${v.mb} MB${v.deps ? ' · needs ' + v.deps : ''}</span></span>${v.ch !== 'release' ? `<span class="pill" style="color:#e8b75a">${v.ch === 'beta' ? 'Beta' : 'Alpha'}</span>` : i === 0 ? '<span class="pill z">Newest</span>' : ''}
       <button class="btn sm ${i ? 'ghost' : ''}" data-a="modaddv" data-v="${esc(m.n)}" data-x="${esc(v.v)}">Add</button></div>`).join('')}</div>`;
   else body = `<div class="clog">${m.versions.slice(0, 4).map((v) => `<div><b>${esc(v.v)}</b><span>${fmtDate(v.d)}</span><ul>${(v.log.map(cleanLog).filter(Boolean).slice(0, 4).map((l) => `<li>${esc(l)}</li>`).join('')) || '<li>No notes for this version.</li>'}</ul></div>`).join('')}</div>`;
   return `<aside class="bpick frost ${once('pick-' + m.n, 'ob-anim')}"><div class="bp-h">${modIco(m, 56)}
       <span class="t"><b>${esc(m.n)}</b><span>by ${esc(m.a)}</span></span><button class="ibtn" data-a="modpick" data-v="" title="Close">${ic('x', 17)}</button></div>
-    ${addBtn(p, m, true)}
+    <div class="bp-a">${S.inst[m.n] === 'busy' ? (() => { const pr = (S.instP || {})[m.n], many = pr && pr.total > 1; return `<div class="iprog" role="status"><div class="ip-h"><b>Adding ${esc(many ? pr.current : m.n)}</b>${many ? `<span>${pr.done} of ${pr.total}</span>` : ''}</div><div class="track ${many ? '' : 'go'}"><i${many ? ` style="width:${Math.round((pr.done - 0.5) / pr.total * 100)}%"` : ''}></i></div>${many && pr.current !== m.n ? `<small>${esc(m.n)} needs this mod</small>` : ''}</div>`; })() : addBtn(p, m, true)}
+      ${S.page === 'discover' && !mbPack() ? `<button class="btn" data-a="discinto" data-v="${esc(m.n)}">${ic('layers', 16)}Install to other profiles</button>` : ''}</div>
     ${S.inst[m.n] === 'err' ? `<div class="clash err">${ic('alert', 13)}The download didn’t finish. Try again or pick another version.</div>` : ''}
-    ${S.inst[m.n] === 'busy' && (S.instP || {})[m.n] ? (() => { const pr = S.instP[m.n]; return `<div class="iprog"><div class="track"><i style="width:${Math.round((pr.done - 0.5) / pr.total * 100)}%"></i></div><span>${pr.current === m.n ? 'Now adding ' + esc(m.n) + ' itself' : 'Getting ' + esc(pr.current) + ' first. ' + esc(m.n) + ' needs it'}</span></div>`; })() : ''}
-    ${m.clash ? `<div class="clash">${ic('alert', 13)}${esc(m.clash)}</div>` : ''}
+    ${!mbPack() && (m.clash || (m.optim && !isBund(p, m.n))) ? `<div class="clash">${ic('alert', 13)}${esc(m.clash || OPTIM_WARN)}</div>` : ''}
     <div class="tabs" style="align-self:stretch">${[['about', 'About'], ['versions', 'Versions'], ['log', 'Changelog']].map(([k, n]) => `<button style="flex:1;justify-content:center" class="${tab === k ? 'on' : ''}" data-a="picktab" data-v="${k}">${n}</button>`).join('')}</div>
     <div class="${once('pt-' + m.n + tab, 'ob-anim')}" style="display:flex;flex-direction:column;gap:12px">${body}</div>
-    <button class="btn sm ghost" data-a="modpage" data-v="${esc(m.n)}">View on ${S.mb.src === 'cf' ? 'CurseForge' : 'Modrinth'} ${ic('ext', 13)}</button></aside>`;
+    <button class="btn sm ghost" data-a="modpage" data-v="${esc(m.n)}">View on ${mbF().src === 'cf' ? 'CurseForge' : 'Modrinth'} ${ic('ext', 13)}</button></aside>`;
 }
 
+/* Asked before the download, not told after it. True = the question is open and nothing is added yet. */
+const modWarnOf = (m) => (!mbPack() && !discFits(m).every((id) => isBund(prof(id), m.n)) ? m.clash || (m.optim ? OPTIM_WARN : '') : '');
+function warnAdd(m, el) {
+  if (!m || !modWarnOf(m)) return false;
+  if (S.warnOk === m.n) { S.warnOk = null; return false; }
+  openDlg('modWarn', { x: m.n, text: modWarnOf(m), from: el && el.dataset ? { a: el.dataset.a, x: el.dataset.x } : {} }); render(); return true;
+}
 /* --- the profile's Mods tab: installed list with updates, auto-update, auto-fix */
+// Select: several added mods ticked to remove together. It belongs to one profile, and only counts mods still there.
+const modPicked = (p) => (S.mSel && S.mSel.id === p.id ? pmods(p).map((r) => r.n).filter((n) => S.mSel.on.includes(n)) : []);
 function ModsTab(p) {
   const net = (S.modNet || {})[p.id], rows = pmods(p), ups = net ? [] : rows.filter(hasUpd), auto = modAuto(p);
   // Mock page only: the live list comes from the launcher, and these leftover "Just added" rows outlived a Remove
   // there, drawn under the Comes with Sour Client header until the page was left.
   const extra = window.LIVE_PM ? [] : Object.keys(S.inst).filter((k) => S.inst[k] === 'done' && !rows.some((r) => r.n === k));
-  const fixed = S.modFixed && S.modFixed[p.id];
+  const fixed = S.modFixed && S.modFixed[p.id], picked = modPicked(p), sel = !!S.mSel && S.mSel.id === p.id;
   const bund = (BUND[p.ver] || []).map((b) => bundRow(p.ver, b)), libs = (BUND_LIB[p.ver] || []).map((b) => bundRow(p.ver, b));
   const row = (r) => { const m = mByName(r.n), up = !net && hasUpd(r);
-    return `<div class="mrow ${r.on ? '' : 'off'}" data-ctx="mod" data-id="${esc(r.n)}">${modIco(m)}<span class="t"><b>${esc(r.n)}${r.pin ? ` <span class="pill" style="height:18px;margin-left:4px" ${tip('Kept on this version', 'Won’t update until you unpin it')}>${ic('pin', 11)}${esc(r.v)}</span>` : ''}</b><span>${esc(m.a)} · ${esc(r.v)}</span><small>${r.unknown ? 'Not found on Modrinth or CurseForge. It stays on the version you added.' : `${r.file ? '<span style="margin-right:6px">Added from a file, found on</span>' : ''}${srcTag(r.src || 'mr')}${m.cf && r.src !== 'cf' ? srcTag('cf') : ''}`}</small></span>
-      ${up ? `<button class="btn sm upbtn" data-a="modup" data-v="${esc(r.n)}" ${tip('Update ' + r.n, r.v + ' to ' + latest(m).v)}>${ic('download', 13)}${esc(latest(m).v.length > 12 ? 'Update' : latest(m).v)}</button>` : ''}
+    return `<div class="mrow ${r.on ? '' : 'off'}" ${sel ? `data-a="msel" data-v="${esc(r.n)}" role="checkbox" tabindex="0" aria-checked="${picked.includes(r.n)}"` : `data-ctx="mod" data-id="${esc(r.n)}"`}>${sel ? `<span class="cbox ${picked.includes(r.n) ? 'on' : ''}">${picked.includes(r.n) ? ic('check', 14, 3) : ''}</span>` : ''}${modIco(m)}<span class="t"><b>${esc(r.n)}${r.pin ? ` <span class="pill" style="height:18px;margin-left:4px" ${tip('Version locked', 'Updates are off for this mod')}>${ic('pin', 11)}${esc(r.v)}</span>` : ''}</b><span>${[m.a, r.v].filter(Boolean).map(esc).join(' · ')}</span><small>${r.optim && r.on ? '<span style="color:#e8b75a;margin-right:6px">Can conflict with Sour Client’s own optimizations</span>' : ''}${r.unknown ? 'Not found on Modrinth or CurseForge. It stays on the version you added.' : `${r.file ? '<span style="margin-right:6px">Added from a file, found on</span>' : ''}${r.file ? srcTag(r.src || 'mr') : ''}`}</small></span>
+      ${sel ? '' : `${up ? `<button class="btn sm upbtn" data-a="modup" data-v="${esc(r.n)}" ${tip('Update ' + r.n, r.v + ' to ' + (r.upd || latest(m).v))}>${ic('download', 13)}${esc((r.upd || latest(m).v).length > 12 ? 'Update' : r.upd || latest(m).v)}</button>` : ''}
       <button class="tog ${r.on ? 'on' : ''}" data-a="modon" data-v="${esc(r.n)}" title="Turn on or off"></button>
-      <button class="ibtn" style="width:32px;height:32px" data-a="modmenu" data-v="${esc(r.n)}" title="More">${ic('dots', 17)}</button></div>`; };
+      <button class="ibtn" style="width:32px;height:32px" data-a="modmenu" data-v="${esc(r.n)}" title="More">${ic('dots', 17)}</button>`}</div>`; };
   return `<div class="dbody ${once('db-' + p.id + 'mods', 'ob-anim')}">
     <section class="mlist frost"><div class="mlist-h"><b style="font-family:var(--display);font-size:15px">Installed</b><span class="pill">${rows.length + extra.length + (window.LIVE_PM ? 1 : 2) + bund.length + libs.length + ((S.hand || {})[p.id] || []).length}</span><div style="flex:1"></div>
-      ${net === 'offline' ? `<span class="pill warn" ${tip("Can't check for updates", 'Modrinth and CurseForge are not responding')}>${ic('alert', 12)}Not checked</span>` : net === 'checking' ? `<span class="pill"><span class="spin" style="width:11px;height:11px;border-width:2px"></span>Checking</span>` : ups.length ? `<button class="btn sm pri" data-a="dlg" data-v="modUpdates" data-x="${p.id}">${ic('download', 14)}Update all ${ups.length}</button>` : `<span class="pill z">${ic('check', 12, 2.6)}All up to date</span>`}
-      <button class="btn sm diag" data-a="moddiag" ${tip('Check for issues', 'Checks for damaged files, duplicates and missing mods')}>${ic('wand', 14)}Check for issues</button>
-      <button class="btn sm ghost" data-a="modcheck" ${tip('Check again', 'Rescans the mods folder and checks Modrinth and CurseForge for updates')}>${ic('reset', 14)}</button>
-      <button class="btn sm" data-a="modfiles">${ic('plus', 14, 2.3)}Add files</button></div>
-      <div class="mstat"><span class="${auto === 'auto' ? 'ok' : ''}">${ic(auto === 'auto' ? 'zap' : 'clock', 14)}${auto === 'auto' ? 'Updates install automatically before you play' : auto === 'ask' ? 'You’re asked before mods update' : 'Mods only update when you press Update'}</span>
-        <span style="margin-left:auto">${S.modAutoP && S.modAutoP[p.id] != null ? `<button class="btn sm ghost" style="height:26px" data-a="modautoclr" ${tip('Use Settings again', 'Uses the setting in Settings > Game > Mods')}>${ic('reset', 13)}Use Settings</button>` : `<span class="pill" ${tip('Same as Settings', 'Pick one to override it for this profile')}>Same as Settings</span>`}</span><div class="seg" style="padding:2px">${[['auto', 'Automatic'], ['ask', 'Ask me'], ['off', 'Off']].map(([k, n]) => `<button class="${auto === k ? 'on' : ''}" style="padding:3px 9px;font-size:12px" data-a="modautop" data-v="${k}">${n}</button>`).join('')}</div></div>
-      ${net === 'offline' ? `<div class="bwarn mnet ${once('mnet-' + p.id, 'ob-anim')}">${ic('globe', 16)}<span class="t"><b>Can't reach Modrinth or CurseForge</b><span>Updates weren't checked. Your mods still work, and Play still starts ${esc(p.name)} with the ones it has.</span></span><button class="btn sm" data-a="modcheckretry">${ic('reset', 14)}Try again</button></div>` : ''}
+      ${sel ? `<button class="btn sm ghost" data-a="mselall">${picked.length === rows.length ? 'Clear' : 'Select all'}</button><button class="btn sm ghost" data-a="mseloff">Cancel</button><button class="btn sm danger" data-a="dlg" data-v="removeMods" ${picked.length ? '' : 'disabled'}>${ic('trash', 14)}Remove ${picked.length || ''}</button>` : `${net === 'offline' ? `<span class="pill warn" ${tip("Can't check for updates", 'Modrinth and CurseForge are not responding')}>${ic('alert', 12)}Not checked</span>` : net === 'checking' ? `<span class="pill"><span class="spin" style="width:11px;height:11px;border-width:2px"></span>Checking</span>` : ups.length ? `<button class="btn sm pri" data-a="dlg" data-v="modUpdates" data-x="${p.id}">${ic('download', 14)}Update all ${ups.length}</button>` : `<span class="pill z">${ic('check', 12, 2.6)}Added mods are up to date</span>`}
+      ${rows.length ? `<button class="btn sm" data-a="mselon">Select</button>` : ''}<button class="btn sm ${ups.length ? '' : 'pri'}" data-a="browse">${ic('search', 14, 2.3)}Discover mods</button>`}</div>
+      <div class="mstat"><label class="upd-l">Mod updates<select class="sel-in" data-upd9>${[['same', `Default (${{ auto: 'automatic', ask: 'ask first', off: 'manual' }[S.prefs.modUpd] || 'automatic'})`], ['auto', 'Automatic'], ['ask', 'Ask first'], ['off', 'Manual']].map(([k, n]) => `<option value="${k}" ${(S.modAutoP && S.modAutoP[p.id] != null ? auto : 'same') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label><i class="sp"></i><button class="btn sm ghost" data-a="modcheck">Check for updates</button><button class="btn sm ghost diag" data-a="moddiag" title="Finds damaged, duplicate and missing files">Scan for problems</button></div>
+      ${net === 'offline' ? `<div class="bwarn mnet ${once('mnet-' + p.id, 'ob-anim')}">${ic('globe', 16)}<span class="t"><b>Can’t reach Modrinth or CurseForge</b><span>Updates weren’t checked. The game will start with the current mods in ${esc(p.name)}.</span></span><button class="btn sm" data-a="modcheckretry">${ic('reset', 14)}Try again</button></div>` : ''}
       ${fixed ? `<div class="mfix ${once('mfix-' + p.id, 'ob-anim')}">${ic('wand', 16)}<span class="t"><b>Sour Client fixed ${fixed.length} things before ${esc(p.name)} started</b><span>${fixed.map((x) => esc(x[0])).join(' · ')}</span></span><button class="btn sm ghost" data-a="dlg" data-v="modFixed" data-x="${p.id}">Details</button></div>` : ''}
       <div class="scroll inst" data-sk="inst" style="flex:1">
         <div class="mrow">${modIco({ n: 'S', c: '#2FC24A', icon: markSrc() })}<span class="t"><b>Sour Client Core</b><span>Sour Client · ${esc(window.LIVE_CORE ? window.LIVE_CORE(p) : '1.1.13')}</span><small>Part of Sour Client, updates with the launcher</small></span><span class="pill">${ic('lock', 12)}Always on</span></div>
         ${rows.map(row).join('')}
-        ${bund.length ? `<div class="bsec" style="padding:14px 16px 4px">Comes with Sour Client<span style="font-weight:400;color:var(--faint)"> · switches apply to all ${p.ver} profiles</span></div>
-        ${bund.map((r) => { const on = bundOn(p.ver, r); return `<div class="mrow ${on ? '' : 'off'}">${modIco(r.m)}<span class="t"><b>${esc(r.n)}</b><span>${esc(r.a)}${r.v ? ' · ' + esc(r.v) : ''}</span><small>${on ? 'Updates with Sour Client' : 'Off in every ' + p.ver + ' profile'}</small></span><button class="tog ${on ? 'on' : ''}" data-a="bundon" data-v="${esc(r.n)}" ${tip(on ? 'Turn off' : 'Turn on', 'For all ' + p.ver + ' profiles')}></button></div>`; }).join('')}
+        ${bund.length ? `<div class="bsec" style="padding:14px 16px 4px">Comes with Sour Client<span style="font-weight:400;color:var(--faint)"> · updates with Sour Client · switches apply to all ${p.ver} profiles</span></div>
+        ${bund.map((r) => { const on = bundOn(p.ver, r); return `<div class="mrow ${on ? '' : 'off'}">${modIco(r.m)}<span class="t"><b>${esc(r.n)}</b><span>${esc(r.a)}${r.v ? ' · ' + esc(r.v) : ''}</span><small>${on ? '' : 'Off in every ' + p.ver + ' profile'}</small></span><button class="tog ${on ? 'on' : ''}" data-a="bundon" data-v="${esc(r.n)}" ${tip(on ? 'Turn off' : 'Turn on', 'For all ' + p.ver + ' profiles')}></button></div>`; }).join('')}
         ${libs.length ? `<button class="mrow libs" data-a="libflip"><span class="mico" style="width:40px;height:40px;background:rgba(255,255,255,.05);color:var(--faint)">${ic('layers', 18)}</span><span class="t"><b>Libraries (${libs.length})</b><span>${S.libOpen ? 'Required by other mods. Added and removed with them.' : libs.map((r) => esc(r.n)).join(', ')}</span></span><span style="display:inline-flex;transition:transform .2s;${S.libOpen ? 'transform:rotate(180deg)' : ''}">${ic('down', 16)}</span></button>
         ${S.libOpen ? libs.map((r) => `<div class="mrow lib ${once('lib-' + r.n, 'ob-anim')}">${modIco(r.m, 32)}<span class="t"><b>${esc(r.n)}</b><span>${esc(r.a)}${r.v ? ' · ' + esc(r.v) : ''}</span></span></div>`).join('') : ''}` : ''}` : ''}
         ${extra.map((n) => { const m = mByName(n); return `<div class="mrow ${once('mi-' + n, 'ob-anim')}">${modIco(m)}<span class="t"><b>${esc(n)} <span class="pill new" style="height:18px;margin-left:4px">Just added</span></b><span>${esc(m ? m.a : '')} · ${esc(m ? latest(m).v : '')}</span><small>${srcTag('mr')}</small></span><button class="tog on"></button></div>`; }).join('')}
         ${window.LIVE_PM ? '' : `<div class="mrow">${modIco({ n: p.ver === '1.21.11' ? 'C' : 'O', c: '#b7322c' })}<span class="t"><b>${p.ver === '1.21.11' ? 'custom-hud-1.4.jar' : 'OptiFine HD U M5'}</b><span>Added from a file</span><small>Not found on Modrinth or CurseForge. It stays on the version you added.</small></span><button class="tog on" data-a="modtog"></button><button class="ibtn" style="width:32px;height:32px" data-a="dlg" data-v="removeMod" data-x="${p.ver === '1.21.11' ? 'custom-hud-1.4.jar' : 'OptiFine HD U M5'}" title="Remove">${ic('trash', 16)}</button></div>`}
         ${((S.hand || {})[p.id] || []).map(handRow).join('')}
-        <div class="mdrop">Drop .jar files here to add them to ${esc(p.name)}</div>
-      </div></section>
+      </div><button class="mdrop md9" data-a="modfiles">${ic('fileplus', 22)}<span><b>Add your own mods</b><small>Click to choose .jar files, or drop them here</small></span></button></section>
     <section class="mlist frost getmods"><div class="mlist-h"><b style="font-family:var(--display);font-size:15px">Get more mods</b></div>
       <div style="padding:16px;display:flex;flex-direction:column;gap:12px;flex:1;min-height:0">
         <button class="gm-cta" data-a="browse">${ic('search', 20)}<span class="t"><b>Browse Modrinth and CurseForge</b><span>${MOD_TOTAL[p.ver] != null ? MOD_TOTAL[p.ver].toLocaleString() + ' mods' : 'Mods'} made for ${p.ver} ${p.loader}</span></span>${ic('right', 18)}</button>
@@ -1419,33 +1186,33 @@ function modDialog(d) {
   const t = d.type;
   if (t === 'modUpdates') { const p = prof(d.x), ups = pmods(p).filter(hasUpd), skip = d.skip || {};
     return dlgFrame(`<div class="dlg-ico">${ic('download', 22)}</div><h2>${ups.length} ${ups.length === 1 ? 'update' : 'updates'} for ${esc(p.name)}</h2><p>Each update is checked against ${p.ver} ${p.loader} and your other mods first. Old files are kept in Backups.</p>
-      ${d.atPlay ? `<div class="bp-note">${ic('clock', 15)}<span>${esc(p.name)} is starting with the mods it has now. The ones you tick go in next time you press Play.</span></div>` : ''}
-      <div class="ulist">${ups.map((r) => { const m = mByName(r.n), v = latest(m), on = !skip[r.n]; return `<div class="urow"><button class="cbox ${on ? 'on' : ''}" data-a="modskip" data-v="${esc(r.n)}">${on ? ic('check', 14, 3) : ''}</button>${modIco(m, 36)}<span class="t"><b>${esc(r.n)}</b><span>${esc(r.v)} ${ic('right', 12)} ${esc(v.v)} · ${fmtDate(v.d)}</span>
+      ${d.atPlay ? `<div class="bp-note">${ic('clock', 15)}<span>${esc(p.name)} is starting with the mods it has now. Selected updates are installed the next time you press Play.</span></div>` : ''}
+      <div class="ulist">${ups.map((r) => { const m = mByName(r.n), v = latest(m), on = !skip[r.n]; return `<div class="urow"><button class="cbox ${on ? 'on' : ''}" data-a="modskip" data-v="${esc(r.n)}">${on ? ic('check', 14, 3) : ''}</button>${modIco(m, 36)}<span class="t"><b>${esc(r.n)}</b><span>${esc(r.v)} ${ic('right', 12)} ${esc(r.upd || v.v)}${v.d ? ' · ' + fmtDate(v.d) : ''}</span>
         ${v.log.length ? `<small>${esc(cleanLog(v.log.filter((l) => cleanLog(l)).slice(-1)[0] || ''))}</small>` : ''}</span></div>`; }).join('')}</div>`,
       (d.atPlay ? B('ghost', 'Not now', 'dlgclose') : cancel) + `<button class="btn pri" data-a="modupall" ${ups.some((r) => !skip[r.n]) ? '' : 'disabled'}>${d.atPlay ? 'Update next time' : 'Update ' + ups.filter((r) => !skip[r.n]).length}</button>`, 540); }
-  if (t === 'modVersions') { const p = prof(S.detail || 'g'), r = pmods(p).find((x) => x.n === d.x), m = mByName(d.x), sel = d.sel || r.v;
+  if (t === 'modVersions') { const p = prof(S.detail || 'g'), r = pmods(p).find((x) => x.n === d.x) || { v: '' }, m = mByName(d.x) || { n: d.x }, sel = d.sel || r.v, list = window.sour ? d.vers || [] : m.versions, keep = d.pin ?? (sel === r.v || sel === (list[0] || {}).v ? r.pin : true);
     return dlgFrame(`<div style="display:flex;gap:12px;align-items:center">${modIco(m, 46)}<div><h2>${esc(m.n)} versions</h2><p>Made for ${p.ver} ${p.loader}. You have ${esc(r.v)}.</p></div></div>
-      ${r.pin ? `<div class="bp-note">${ic('pin', 15)}<span>Kept on ${esc(r.v)}. Untick Keep this version to get updates again.</span></div>` : ''}
-      <div class="ulist">${m.versions.map((v) => `<button class="urow pick ${sel === v.v ? 'on' : ''}" data-a="modvsel" data-v="${esc(v.v)}"><span class="radio"></span><span class="t"><b>${esc(v.v)}${v.v === r.v ? ' <span class="pill z" style="height:18px">You have this</span>' : ''}</b><span>${fmtDate(v.d)}${v.ch !== 'release' ? ' · ' + (v.ch === 'beta' ? 'Beta' : 'Alpha') : ''}</span></span></button>`).join('')}</div>
-      <button class="checkrow" style="background:none;box-shadow:none;padding:2px" data-a="modpinx"><span class="cbox ${d.pin ?? r.pin ? 'on' : ''}">${d.pin ?? r.pin ? ic('check', 14, 3) : ''}</span><span class="t"><b>Keep this version</b><span>Updates skip ${esc(m.n)} until you change this</span></span></button>`,
-      cancel + `<button class="btn pri" data-a="modvset" ${sel === r.v && (d.pin ?? r.pin) === r.pin ? 'disabled' : ''}>${sel === r.v ? 'Save' : 'Switch to ' + esc(sel.length > 14 ? 'this version' : sel)}</button>`, 500); }
-  if (t === 'cfManual') { const p = prof(S.detail || 'g'), m = mByName(d.x);
+      ${r.pin ? `<div class="bp-note">${ic('pin', 15)}<span>Kept on ${esc(r.v)}. Turn off Keep this version to get updates again.</span></div>` : ''}
+      <div class="ulist">${window.sour && !list.length ? `<p>${d.verr ? esc(d.verr) : 'Loading versions…'}</p>` : ''}${list.map((v) => `<button class="urow pick ${sel === v.v ? 'on' : ''}" data-a="modvsel" data-v="${esc(v.v)}"><span class="radio"></span><span class="t"><b>${esc(v.v)}${v.v === r.v ? ' <span class="pill z" style="height:18px">You have this</span>' : ''}</b><span>${fmtDate(v.d)}${v.ch !== 'release' ? ' · ' + (v.ch === 'beta' ? 'Beta' : 'Alpha') : ''}</span></span></button>`).join('')}</div>
+      <button class="checkrow" style="background:none;box-shadow:none;padding:2px" data-a="modpinx" data-v="${keep ? 1 : ''}"><span class="cbox ${keep ? 'on' : ''}">${keep ? ic('check', 14, 3) : ''}</span><span class="t"><b>Keep this version</b><span>Updates skip ${esc(m.n)} until you change this</span></span></button>`,
+      cancel + `<button class="btn pri" data-a="modvset" ${sel === r.v && !!keep === !!r.pin ? 'disabled' : ''}>${sel === r.v ? 'Save' : 'Switch to ' + esc(sel.length > 14 ? 'this version' : sel)}</button>`, 500); }
+  if (t === 'cfManual') { const p = prof(S.detail || 'g'), m = cfMod(p, d.x);
     return dlgFrame(`<div style="display:flex;gap:12px;align-items:center">${modIco(m, 46)}<div><h2>Get ${esc(m.n)} from CurseForge</h2><p>by ${esc(m.a)}</p></div></div>
       <p>This mod can only be downloaded from the CurseForge website. Press Download on the page that opens, and it will be added to ${esc(p.name)} once it’s in your Downloads folder.</p>
       <div class="bp-note">${ic('shield', 15)}<span>The file is checked against CurseForge before it’s added.</span></div>`,
       cancel + B('pri', ic('ext', 15) + 'Open CurseForge', 'cfopen', m.n), 480); }
-  if (t === 'cfWait' && d.bad) { const p = prof(S.detail || 'g'), m = mByName(d.x);
-    return dlgFrame(`<div style="display:flex;gap:12px;align-items:center">${modIco(m, 46)}<div><h2>That file doesn't match</h2><p>Sour Client found <b>${esc(cfFile(m))}</b>, but it is different from CurseForge's copy of ${esc(m.n)}.</p></div></div>
+  if (t === 'cfWait' && (d.bad || (S.cfBad || {})[d.x])) { const p = prof(S.detail || 'g'), m = cfMod(p, d.x);
+    return dlgFrame(`<div style="display:flex;gap:12px;align-items:center">${modIco(m, 46)}<div><h2>That file doesn’t match</h2><p>Sour Client found <b>${esc(cfFile(m))}</b>, but it is different from CurseForge’s copy of ${esc(m.n)}.</p></div></div>
       <div class="bp-note warn">${ic('alert', 15)}<span>It may still be downloading. Wait for it to finish and try again. If it still doesn’t match, download it again.</span></div>
       <p>Nothing was added to ${esc(p.name)}, and the file stays where it is.</p>`,
       B('ghost', 'Stop waiting', 'cfstop', esc(m.n)) + B('', ic('folder', 15) + 'Pick another file', 'cfpick', esc(m.n)) + B('pri', ic('reset', 15) + 'Try again', 'cfretry', esc(m.n)), 500); }
-  if (t === 'cfWait') { const p = prof(S.detail || 'g'), m = mByName(d.x);
+  if (t === 'cfWait') { const p = prof(S.detail || 'g'), m = cfMod(p, d.x);
     return dlgFrame(`<div style="display:flex;gap:12px;align-items:center">${modIco(m, 46)}<div><h2>Still waiting for ${esc(m.n)}</h2><p>Sour Client is watching your Downloads folder for <b>${esc(cfFile(m))}</b>.</p></div></div>
-      <p>If the page asked you to pick a version, or your browser saves files somewhere else, the file may have gone to another folder. Pick it yourself and Sour Client checks it against CurseForge's copy before adding it to ${esc(p.name)}.</p>`,
+      <p>If the page asked you to pick a version, or your browser saves files somewhere else, the file may have gone to another folder. Pick the file yourself to add it to ${esc(p.name)}.</p>`,
       B('ghost', 'Stop waiting', 'cfstop', esc(m.n)) + B('', ic('ext', 15) + 'Open the page again', 'cfopen', esc(m.n)) + B('pri', ic('folder', 15) + 'Pick the file', 'cfpick', esc(m.n)), 500); }
   if (t === 'modFixed') { const p = prof(d.x), fx = (S.modFixed && S.modFixed[p.id]) || [];
     return dlgFrame(`<div class="dlg-ico">${ic('wand', 22)}</div><h2>Fixed before ${esc(p.name)} started</h2><p>These mods had problems and were fixed when you pressed Play. Replaced files are in Backups.</p>
-      <div class="ulist">${fx.map(([h, s, i, u]) => `<div class="urow">${ic(i, 18)}<span class="t"><b>${esc(h)}</b><span>${esc(s)}</span>${u === false ? '<small>Use Versions… to go back</small>' : ''}</span></div>`).join('')}</div>`,
+      <div class="ulist">${fx.map(([h, s, i, u]) => `<div class="urow">${ic(i, 18)}<span class="t"><b>${esc(h)}</b><span>${esc(s)}</span>${u === false ? '<small>Use Change version to go back</small>' : ''}</span></div>`).join('')}</div>`,
       B('ghost', ic('folder', 15) + 'Open Backups', 'toast', 'Opens ' + p.name + '\\mods-backups') + B('', fx.some((x) => x[3] === false) ? 'Undo the rest' : 'Undo all', 'modfixundo', p.id) + B('pri', 'Got it', 'dlgclose'), 540); }
   return null;
 }
@@ -1453,12 +1220,17 @@ function modDialog(d) {
    is the mods you can actually add. */
 const MB_DEF = { src: 'all', cat: 'all', sort: 'rel', env: 'any', hideClash: true, hideInst: false, hideBund: true, hideNodl: true, hideSrv: true };
 const MOD_ACT = {
-  mbset: (v, el) => { S.mb[v] = el.dataset.x; },
+  mbset: (v, el) => { S.mb[v] = el.dataset.x; if (v === 'src') S.mb.cat = 'all'; /* each site has its own categories */ },
   mbflip: (v) => { S.mb[v] = !S.mb[v]; },
   mbreset: () => { S.mb = Object.assign({}, MB_DEF); S.modQ = ''; },
   picktab: (v) => { S.pickTab = v; },
   modpick: (v) => { S.modPick = v || null; S.pickTab = 'about'; },
+  mselon: () => { S.mSel = { id: S.detail, on: [] }; }, mseloff: () => { S.mSel = null; },
+  msel: (v) => { const o = S.mSel; o.on = o.on.includes(v) ? o.on.filter((n) => n !== v) : [...o.on, v]; },
+  mselall: () => { const p = prof(S.detail); S.mSel.on = modPicked(p).length === pmods(p).length ? [] : pmods(p).map((r) => r.n); },
+  modwarnok: (v) => { const from = S.dialog.from || {}; closeDlg(() => { S.warnOk = v; ACT.modadd(v, { dataset: from }); S.warnOk = null; render(); }); return false; },
   modadd: (v, el, e) => { if (e) e.stopPropagation(); const p = prof(S.detail), m = mByName(v), n = latest(m).deps;
+    if (warnAdd(m, el)) return false;
     S.inst[v] = 'busy'; if (DEP_NAMES[v]) return addWithDeps(p, v); setTimeout(() => { S.inst[v] = 'done'; pmods(p).push({ n: v, v: latest(m).v, on: true, pin: false }); toast(n ? `Added ${v} and ${n} ${n === 1 ? 'mod' : 'mods'} it needs` : v + ' added to ' + p.name); render(); }, 900); },
   modaddv: (v, el, e) => { MOD_ACT.modadd(v, el, e); toast('Adding ' + v + ' ' + el.dataset.x); },
   modon: (v) => { const r = pmods(prof(S.detail)).find((x) => x.n === v); r.on = !r.on; },
@@ -1473,7 +1245,7 @@ const MOD_ACT = {
   modmenu: (v, el) => { const r = rel(el); openMenu('mod', r.x + r.w - 230, r.y + r.h + 4, { id: v, w: 230, fy: r.y - 4 }); },
   modvers: (v) => { openDlg('modVersions', { x: v }); },
   modvsel: (v) => { S.dialog.sel = v; },
-  modpinx: () => { const d = S.dialog, r = pmods(prof(S.detail)).find((x) => x.n === d.x); d.pin = !(d.pin ?? r.pin); },
+  modpinx: (v) => { S.dialog.pin = !v; },
   modvset: () => { const d = S.dialog, r = pmods(prof(S.detail)).find((x) => x.n === d.x); const sel = d.sel || r.v, old = r.v;
     closeDlg(() => { r.v = sel; if (d.pin != null) r.pin = d.pin; toast(sel !== old ? `${d.x} is now ${sel}. ${old} is in Backups` : (r.pin ? d.x + ' stays on ' + r.v : d.x + ' updates again')); }); return false; },
   modpin: (v) => { S.menu = null; const r = pmods(prof(S.detail)).find((x) => x.n === v); r.pin = !r.pin; toast(r.pin ? v + ' stays on ' + r.v : v + ' updates again'); },
@@ -1496,13 +1268,14 @@ function modsWire() {
    backend proxy answered 503 proxy_not_configured / busy, or 429: show Modrinth only) */
 const mbBusy = () => S.mbNet === 'loading' || S.mbNet === 'offline';
 function mbState(net, srcName) {
-  if (net === 'loading') return Array.from({ length: 6 }, () => `<div class="mcard frost mskel"><div class="mc-top"><span class="skel" style="width:48px;height:48px;border-radius:10px"></span><span class="t" style="gap:6px"><i class="skel" style="width:60%"></i><i class="skel" style="width:35%"></i></span></div><i class="skel" style="width:95%"></i><i class="skel" style="width:70%"></i><i class="skel" style="width:45%;margin-top:6px"></i></div>`).join('');
-  return `<div class="bempty bnet">${ic('globe', 26)}<b>Can't reach Modrinth or CurseForge</b><span>Check your internet connection. Your installed mods will still load.</span><button class="btn sm" data-a="mbretry">${ic('reset', 14)}Try again</button></div>`;
+  if (net === 'loading') return Array.from({ length: 8 }, (_, i) => `<div class="mr9 sk9" aria-hidden="true"><i class="skel"></i><span class="t"><i class="skel" style="width:${[46, 38, 54, 42][i % 4]}%"></i><i class="skel" style="width:${[62, 55, 48, 66][i % 4]}%"></i><i class="skel" style="width:${[92, 84, 96, 88][i % 4]}%"></i></span><i class="skel"></i></div>`).join('');
+  return `<div class="bempty bnet">${ic('globe', 26)}<b>Can’t reach ${mbPack() ? 'Modrinth' : 'Modrinth or CurseForge'}</b><span>Check your internet connection. Your installed ${mbPack() ? 'packs' : 'mods'} will still load.</span><button class="btn sm" data-a="mbretry">${ic('reset', 14)}Try again</button></div>`;
 }
 function cfOut() { return S.mbNet === 'cfdown' || S.mbNet === 'cfbusy'; }
 const mbCfDown = () => `<div class="bwarn ${once('bwarn', 'ob-anim')}">${ic('alert', 16)}<span class="t">${S.mbNet === 'cfbusy' ? '<b>CurseForge is busy right now</b><span>Showing Modrinth results only. CurseForge will be retried in a minute.</span>' : '<b>CurseForge isn\'t answering right now</b><span>Showing Modrinth results only. CurseForge will be retried in a minute.</span>'}</span><button class="btn sm" data-a="mbretry">${ic('reset', 14)}Try again</button></div>`;
 const OPT_DEPS = { "Xaero's Minimap": ["Xaero's World Map"], "Xaero's Minimap (Fair-Play)": ["Xaero's World Map (Fair-Play)"] };
-const cfFile = (m) => `${m.slug || m.n.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${latest(m).v}.jar`;
+const cfMod = (p, n) => (MODS[mbKey(p)] || []).find((m) => m.n === n) || mByName(n) || { n, a: '', versions: [{ v: '' }] };
+const cfFile = (m) => ((S.cfAsk || {})[m.n] || {}).fileName || `${m.slug || m.n.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${latest(m).v}.jar`;
 /* mods.progress {op:'install', profileId, done, total, current}: one step per jar, required mods first */
 const DEP_NAMES = { 'Shulker Box Tooltip': ['Cloth Config API'], 'Mod Menu': ['Text Placeholder API'] };
 function addWithDeps(p, v) { const steps = [...DEP_NAMES[v], v]; S.instP = S.instP || {};
@@ -1512,7 +1285,7 @@ const HAND = { '1.8.9': ['CrashPatch', 'my-keystrokes.jar'], '1.21.11': ['Mouse 
 const handRow = (n) => `<div class="mrow ${once('hand-' + n, 'ob-anim')}">${modIco({ n: n[0].toUpperCase(), c: '#56606a' })}<span class="t"><b>${esc(n)} <span class="pill new" style="height:18px;margin-left:4px">Just added</span></b><span>Added from a file</span><small>Not found on Modrinth or CurseForge. It stays on the version you added.</small></span><button class="tog on" data-a="modtog"></button><button class="ibtn" style="width:32px;height:32px" data-a="dlg" data-v="removeMod" data-x="${esc(n)}" title="Remove">${ic('trash', 16)}</button></div>`;
 const MOD_ACT2 = {
   mbretry: () => { S.mbNet = 'loading'; setTimeout(() => { S.mbNet = null; render(); }, 1100); },
-  modautoclr: () => { if (S.modAutoP) delete S.modAutoP[S.detail]; toast('Using the default from Settings'); },
+  modautoclr: () => { if (S.modAutoP) delete S.modAutoP[S.detail]; },
   moddiag: () => { const p = prof(S.detail), n = pmods(p).length + 2; toast(`Checked ${n} mods in ${p.name}: nothing needs fixing`); },
   modfiles: () => { const p = prof(S.detail), [known, unknown] = HAND[p.ver] || HAND['1.8.9'], m = mByName(known);
     S.hand = S.hand || {}; S.hand[p.id] = S.hand[p.id] || [];
@@ -1555,10 +1328,10 @@ const fmtDay = (d) => `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}
 /* --- Home: the three stories rotate inside the news widget; free accounts get the Gold ad widget */
 const STORIES = [
   { tab: 'What’s new', tag: 'Build 1.1.13', title: '1.1.13 is out', line: 'Texture Mixer, plain-word ping errors and modern head items on 1.8.9.', btn: 'Read notes', link: 'sourclient.com/changelog' },
-  { tab: 'Cape drops', tag: 'Cosmetics', title: 'Cape drops', line: 'Fresh cloaks land in the store.', btn: 'Browse the store', link: 'the store' },
+  { tab: 'Cloak drops', tag: 'Cosmetics', title: 'Cloak drops', line: 'Fresh cloaks land in the store.', btn: 'Browse the store', link: 'the store' },
   { tab: 'Discord', tag: 'Community', title: 'Join the Discord', line: 'Squads, drops and live support.', btn: 'Open Discord', link: 'the Sour Client Discord' },
 ];
-const GOLD_AD = { tag: 'Sour Gold', title: 'Your cloak. Your colours.', line: 'Wear any image as your cloak, show a gold name in every lobby and theme the whole client. No ads.', btn: 'Get Sour Gold' };
+const GOLD_AD = { tag: 'Sour Gold', title: 'Want a custom cloak?', line: 'Turn any image or GIF into a cloak with Sour Gold.', btn: 'See Sour Gold' };
 function storiesBody(sz) {
   const i = S.story % STORIES.length, s = STORIES[i];
   return `<div class="stories"><div class="st-tabs">${STORIES.map((x, k) => `<button class="${k === i ? 'on' : ''}" data-a="story" data-v="${k}">${esc(x.tab)}${k === i ? `<i class="st-prog" data-key="stp-${S.storyN}"></i>` : ''}</button>`).join('')}</div>
@@ -1566,24 +1339,20 @@ function storiesBody(sz) {
       ${(sz === 't' || sz === 'w') && i === 0 && D.news.length ? `<ul class="st-list ${sz === 'w' ? 'wide' : ''}">${D.news.map((n) => `<li>${n}</li>`).join('')}</ul>` : ''}
       </div><button class="btn sm st-btn" data-a="openurl" data-v="${esc(s.link)}">${esc(s.btn)} ${ic('ext', 13)}</button></div></div>`;
 }
-/* "What Sour Gold gives you": gold cloaks fanned out, a custom-image cloak, and the four name marks in front. The
+/* "What Sour Gold gives you" (12-11 eve, #16): the OLD launcher's pile, ported as it was - gold cloaks fanned over
+   the gold backdrop, a custom-image cloak, and the four name marks in front (next/60-overlays.js GOLD_PILE). The
    home ad uses the same fan with the Classic gold cloak in place of the custom example. */
-const GOLD_PILE = [['cape', 'gold-cape-prism-gold.png', 160, 56, -12, 1], ['cape', 'gold-cape-custom-example.jpg', 316, 56, 12, 1],
-  ['cape big', 'gold-cape-medallion-gold.png', 231, 32, 0, 2], ['mark', 'gold-mark-orange.png', 176, 180, -8, 8],
-  ['mark', 'gold-mark-pink.png', 230, 184, 6, 8], ['mark', 'gold-mark-blue.png', 284, 184, -6, 8], ['mark', 'gold-mark-purple.png', 338, 180, 8, 8]];
-const GOLD_AD_PILE = GOLD_PILE.map((p) => p[1] === 'gold-cape-custom-example.jpg' ? [p[0], 'gold-cape-classic-gold.png', p[2], p[3], p[4], p[5]] : p);
-const pileImgs = (pile) => pile.map(([kind, file, x, y, r, z], i) => `<img class="gw-pi ${kind}" src="../next/media/${file}" alt="" draggable="false" style="left:calc(50% + ${x - 280}px);top:${y}px;z-index:${z};--r:${r}deg;animation-delay:${kind === 'mark' ? 420 + (i - 3) * 45 : i * 60}ms">`).join('');
-// The showcase sits on the launcher's own background (the shipped Autumn lake for free players). Night has no
-// picture, so it falls back to the shipped one.
-const bgSrc = () => S.bgUrl || 'a/bg/' + (S.bg && S.bg !== 'night' ? S.bg : 'autumn') + '.jpg';
-const goldShow = (k) => `<div class="gw-show ${once('gwshow-' + k, 'in')}" aria-hidden="true"><div class="gw-bg" style="background-image:url('${bgSrc()}')"></div>${pileImgs(GOLD_PILE)}</div>`;
-const goldAd = () => `<div class="gad"><span class="gad-ad">Ad</span><div class="gad-pile"><div class="gad-fan">${pileImgs(GOLD_AD_PILE)}</div></div>
+// The three cloaks and the four marks, rendered as one picture (gold3d.py). The ad shows the Classic cloak where the pop-ups show a custom one.
+// The player with a cape that changes. The picture has the first cape, capes.webp the other five.
+const gold3d = (f) => `<span class="gw-3d"><img src="a/gold/${f}.webp" alt="" draggable="false">${'<i></i>'.repeat(5)}</span>`;
+const goldShow = (k, cls = '', over = '') => `<div class="gw-show ${cls} ${once('gwshow-' + k, 'in')}" aria-hidden="true"><div class="gw-bg"></div>${over}${gold3d('show')}</div>`;
+const goldAd = () => `<div class="gad"><span class="gad-ad">Ad</span><div class="gad-pile">${gold3d('ad')}</div>
   <div class="gad-t"><span class="gad-eb">${ic('crown', 13, 2.2)}${GOLD_AD.tag}</span><b>${GOLD_AD.title}</b><span>${GOLD_AD.line}</span>
   <button class="btn sm gold" style="align-self:flex-start;margin-top:6px" data-a="dlg" data-v="goldUpsell">${GOLD_AD.btn} ${ic('right', 14, 2.2)}</button></div></div>`;
 // Free players get Week, Friends, News, then the Gold banner - no Quick join, no Latest screenshots. Free players
 // cannot arrange the home (wedit is Gold), so neither a saved layout nor the Gold default applies.
 const FREE_HOME = ['week', 'friends', 'news', 'gold'], FREE_WSIZE = { week: 't', friends: 's', news: 's', gold: 'w' };
-const homeWidgets = () => (homeGold() ? S.widgets : FREE_HOME);
+let homeWidgets = () => (homeGold() ? S.widgets : FREE_HOME);
 
 /* --- first-run splash: brand and a rotating tip, bottom-left behind the setup card */
 const TIPS = [
@@ -1606,8 +1375,6 @@ const impRow = (r) => { const many = r.on && r.profs.length > 1, n = many ? r.pr
   return `<div class="impgrp ${r.on ? 'on' : ''} ${r.avail ? '' : 'na'}"><button class="checkrow" ${r.avail ? '' : 'disabled'} data-a="${r.k ? 'impsel' : 'noop'}" data-v="${esc(r.k)}"><span class="cbox ${r.on ? 'on' : ''}">${r.on ? ic('check', 14, 3) : ''}</span><span class="t"><b>${esc(r.n)}</b><span>${esc(r.h)}</span></span></button>`
     + (many ? `<div class="impprofs"><div class="imphd"><span>Profiles to copy</span><span class="impn">${n} of ${r.profs.length}</span><button class="lnk" data-a="impall" data-v="${esc(r.k)}">${n === r.profs.length ? 'Select none' : 'Select all'}</button></div><div class="impchips">${r.profs.map((x) => `<button class="chip ${x.on ? 'on' : ''}" data-a="impprof" data-v="${esc(r.k + '|' + x.id)}">${x.on ? ic('check', 13, 2.6) : ''}${esc(x.label)}</button>`).join('')}</div></div>` : '')
     + '</div>'; };
-const splash = () => `<div class="splash ${once('splash', 'ob-anim')}"><div class="sp-brand"><img src="${markSrc()}" alt=""><span><b>SOUR</b> CLIENT</span></div>
-  <div class="sp-tip frost"><span class="sp-k">${ic('bulb', 14, 2)}Tip</span><span id="sptip">${esc(TIPS[S.tipI % TIPS.length])}</span></div></div>`;
 setInterval(() => {
   if (S.ob == null) return; const el = win.querySelector('#sptip'); if (!el || el.parentNode.matches(':hover')) return;
   el.classList.add('out'); setTimeout(() => { S.tipI = (S.tipI + 1) % TIPS.length; el.textContent = TIPS[S.tipI]; el.classList.remove('out'); }, 280);
@@ -1690,8 +1457,8 @@ const codeBoxes2 = () => window.LIVE_CC ? window.LIVE_CC() : `<div class="${S.vi
 function lockerEmpty() {
   const err = S.cosState === 'error';
   return `<div class="cos lk-empty ${once('lk-' + S.cosState, 'ob-anim')}"><div class="lk-fake">${IT.slice(0, 24).map((i) => `<span>${im(thumb(i.id))}</span>`).join('')}</div>
-    <div class="lk-card frost">${err ? `<div class="dlg-ico red">${ic('alert', 22)}</div><h2>Could not load your cosmetics</h2><p>Could not reach the store. Your cosmetics will show here once it’s back.</p><div class="lk-b"><button class="btn pri" data-a="lkretry">${ic('refresh', 15)}Try again</button></div>`
-      : `<div class="dlg-ico">${ic('hanger', 22)}</div><h2>You don't own any cosmetics yet</h2><p>Cosmetics bought on the Sour Client store for ${esc(ME().n)} show up here, ready to wear. Buy once and it is yours for good.</p>
+    <div class="lk-card frost">${err ? `<div class="dlg-ico red">${ic('alert', 22)}</div><h2>Couldn’t load your cosmetics</h2><p>Couldn’t reach the store. Your cosmetics will show here once it’s back.</p><div class="lk-b"><button class="btn pri" data-a="lkretry">${ic('refresh', 15)}Try again</button></div>`
+      : `<div class="dlg-ico">${ic('hanger', 22)}</div><h2>You don’t own any cosmetics yet</h2><p>Cosmetics bought on the Sour Client store for ${esc(ME().n)} show here.</p>
       <div class="lk-b"><button class="btn pri" data-a="${window.sour ? 'openurl' : 'toast'}" data-v="${window.sour ? 'https://sourclient.com/store' : 'Opens the store on sourclient.com'}">Browse the store ${ic('ext', 14)}</button>${gold() ? `<button class="btn ghost" data-a="costab" data-v="cloak">Make a Custom Cloak ${ic('right', 14)}</button>` : ''}</div>`}</div></div>`;
 }
 
@@ -1710,39 +1477,46 @@ function standingFacts(d) {
       f: [['Reason', b.reason || 'No reason was recorded.']].concat(b.permanent ? [['Length', 'Permanent']] : [['Ends in', forOf(b.remainingMs)], ['Ends', when(b.until)]]),
       ok: 'I understand, sign out', appeal: 1 }; }
   if (e.kind === 'gold_revoked') { const rf = n.cause === 'refunded';
-    return { ico: 'crown', red: 1, t: rf ? 'Your Sour Gold was refunded' : 'Your Sour Gold has been removed',
-      s: (rf ? 'Your Gold purchase was refunded and Gold has been removed from this account.' : 'The Sour Client team has removed Sour Gold from this account.')
-        + ' Your Gold perks and cosmetics are turned off. Cosmetics you bought stay on your account.' + (rf ? '' : ' Think this is a mistake? Open a ticket at sourclient.com/support.'),
-      f: [['Why', rf ? 'Refunded' : 'Revoked'], ['Reason', n.reason], ['When', when(n.at)]], ok: 'Continue to Sour Client' }; }
+    return { ico: 'crown', red: 1, t: rf ? 'Sour Gold refunded' : 'Sour Gold removed',
+      s: (rf ? 'Your plan was refunded and has ended.' : 'Staff removed Sour Gold from this account.') + ' Cosmetics you bought stay on your account.',
+      f: [['Reason', n.reason], [rf ? 'Refunded' : 'Removed', when(n.at)]], ok: 'Done', help: !rf }; }
   if (e.kind === 'item_refunded') { const names = (n.items || []).map((i) => i.name || i.id).filter(Boolean), many = names.length > 1;
-    return { ico: 'coin', t: many ? 'Your purchases were refunded' : 'Your purchase was refunded',
-      s: (many ? 'These cosmetics were refunded and removed from this account.' : 'This cosmetic was refunded and removed from this account.') + ' The money goes back to the card you paid with, usually within 5 to 10 days.',
-      f: [[many ? 'Items' : 'Item', names.join(', ')], ['When', when(n.at)]], ok: 'OK' }; }
-  if (e.kind === 'payment_failed') return { ico: 'alert', red: 1, t: 'Payment unsuccessful', s: 'We couldn’t take the last payment for your Sour Gold. Update your payment details to keep it.',
-    f: [['Attempted', when(n.at)], ['Gold ends on', e.gold && e.gold.expiresAt ? when(e.gold.expiresAt) : 'the end of the paid period']], ok: 'Manage payment', manage: 1 };
+    return { ico: 'coin', t: many ? 'Purchases refunded' : 'Purchase refunded',
+      s: (many ? 'These cosmetics were removed from your account.' : 'This cosmetic was removed from your account.') + ' The money usually reaches your card within 5 to 10 days.',
+      f: [[many ? 'Items' : 'Item', names.join(', ')], ['Refunded', when(n.at)]], ok: 'Done' }; }
+  if (e.kind === 'payment_failed') return { ico: 'alert', red: 1, t: 'Payment failed', s: 'Your last Sour Gold payment was declined. Update your payment details to keep your plan.',
+    f: [['Declined', when(n.at)], ['Gold ends', e.gold && e.gold.expiresAt ? when(e.gold.expiresAt) : '']], ok: 'Update payment', manage: 1 };
   return { ico: 'bell', t: n.title || 'There is a notice on your account', s: 'Open sourclient.com/account for the details.', f: [], ok: 'Continue to Sour Client' };
 }
 function standingDialog(d) {
   const x = standingFacts(d), blk = !!(d.e && d.e.blocking), f = x.f.filter((r) => r[1]);
   const body = `<div class="dlg-ico ${x.red ? 'red' : 'gold'}">${ic(x.ico, 22)}</div><h2>${esc(x.t)}</h2><p>${esc(x.s)}</p>
     ${f.length ? `<div class="stfacts">${f.map(([k, v]) => `<span>${esc(k)}</span><b>${esc(v)}</b>`).join('')}</div>` : ''}
-    ${x.appeal ? `<p class="stappeal">Think this is a mistake? <button class="lnk" data-a="openurl" data-v="https://sourclient.com/support">Appeal this ban${ic('ext', 12)}</button></p>` : ''}`;
-  const foot = (x.manage ? B('ghost', 'Dismiss', 'stok') : '') + B(blk ? 'danger solidd' : 'pri', x.ok, x.manage || blk ? 'stgo' : 'stok');
+    ${x.appeal ? `<p class="stappeal">Think this is a mistake? <button class="lnk" data-a="openurl" data-v="https://sourclient.com/support">Appeal this ban${ic('ext', 12)}</button></p>` : ''}
+    ${x.help ? `<p class="stappeal">Think this is a mistake? <button class="lnk" data-a="openurl" data-v="https://sourclient.com/support">Contact support${ic('ext', 12)}</button></p>` : ''}`;
+  const foot = (x.manage ? B('ghost', 'Not now', 'stok') : '') + B(blk ? 'danger solidd' : x.manage ? 'gold' : 'pri', x.ok, x.manage || blk ? 'stgo' : 'stok');
   if (!blk) return dlgFrame(body, foot, 470);
   // blocking: the same frame with nothing that closes it but the button
   return `<div class="scrim ${S.closing ? 'out' : once('scrim', 'in')}"></div><div class="dlg ${S.closing ? 'out' : once('dlg-standing', 'in')}" data-key="dlg-standing" style="width:470px" role="alertdialog" aria-modal="true"><div class="dlg-b">${body}</div><div class="dlg-f">${foot}</div></div>`;
 }
 const R5_REASONS = ['Harassment or bullying', 'Hate speech or slurs', 'Threats or violence', 'Sexual messages', 'Sharing someone’s personal info', 'Scams, selling accounts or cheats', 'Spam or flooding', 'Talk of self-harm', 'Something else'];
 const confetti = () => `<div class="confetti">${Array.from({ length: 40 }, (_, i) => `<i style="left:${(i * 37) % 100}%;background:${['#D4AF37', '#2FC24A', '#E6C556', '#fff'][i % 4]};animation-delay:${(i % 10) * 0.08}s;animation-duration:${1.6 + (i % 5) * 0.25}s"></i>`).join('')}</div>`;
-const GW = { trial: ['Welcome to Sour Gold', 'Your 3-day trial from <b class="cci">PIXELFOX</b> ends on Wednesday 11 November.'], gifted: ['You’ve been gifted Sour Gold!', '<b class="cci">pixelfox</b> gifted it to you. It has no end date.'], bought: ['Welcome to Sour Gold', 'Your plan will renew on 8 December 2026.'] };
-const GE = {
-  ending: { ico: 'clock', t: 'Your Sour Gold is ending soon', s: 'Your trial ends in 4 hours and 16 minutes, today at 3:40 pm.', l: 'Keep Sour Gold to keep all of this:', cta: 'Keep Sour Gold' },
-  trial: { ico: 'crown', t: 'Your trial has ended!', s: 'You can resubscribe for 15% off when you choose the Monthly or Yearly plan.', l: 'Everything you get back:', cta: 'Resubscribe for 15% off', offer: 1 },
-  trialNo: { ico: 'crown', t: 'Your trial has ended!', s: 'Pick a plan to get Sour Gold back.', l: 'Everything you get back:', cta: 'Get Sour Gold' },
-  expired: { ico: 'crown', t: 'Your Sour Gold has ended', s: 'Your plan ended on 1 November 2026.', l: 'Resubscribe to get all of this back:', cta: 'Resubscribe' },
-  payment: { ico: 'alert', red: 1, t: 'Your payment didn’t go through', s: 'Your renewal on 6 November 2026 was declined and Sour Gold has ended.', l: 'Update your card to get all of this back:', cta: 'Update payment' },
+/* Every Gold pop-up is one of these: the picture (or an icon when something went wrong), a title, one line, the facts and
+   the perks. live.js passes the real facts in d.f; the words live here. */
+const GW = {
+  bought: ['Welcome to Sour Gold', 'Your plan is active on this account.'], renewed: ['Sour Gold renewed', 'Your payment went through.'],
+  gifted: ['You’ve been given Sour Gold', 'It’s active on this account now.'], trial: ['Your Sour Gold trial', 'Your trial has started.'],
+  beta: ['Sour Gold for testers', 'Thanks for helping test the beta.'], creator: ['Sour Gold for creators', 'It’s included with your creator membership.'],
 };
-const GE_PERKS = [['image', 'Custom cloaks'], ['cape', 'Gold cloaks'], ['crown', 'Gold name'], ['wand', 'Accent colours'], ['monitor', 'Backgrounds'], ['coin', '10% off the store'], ['ban', 'No launcher ads'], ['chat', 'Priority support']];
+const GE = {
+  ending: { on: 1, t: 'Trial ending soon', l: 'Keep these with a plan:', cta: 'See plans' },
+  goldEnding: { on: 1, t: 'Sour Gold ending soon', l: 'Keep these with a plan:', cta: 'See plans' },
+  trial: { t: 'Trial ended', s: 'Get 15% off a Monthly or Yearly plan.', l: 'Included with Sour Gold:', cta: 'Get 15% off', offer: 1 },
+  trialNo: { t: 'Trial ended', s: 'Choose a plan to get Sour Gold back.', l: 'Included with Sour Gold:', cta: 'See plans' },
+  expired: { t: 'Sour Gold ended', s: 'Renew your plan to get these back.', l: 'Included with Sour Gold:', cta: 'Renew' },
+  payment: { red: 1, ico: 'alert', t: 'Sour Gold ended', s: 'Your last payment was declined. Update your payment details to get these back.', l: 'Included with Sour Gold:', cta: 'Update payment' },
+};
+const gFacts = (f) => { const l = (f || []).filter((x) => x && x[1]); return l.length ? `<div class="stfacts">${l.map(([k, v]) => `<span>${esc(k)}</span><b>${esc(v)}</b>`).join('')}</div>` : ''; };
 function r5Dialog(d) {
   const t = d.type;
   if (t === 'reportPick') {
@@ -1763,29 +1537,29 @@ function r5Dialog(d) {
       <p style="font-size:12px;color:var(--faint)">Reports include your name and are reviewed by staff. False reports can lead to action on your account.</p>`,
       cancel + `<button class="btn danger solidd" data-a="rpsend" ${ok ? '' : 'disabled'}>Send report</button>`, 480);
   }
-  if (t === 'report') return dlgFrame(`<div class="dlg-ico red">${ic('flag', 22)}</div><h2>Report a cape</h2>
+  if (t === 'report') return dlgFrame(`<div class="dlg-ico red">${ic('flag', 22)}</div><h2>Report a cloak</h2>
       <label class="flab">Username<input class="field" id="rpcape" placeholder="Their Minecraft name" autocomplete="off"></label>
-      <div class="rp-info">${ic('cape', 16)}<span><b>What this reports</b>The custom cape they’re wearing. Staff can take down capes. Report skins, names, chat or cheating to the server or to Mojang.</span></div>
+      <div class="rp-info">${ic('cape', 16)}<span><b>What this reports</b>The custom cloak they have equipped. Staff can take down cloaks. Report skins, names, chat or cheating to the server or to Mojang.</span></div>
       <label class="flab">Anything else (optional)<textarea id="rpnotes" class="field" style="height:70px;padding:10px 12px;resize:none" maxlength="1000"></textarea></label>`, cancel + B('danger solidd', 'Send report', 'rpcapesend'), 480);
   if (t === 'standing') return standingDialog(d);
-  if (t === 'goldWelcome') { const [h, s] = d.h ? [esc(d.h), esc(d.s || '')] : GW[d.v || 'trial'];
-    return dlgFrame(`${goldShow('w')}
-      <h2 style="font-size:26px;text-align:center">${h}</h2><p style="text-align:center">${s}</p>
-      <div class="gw-grid">${[['image', 'Custom cloaks'], ['monitor', 'Custom backgrounds'], ['star', 'Unlockable name icons'], ['plus', 'And much more']].map(([i, n]) => `<div>${ic(i, 18)}<span>${n}</span></div>`).join('')}</div>`,
-      B('ghost', 'Later', 'dlgclose') + B('gold', 'Explore unique features', 'golddo', 'cloak'), 520, confetti()); }
+  if (t === 'goldWelcome') { const k = GW[d.v] ? d.v : 'bought', [h, s] = GW[k];
+    if (k === 'renewed') return dlgFrame(`<div class="dlg-ico gold">${ic('crown', 22)}</div><h2>${h}</h2><p>${s}</p>${gFacts(d.f)}`, B('pri', 'Done', 'dlgclose'), 460);
+    return dlgFrame(`${goldShow('w', '', confetti())}<h2>${h}</h2><p>${d.s ? esc(d.s) : s}</p>${gFacts(d.f)}${perks()}`,
+      B('ghost', 'Later', 'dlgclose') + B('gold', 'Open wardrobe', 'golddo', 'cloak'), 520); }
   if (t === 'goldEnd' || t === 'trialEnding' || t === 'trialEnded') { const g = Object.assign({}, GE[d.v || (t === 'trialEnding' ? 'ending' : 'trial')], d.g || {});
-    return dlgFrame(`<div class="dlg-ico ${g.red ? 'red' : 'gold'}">${ic(g.ico, 22)}</div><h2>${g.t}</h2><p>${g.s}</p>
-      ${g.offer ? `<div class="ge-offer"><b>15% off</b><span>Monthly or Yearly</span><span class="ge-t">${ic('clock', 13)}${g.o || 'This offer ends in 2 days 7 hours'}</span></div>` : ''}
-      <span style="font-size:13px;font-weight:700;color:var(--mute)">${g.l}</span><div class="ge-grid">${GE_PERKS.map(([i, n]) => `<div>${ic(i, 16)}<span>${n}</span></div>`).join('')}</div>`,
+    return dlgFrame(`${g.red ? `<div class="dlg-ico red">${ic(g.ico, 22)}</div>` : goldShow('e', g.on ? 'short' : 'short off')}<h2>${g.t}</h2>${g.s ? `<p>${g.s}</p>` : ''}
+      ${g.offer ? `<div class="ge-offer"><b>15% off</b><span>Monthly or Yearly</span>${g.o ? `<span class="ge-t">${ic('clock', 13)}${esc(g.o)}</span>` : ''}</div>` : ''}${gFacts(g.f)}
+      <span class="ge-l">${g.l}</span>${perks()}`,
       B('ghost', 'Not now', 'dlgclose') + (d.st ? B('gold', g.cta, 'stgo') : d.trial ? B('gold', g.cta, 'trialgo') : B('gold', g.cta, window.sour ? 'openurl' : 'toast', window.sour ? 'https://sourclient.com/pricing' : 'Opens plans on sourclient.com')), 520); }
-  if (t === 'perfAsk') return dlgFrame(`<div class="dlg-ico">${ic('gauge', 22)}</div><h2>Help us improve your FPS</h2><p>Share how the game runs on your PC, along with your PC specs and game settings. We’ll use it to see what slows the game down and improve performance in future updates.</p><p>Your name, chat and servers aren’t included.</p>`,
+  if (t === 'homeCards') return dlgFrame(`<h2>Choose your profile cards</h2><p>Home has a new, smaller card size. You can change this any time in Settings.</p>${homeCards()}`, B('pri', 'Done', 'dlgclose'), 560);
+  if (t === 'perfAsk') return dlgFrame(`<div class="dlg-ico">${ic('gauge', 22)}</div><h2>Help us improve your FPS</h2><p>Share how the game runs on your ${PCW}, along with your ${PCW} specs and game settings. We’ll use it to see what slows the game down and improve performance in future updates.</p><p>Your name, chat and servers aren’t included.</p>`,
     B('ghost', 'See what’s shared', 'dlg', 'perfRep') + '<span style="flex:1"></span>' + B('', 'No thanks', 'dlgclose') + B('', 'Share', 'perfshare', 'on'));
   if (t === 'perfRep') return d.last ? dlgFrame(`<h2>Last report</h2><p>Sent ${esc(d.sent)}.</p>${d.last.map(perfReport).join('')}`, B('', 'Close', 'dlgclose'), 500)
     : dlgFrame(`<h2>Example report</h2><p>Sent once a week. Average FPS will be shown on sourclient.com. You can turn this off any time in Privacy settings.</p>${perfReport(PERF_EXAMPLE)}`, B('', 'Back', 'dlg', 'perfAsk'), 500);
   if (t === 'about') return dlgFrame(`<div class="about"><img src="${markSrc()}" alt=""><b>Sour Client</b><span>Build ${esc((window.LIVE_UPD && window.LIVE_UPD.ver) || '1.1.13')} · Stable</span>
       <div class="about-l">${[['Privacy Policy', 'privacy'], ['Third Party', 'third-party'], ['Terms', 'terms']].map(([n, f]) => `<button data-a="${window.sour ? 'openurl' : 'toast'}" data-v="${window.sour ? 'https://sourclient.com/' + f + '.html' : 'Opens ' + n}">${n}</button>`).join('<i></i>')}</div></div>`, B('', 'Close', 'dlgclose'), 360);
   if (t === 'grpRename') { const g = grp(d.x); return dlgFrame(`<h2>Rename group</h2><input id="grpren" class="field" maxlength="32" value="${esc(g.n)}" autocomplete="off" spellcheck="false"><p id="grprenmsg" style="margin-top:10px">Everyone in the group sees the new name.</p>`, cancel + `<button class="btn pri" id="grprenok" data-a="dogrprename" disabled>Rename</button>`); }
-  if (t === 'grpDelete') { const g = grp(d.x); return dlgFrame(`<div class="dlg-ico red">${ic('trash', 22)}</div><h2>Delete ${esc(g.n)}?</h2><p>The group and its messages are deleted for everyone in it. This cannot be undone.</p>`, cancel + B('danger solidd', 'Delete group', 'dogrpdel')); }
+  if (t === 'grpDelete') { const g = grp(d.x); return dlgFrame(`<div class="dlg-ico red">${ic('trash', 22)}</div><h2>Delete ${esc(g.n)}?</h2><p>The group and its messages are deleted for everyone in it. This can’t be undone.</p>`, cancel + B('danger solidd', 'Delete group', 'dogrpdel')); }
   if (t === 'grpLeave') { const g = grp(d.x); return dlgFrame(`<div class="dlg-ico red">${ic('logout', 22)}</div><h2>Leave ${esc(g.n)}?</h2><p>You’ll stop getting its messages and be removed from the member list. A member can add you back.</p>`, cancel + B('danger solidd', 'Leave group', 'dogrpleave')); }
   return null;
 }
@@ -1823,7 +1597,7 @@ const R5_ACT = {
       else toast('Report sent. Staff will reply in your ticket centre.');
     }); return false;
   },
-  rpcapesend: () => { const n = ((win.querySelector('#rpcape') || {}).value || '').trim(); if (!n) { toast('Type their Minecraft name'); return false; } closeDlg(() => toast('Report sent. Staff will review ' + n + '’s cape')); return false; },
+  rpcapesend: () => { const n = ((win.querySelector('#rpcape') || {}).value || '').trim(); if (!n) { toast('Type their Minecraft name'); return false; } closeDlg(() => toast('Report sent. Staff will review ' + n + '’s cloak')); return false; },
   ccredeem: () => { const c = S.ccIn.trim().toUpperCase(); if (!c) { S.ccode.err = 'Type the code the creator gave you.'; return; }
     if (CC_KNOWN[c]) S.ccode = { st: 'done', code: c, by: CC_KNOWN[c], err: '' }; else S.ccode.err = 'There is no creator code called ' + c + '. Check the spelling with the creator.'; },
   lkretry: () => { S.cosState = 'ok'; toast('Loaded 32 cosmetics'); },
@@ -1914,16 +1688,14 @@ const jnOf = (d, v) => !isBetaVer(v) && (d.jnew === undefined ? v === '1.8.9' : 
 // on the Java their own version json asks for, so the new-profile Java switch is not shown for them.
 const isBetaVer = (v) => v !== '1.8.9' && v !== '1.21.11';
 const betaVers = () => (D.fabricVers || []).filter(isBetaVer);
-function newProfAdv(d, v) {
+function newProfAdv(d, v, sw) {
   const mem = d.mem || 4, max = Math.max(4, Math.min(16, D.pcGb || 12));
-  const head = `<button class="advh ${d.adv ? 'on' : ''}" data-a="npadv">${ic('sliders', 15)}<span>Advanced</span><small>${d.adv ? '' : `${mem} GB${d.full ? ' · fullscreen' : ''}${jnOf(d, v) ? ' · ' + jvLabel(v) : ''}${d.args ? ' · Java arguments' : ''}`}</small><span class="chev" style="${d.adv ? 'transform:rotate(180deg)' : ''}">${ic('down', 15)}</span></button>`;
+  const head = `<button class="np-r" data-a="npadv" aria-expanded="${!!d.adv}"><span class="t"><b>Advanced</b><span>${mem} GB memory${d.full ? ', fullscreen' : ''}${jnOf(d, v) ? ', ' + jvLabel(v) : ''}${d.args ? ', Java arguments' : ''}</span></span><i class="chev ${d.adv ? 'on' : ''}">${ic('down', 18)}</i></button>`;
   if (!d.adv) return head;
-  return head + `<div class="advb ${once('npadv', 'ob-anim')}">
-    <div class="slab"><label for="npmem">Memory</label><output id="npmemo">${mem} GB</output><input id="npmem" type="range" class="range" min="2" max="${max}" value="${mem}" style="--p:${((mem - 2) / (max - 2)) * 100}%" data-in="npmem"></div>
-    <span class="advn">${D.pcGb ? `Your PC has ${D.pcGb} GB. ` : ''}4 GB suits most 1.8.9 setups; 6 GB or more for shaders on 1.21.11.</span>
-    <div class="checkrow sm"><span class="t"><b>Start in fullscreen</b><span>Opens the game in fullscreen</span></span><button class="tog ${d.full ? 'on' : ''}" data-a="npflag" data-v="full" aria-label="Start in fullscreen"></button></div>
-    ${isBetaVer(v) ? '' : `<div class="checkrow sm"><span class="t"><b>Run on ${jvLabel(v)}</b><span>${jvHint(v)}</span></span><button class="tog ${jnOf(d, v) ? 'on' : ''}" data-a="npflag" data-v="jnew" aria-label="Run on ${jvLabel(v)}"></button></div>`}
-    <label class="advl">Extra Java arguments<input class="field" id="npargs" placeholder="Optional" value="${esc(d.args || '')}" data-in="npargs"></label></div>`;
+  return head + `<div class="np-a ${once('npadv', 'ob-anim')}">
+    <div class="np-r"><label class="t" for="npmem"><b>Memory</b><span>${D.pcGb ? `This computer has ${D.pcGb} GB. ` : ''}Shaders on 1.21.11 need 6 GB or more.</span></label><input id="npmem" type="range" class="range" min="2" max="${max}" value="${mem}" style="--p:${((mem - 2) / (max - 2)) * 100}%" data-in="npmem"><output id="npmemo">${mem} GB</output></div>
+    ${sw('full', d.full, 'Start in fullscreen', 'Opens the game in fullscreen')}${isBetaVer(v) ? '' : sw('jnew', jnOf(d, v), `Run on ${jvLabel(v)}`, jvHint(v))}
+    <label class="np-r"><span class="t"><b>Java arguments</b></span><input class="field" id="npargs" placeholder="Optional" value="${esc(d.args || '')}" data-in="npargs"></label></div>`;
 }
 function Dialog() {
   const d = S.dialog; if (!d) return '';
@@ -1944,17 +1716,24 @@ function Dialog() {
         const si = window.LIVE_SI, bye = B('ghost', 'Cancel', 'sicancel');
         if (si.phase === 'code') return dlgFrame(`<div class="dlg-ico">${ic('lock', 22)}</div><h2>Enter this code to sign in</h2><p>Go to <b style="color:var(--fg)">${esc(si.url || 'microsoft.com/link')}</b> in your browser and enter this code.</p><div style="display:flex;gap:10px;align-items:center"><span class="num" style="flex:1;font-size:26px;font-weight:700;letter-spacing:.18em;padding:10px 14px;border-radius:10px;background:rgba(0,0,0,.3);border:1px solid var(--line);text-align:center">${esc(si.code || '')}</span>${B('', S.siCopied ? 'Copied' : 'Copy code', 'sicopy')}</div><span style="display:flex;gap:10px;align-items:center;color:var(--faint);font-size:13px"><span class="spin" style="width:14px;height:14px;border-width:2px"></span>Waiting for you to approve it…</span>`, bye, 460);
         if (si.phase === 'working') return dlgFrame(`<div class="dlg-ico"><span class="spin" style="width:22px;height:22px"></span></div><h2>Signing you in</h2><p>Approved. Checking your Minecraft profile…</p>`, '');
-        if (si.phase === 'done') return dlgFrame(`<div style="display:flex;align-items:center;gap:14px">${si.head ? `<img class="head" src="${esc(si.head)}" style="width:56px;height:56px;border-radius:12px" alt="">` : ''}<div><h2>${si.already ? 'Already signed in' : 'Signed in as ' + esc(si.name)}</h2><p>${si.already ? esc(si.name) + ' was already on this PC. Its sign-in is fresh again.' : 'You can play now.'}</p></div></div>`, B('pri', 'Done', 'dlgclose'));
-        if (si.phase === 'failed') return dlgFrame(`<div class="dlg-ico red">${ic('alert', 22)}</div><h2>Microsoft didn't finish the sign-in</h2><p>${esc(si.detail || 'The window closed before Microsoft confirmed your account. Try again, or sign in with your browser.')}</p>`, `${B('ghost', 'Use my browser', 'signstep', 'browser')}${B('pri', 'Try again', 'signstep', 'wait')}`);
+        if (si.phase === 'done') return dlgFrame(`<div style="display:flex;align-items:center;gap:14px">${si.head ? `<img class="head" src="${esc(si.head)}" style="width:56px;height:56px;border-radius:12px" alt="">` : ''}<div><h2>${si.already ? 'Already signed in' : 'Signed in as ' + esc(si.name)}</h2><p>${si.already ? esc(si.name) + ' was already on this ' + PCW + '. Its sign-in is fresh again.' : 'You can play now.'}</p></div></div>`, B('pri', 'Done', 'dlgclose'));
+        if (si.phase === 'failed') return dlgFrame(`<div class="dlg-ico red">${ic('alert', 22)}</div><h2>Microsoft didn’t finish the sign-in</h2><p>${esc(si.detail || 'The window closed before Microsoft confirmed your account. Try again, or sign in with your browser.')}</p>`, `${B('ghost', 'Use my browser', 'signstep', 'browser')}${B('pri', 'Try again', 'signstep', 'wait')}`);
         return dlgFrame(`<div class="dlg-ico"><span class="spin" style="width:22px;height:22px"></span></div><h2>Finish in the Microsoft window</h2><p>Sign in in the Microsoft window. This closes automatically when you’re done.</p>`, bye + B('', 'Use my browser', 'signstep', 'browser'));
       }
       if (d.step === 'wait') return dlgFrame(`<div class="dlg-ico"><span class="spin" style="width:22px;height:22px"></span></div><h2>Finish in the Microsoft window</h2><p>Sign in in the Microsoft window. This closes automatically when you’re done.</p>`, cancel);
       if (d.step === 'done') return dlgFrame(`<div style="display:flex;align-items:center;gap:14px"><img class="head" src="a/head/NovaRunner.png" style="width:56px;height:56px;border-radius:12px" alt=""><div><h2>Signed in as ${x === 'add' ? 'lantern_jay' : 'NovaRunner'}</h2><p>You can play now.</p></div></div>`, B('pri', 'Done', 'dlgclose'));
-      if (d.step === 'err') return dlgFrame(`<div class="dlg-ico red">${ic('alert', 22)}</div><h2>Microsoft didn't finish the sign-in</h2><p>The window closed before Microsoft confirmed your account. Try again, or sign in with your browser.</p>`, `${B('ghost', 'Use my browser', 'signstep', 'wait')}${B('pri', 'Try again', 'signstep', 'wait')}`);
+      if (d.step === 'err') return dlgFrame(`<div class="dlg-ico red">${ic('alert', 22)}</div><h2>Microsoft didn’t finish the sign-in</h2><p>The window closed before Microsoft confirmed your account. Try again, or sign in with your browser.</p>`, `${B('ghost', 'Use my browser', 'signstep', 'wait')}${B('pri', 'Try again', 'signstep', 'wait')}`);
       return dlgFrame(`<img src="${markSrc()}" style="width:44px;height:44px" alt=""><h2>${x === 'add' ? 'Add another account' : 'Sign in to play'}</h2><p>Sign in with the Microsoft account that owns Minecraft: Java Edition.</p>
         <button class="ms-btn" data-a="signstep" data-v="wait"><svg width="20" height="20" viewBox="0 0 21 21"><rect width="10" height="10" fill="#f25022"/><rect x="11" width="10" height="10" fill="#7fba00"/><rect y="11" width="10" height="10" fill="#00a4ef"/><rect x="11" y="11" width="10" height="10" fill="#ffb900"/></svg>Sign in with Microsoft</button>
         <button class="btn ghost" style="align-self:center" data-a="signstep" data-v="browser">Use my web browser</button>
         <button class="btn ghost" style="align-self:center" data-a="sipaste">Sign in with my browser and paste the link</button>`, '', 440);
+    }
+    case 'modNotice': {
+      const p = prof(d.x), names = (l) => l.map((n) => `<b style="color:var(--fg)">${esc(n)}</b>`).join(', '), crash = d.crash || [], optim = d.optim || [];
+      return dlgFrame(`<div class="dlg-ico">${ic('alert', 22)}</div><h2>${crash.length ? 'A mod you added crashed the game' : 'Your own optimization mods can cause conflicts'}</h2>
+        ${crash.map((i) => `<p>${names([i.title])}: ${esc(i.detail)}</p>`).join('')}
+        ${optim.length ? `<p>You added ${names(optim)} to ${esc(p.name)}. Sour Client already has its own optimizations, and these can conflict with them. If the game crashes, looks wrong or runs slower, turn ${optim.length === 1 ? 'it' : 'them'} off first in the profile’s Mods tab.</p>` : ''}`,
+        B('pri', 'Got it', 'dlgclose'), 500);
     }
     case 'optifineMissing': return dlgFrame(`<div class="dlg-ico">${ic('alert', 22)}</div><h2>OptiFine couldn’t be downloaded</h2><p>The game will start without it. Restart the game to try again.</p>`, B('pri', 'Got it', 'dlgclose'));
     case 'java8': {
@@ -1962,34 +1741,32 @@ function Dialog() {
       const mods = d.mods || [], shown = mods.slice(0, 4).map((m) => `<b style="color:var(--fg)">${esc(m.replace(/\.jar$/i, ''))}</b>`).join(', ') + (mods.length > 4 ? ` and ${mods.length - 4} more` : '');
       return dlgFrame(`<div class="dlg-ico">${ic('alert', 22)}</div><h2>Your profile was moved to Java 8</h2>
         <p>You added ${mods.length === 1 ? 'your own mod' : 'your own mods'}${shown ? ' (' + shown + ')' : ''}. Most 1.8.9 mods are made for Java 8, so this profile was moved from Java 21 to Java 8. Java 21 gives better FPS.</p>
-        <div class="checkrow sm"><span class="t"><b>Keep Java 21</b><span>You can change this later in the profile's Settings.</span></span><button class="tog ${d.keep ? 'on' : ''}" data-a="j8keep" aria-label="Keep Java 21"></button></div>
+        <div class="checkrow sm"><span class="t"><b>Keep Java 21</b><span>You can change this later in the profile’s Settings.</span></span><button class="tog ${d.keep ? 'on' : ''}" data-a="j8keep" aria-label="Keep Java 21"></button></div>
         ${d.keep ? `<div style="display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:10px;background:rgba(232,72,72,.1);box-shadow:inset 0 0 0 1px rgba(232,72,72,.3);font-size:12.5px;line-height:1.5;color:var(--fg)">${ic('alert', 16)}<span>Some mods may not work on Java 21. If the game crashes before the menu, the profile switches back to Java 8.</span></div>` : ''}`,
         B('pri', d.keep ? 'Keep Java 21' : 'Use Java 8', 'java8done'), 500);
     }
-    case 'signout': return dlgFrame(`<div class="dlg-ico red">${ic('logout', 22)}</div><h2>Sign out of ${esc(x || ME().n)}?</h2><p>The account is removed from this PC. Your cosmetics, friends and playtime stay on your Sour Client account.</p>`, cancel + (window.sour ? B('danger solidd', 'Sign out', 'signoutok', x || ME().n) : B('danger solidd', 'Sign out', 'dlgok', 'Signed out of ' + (x || 'NovaRunner'))));
-    case 'rename': { const p = prof(x); return dlgFrame(`<h2>Rename profile</h2><p>Only the name changes. Mods, worlds and settings are kept.</p><input id="renamein" class="field" value="${esc(p.name)}" autofocus>`, cancel + B('pri', 'Rename', 'dorename', p.id)); }
+    case 'signout': return dlgFrame(`<div class="dlg-ico red">${ic('logout', 22)}</div><h2>Sign out of ${esc(x || ME().n)}?</h2><p>The account is removed from this ${PCW}. Your cosmetics, friends and playtime stay on your Sour Client account.</p>`, cancel + (window.sour ? B('danger solidd', 'Sign out', 'signoutok', x || ME().n) : B('danger solidd', 'Sign out', 'dlgok', 'Signed out of ' + (x || 'NovaRunner'))));
+    case 'rename': { const p = prof(x); return dlgFrame(`<h2>Rename profile</h2><p>Only the name changes. Mods, worlds and settings are kept.</p><input id="renamein" class="field" value="${esc(d.n || p.name)}" autofocus>${d.err ? `<p id="renameerr" role="alert" style="margin-top:10px;color:var(--red, #f87171)">${esc(d.err)}</p>` : ''}`, cancel + B('pri', 'Rename', 'dorename', p.id)); }
     case 'changePic': { const p = prof(x);
       // Every screenshot, ten at a time with arrows. This profile's own come first.
       const all = [...D.shots.filter((s) => s[1] === p.name), ...D.shots.filter((s) => s[1] !== p.name)], PER = 10;
       const pages = Math.max(1, Math.ceil(all.length / PER)), pg = Math.min(d.pg || 0, pages - 1);
       const nav = pages > 1 ? `<div class="picnav"><button class="ibtn" data-a="picpg" data-v="-1" ${pg ? '' : 'disabled'} title="Newer">${ic('left', 17, 2.2)}</button><span>${pg * PER + 1}–${Math.min(all.length, (pg + 1) * PER)} of ${all.length}</span><button class="ibtn" data-a="picpg" data-v="1" ${pg < pages - 1 ? '' : 'disabled'} title="Older">${ic('right', 17, 2.2)}</button></div>` : '';
-      return dlgFrame(`<h2>Picture for ${esc(p.name)}</h2><p>Pick one of your screenshots or upload any image.</p><div class="picgrid ${once('picpg-' + pg, 'ob-anim')}">${all.slice(pg * PER, pg * PER + PER).map((s) => `<button data-a="dosetpic" data-v="${p.id}" data-x="${s[0]}" style="border-radius:10px;overflow:hidden;aspect-ratio:1;box-shadow:${(window.LIVE_PICSHOT ? window.LIVE_PICSHOT(p) : p.pic) === s[0] ? '0 0 0 2px var(--zest)' : 'inset 0 0 0 1px var(--line)'}">${im(shotSrc(s, 1), '', 'style="width:100%;height:100%;object-fit:cover"')}</button>`).join('')}</div>${nav}`, (p.icon ? B('ghost', ic('trash', 15) + 'Remove picture', 'picclear', p.id) : '') + B('', ic('upload', 15) + 'Upload image', 'picupload', p.id) + B('pri', 'Done', 'dlgclose'), 520); }
-    case 'deleteProfile': { const p = prof(x || S.sel); return dlgFrame(`<div class="dlg-ico red">${ic('trash', 22)}</div><h2>Delete ${esc(p.name)}?</h2><p>This removes its ${p.mods} ${p.mods === 1 ? 'mod' : 'mods'}, its worlds and its screenshots from this PC. ${window.sour ? 'The folder is moved to the Recycle Bin.' : 'It can\'t be undone.'}</p><div class="checkrow"><span class="t"><b>Keep my screenshots</b><span>Moves them to the shared Screenshots folder first</span></span><button class="tog ${S.delDrop ? '' : 'on'}" data-a="delkeep"></button></div>`, cancel + B('danger solidd', 'Delete profile', 'dodelete', p.id)); }
+      return dlgFrame(`<h2>Picture for ${esc(p.name)}</h2><p>It is also the background while ${esc(p.name)} is picked.</p><div class="scn9">${scenesOf(p).map((k) => `<button class="${!p.icon && artOf(p) === k ? 'on' : ''}" data-a="setart" data-v="${p.id}" data-x="${k}" title="${SCENES[k]}" aria-label="${SCENES[k]}">${im(sceneUrl(k, 1))}</button>`).join('')}${UPS().map((u) => `<div class="up9"><button class="${!p.icon && artOf(p) === 'up:' + u.k ? 'on' : ''}" data-a="setart" data-v="${p.id}" data-x="${esc('up:' + u.k)}" title="${esc(u.n)}" aria-label="${esc(u.n)}">${im(u.url)}</button>${upDel(u)}</div>`).join('')}<button class="add9" ${gold() ? `data-a="picupload" data-v="${p.id}"` : 'data-a="dlg" data-v="goldUpsell"'}>${ic(gold() ? 'upload' : 'lock', 18)}Upload</button></div>${all.length ? `<h3 class="scn9-h">Your screenshots${gold() ? '' : ' <span class="pill g">Sour Gold</span>'}</h3>` : ''}<div class="picgrid ${once('picpg-' + pg, 'ob-anim')}">${all.slice(pg * PER, pg * PER + PER).map((s) => `<button ${gold() ? `data-a="dosetpic" data-v="${p.id}"` : 'data-a="dlg" data-v="goldUpsell"'} data-x="${s[0]}" style="border-radius:10px;overflow:hidden;aspect-ratio:1;box-shadow:${(window.LIVE_PICSHOT ? window.LIVE_PICSHOT(p) : p.pic) === s[0] ? '0 0 0 2px var(--zest)' : 'inset 0 0 0 1px var(--line)'}">${im(shotSrc(s, 1), '', 'style="width:100%;height:100%;object-fit:cover"')}</button>`).join('')}</div>${nav}`, (p.icon ? B('ghost', ic('trash', 15) + 'Remove picture', 'picclear', p.id) : '') + B('pri', 'Done', 'dlgclose'), 520); }
+    case 'deleteProfile': { const p = prof(x || S.sel); return dlgFrame(`<div class="dlg-ico red">${ic('trash', 22)}</div><h2>Delete ${esc(p.name)}?</h2><p>This removes its ${p.mods} ${p.mods === 1 ? 'mod' : 'mods'}, its worlds and its screenshots from this ${PCW}. ${window.sour ? 'The folder is moved to the ' + BIN + '.' : 'It can\'t be undone.'}</p><div class="checkrow"><span class="t"><b>Keep my screenshots</b><span>Moves them to the shared Screenshots folder</span></span><button class="tog ${S.delDrop ? '' : 'on'}" data-a="delkeep"></button></div>`, cancel + B('danger solidd', 'Delete profile', 'dodelete', p.id)); }
     case 'newProfile': { const v = d.v || '1.8.9';
-      // First step: bring mods or a setup along, or skip straight to a plain profile.
-      if (!d.start) return dlgFrame(`<h2>New profile</h2><p>Start empty or bring mods and settings with you.</p>
-        <div style="display:flex;flex-direction:column;gap:10px">${[['browse', 'search', 'Browse mods', 'Create the profile, then add mods from Modrinth and CurseForge'], ['modpack', 'layers', 'Import a modpack', 'A Modrinth .mrpack, or a Sour Client profile a friend shared'], ['import', 'download', 'Import from another client', 'Settings, servers and HUD layout from Lunar, Badlion or Feather']].map(([k, i, t, h]) => `<button class="gm-cta" data-a="npstart" data-v="${k}">${ic(i, 20)}<span class="t"><b>${t}</b><span>${h}</span></span>${ic('right', 18)}</button>`).join('')}</div>`,
-        cancel + B('', 'Skip', 'npstart', 'fresh'), 500);
-      return dlgFrame(`<h2>New profile</h2><p>Each profile has its own mods, worlds and settings.</p>
-      <div class="verpick">${[['1.8.9', 'Forge', 'Hypixel, PvP and the full Sour Client mod set'], ['1.21.11', 'Fabric', 'Newest servers, Sodium and shaders']].map(([vv, l, h]) => `<button class="${v === vv ? 'on' : ''}" data-a="npver" data-v="${vv}"><span class="ver ${verCls(vv)}"><i></i>${l}</span><b>${vv}</b><span>${h}</span></button>`).join('')}${
-        // Beta Fabric versions: a card only when this account or this machine was let in. The list is
-        // the launcher's own (profiles.rs fabric_versions, via versionsByLoader), so the card and Play agree.
-        betaVers().map((vv) => `<button class="beta ${v === vv ? 'on' : ''}" data-a="npver" data-v="${esc(vv)}"><span class="ver m"><i></i>Fabric · Beta</span><b>${esc(vv)}</b><span>The newest Minecraft, for testers. Things may break.</span></button>`).join('')}</div>
-      <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:var(--mute)">Name<input class="field" id="npname" placeholder="${v === '1.8.9' ? 'Bedwars' : 'Survival'}" value="${esc(d.name || '')}" data-in="npname"></label>
-      ${newProfAdv(d, v)}`, cancel + B('pri', 'Create profile', 'docreate'), 500); }
+      const from = prof(S.sel), sw = (k, on, t, h) => `<div class="np-r"><span class="t"><b>${t}</b><span>${h}</span></span><button class="tog ${on ? 'on' : ''}" data-a="npflag" data-v="${k}" role="switch" aria-checked="${!!on}" aria-label="${esc(t)}"></button></div>`;
+      const card = (vv, l, h) => `<button class="${v === vv ? 'on' : ''}" data-a="npver" data-v="${esc(vv)}" aria-pressed="${v === vv}">${im(sceneUrl(scenesOf({ ver: vv })[0], 1))}<span class="t"><b>${esc(vv)}</b><small>${l}</small></span><span class="h">${h}</span></button>`;
+      // Beta Fabric versions (26.3): a card only when this account or this machine was let in. The list is
+      // the launcher's own (profiles.rs fabric_versions, via versionsByLoader), so the card and Play agree.
+      return dlgFrame(`<h2>New profile</h2>
+      <input class="field np-n" id="npname" aria-label="Profile name" placeholder="Name, for example ${v === '1.8.9' ? 'Bedwars' : 'Survival'}" value="${esc(d.name || '')}" data-in="npname">
+      <div class="np-v" role="group" aria-label="Minecraft version">${card('1.8.9', 'Forge', 'Hypixel and PvP')}${card('1.21.11', 'Fabric', 'Newer servers and shaders')}${betaVers().map((vv) => card(vv, 'Fabric, beta', 'For testers. May have bugs')).join('')}</div>
+      <div class="np-l">${from ? sw('nokeys', !d.nokeys, 'Copy keybinds', `From ${esc(from.name)}`) : ''}${sw('browse', d.browse, 'Add mods next', 'Opens the mod browser after creating')}${newProfAdv(d, v, sw)}</div>
+      <div class="np-i"><span>Already have a setup?</span>${B('sm', ic('layers', 15) + 'Import a modpack', 'npstart', 'modpack')}${B('sm', ic('download', 15) + 'Import from another client', 'npstart', 'import')}</div>`, cancel + B('pri', 'Create profile', 'docreate'), 620); }
     case 'modpack': {
       if (d.busy) return dlgFrame(`<div class="dlg-ico">${ic('layers', 22)}</div><h2>Reading the pack</h2><p>Checking the pack before downloading.</p>`, cancel, 480);
-      if (d.refused) return dlgFrame(`<div class="dlg-ico red">${ic('alert', 22)}</div><h2>This pack can't be imported</h2><p>${esc(d.refused)}</p>`, cancel + B('pri', 'Pick another', 'mpick'), 500);
+      if (d.refused) return dlgFrame(`<div class="dlg-ico red">${ic('alert', 22)}</div><h2>This pack can’t be imported</h2><p>${esc(d.refused)}</p>`, cancel + B('pri', 'Pick another', 'mpick'), 500);
       const bits = [`Minecraft ${esc(d.mc)} ${esc(d.loader)}`, `${d.mods} ${d.mods === 1 ? 'mod' : 'mods'}`];
       if (d.downloadMb) bits.push(`${d.downloadMb} MB to download`);
       const notes = (d.warnings || []).concat((d.skipped || []).length ? [`Left out: ${d.skipped.slice(0, 6).join(', ')}${d.skipped.length > 6 ? ` and ${d.skipped.length - 6} more` : ''}`] : []);
@@ -2001,9 +1778,9 @@ function Dialog() {
     case 'discMode': {
       const k = S.dkSel || UIP.dk || 'def';
       const opt = (v, icon, t, d2) => `<button class="checkrow dmk-row ${k === v ? 'on' : ''}" data-a="dkpick" data-v="${v}"><span class="dmk-ico">${ic(icon, 18)}</span><span class="t"><b>${t}</b><span>${d2}</span></span><span class="cbox round ${k === v ? 'on' : ''}">${k === v ? ic('check', 13, 3) : ''}</span></button>`;
-      return dlgFrame(`<h2>How do you want to add mods?</h2><p>You can change this at the top of Discover or in Settings.</p>
-      <div class="dmk-list">${opt('def', 'layers', 'Pick default profiles', 'Pick the profiles your mods go to. Discover shows mods that work on them, and Add installs to all of them.')}
-      ${opt('each', 'grid', 'Choose each time', 'Discover shows mods for all your profiles. When you press Add, you pick which profiles get it.')}</div>`,
+      return dlgFrame(`<h2>How do you want to add mods?</h2><p>You can change this at the top of Mods or in Settings.</p>
+      <div class="dmk-list">${opt('def', 'layers', 'Pick default profiles', 'Pick the profiles your mods go to. Only mods that work on them are shown, and Add installs to all of them.')}
+      ${opt('each', 'grid', 'Choose each time', 'Shows mods for all your profiles. Press Add to select the profiles.')}</div>`,
         cancel + `<button class="btn pri" data-a="dkgo">Continue</button>`, 500);
     }
     case 'discInto': {
@@ -2017,20 +1794,12 @@ function Dialog() {
     }
     case 'discPick': {
       const on = S.discSel || [], list = profSorted(PR());
-      return dlgFrame(`<h2>Which profiles should downloaded mods automatically be added to?</h2><p>A mod is only added to the profiles it is compatible with. Each mod shows which ones that is.</p><p style="margin-top:-6px"><button class="linkbtn" data-a="discmodeopen">Choose profiles each time</button></p>
+      return dlgFrame(`<h2>Install to profiles</h2><p>Mods are only added to compatible profiles. Each mod shows the profiles it supports.</p>
       <div class="dpk-list">${list.map((p) => { const t = on.includes(p.id); return `<button class="checkrow dpk-row ${t ? 'on' : ''}" data-a="disctick" data-v="${p.id}"><span class="cbox ${t ? 'on' : ''}">${t ? ic('check', 14, 3) : ''}</span>${im(pic(p, 1))}<span class="t"><b>${esc(p.name)}</b>${ver(p)}</span>${p.mods != null ? `<span class="dpk-n">${p.mods} ${p.mods === 1 ? 'mod' : 'mods'}</span>` : ''}</button>`; }).join('')}</div>`,
-        B('ghost', on.length === list.length ? 'Untick all' : 'Tick all', 'disctickall') + '<div style="flex:1"></div>' + B('ghost', 'Back', 'discmodeopen') + `<button class="btn pri" data-a="discgo" ${on.length ? '' : 'disabled'}>Show mods</button>`, 480);
+        B('ghost', on.length === list.length ? 'Clear selection' : 'Select all', 'disctickall') + '<div style="flex:1"></div>' + cancel + `<button class="btn pri" data-a="discgo" ${on.length ? '' : 'disabled'}>Show mods</button>`, 480);
     }
-    case 'import': {
-      const rows = window.LIVE_IMPORT ? window.LIVE_IMPORT() : [{ n: 'Lunar Client', h: '3 profiles · settings, keybinds, servers and HUD layout', avail: 1, on: 1, k: 'Lunar', profs: [{ id: 'a', label: 'Bedwars', on: true }, { id: 'b', label: 'Skywars', on: false }, { id: 'c', label: 'Practice', on: false }] }, { n: 'Badlion Client', h: 'Settings, keybinds, servers and HUD layout', avail: 1, on: 1, k: 'Badlion', profs: [] }, { n: 'Feather', h: 'Not installed', avail: 0, on: 0, k: '', profs: [] }];
-      const bring = S.impBring = S.impBring || [true, true, true, true];
-      return dlgFrame(`<h2>Import your setup</h2><p>Select the clients, then pick which profiles to import. Each one becomes a Sour Client profile. Your other clients are left as they are.</p>
-      ${rows.map(impRow).join('')}
-      <div class="imphd" style="margin-top:6px"><span>Also bring across</span></div>
-      <div class="impbring">${['Game settings and keybinds', 'OptiFine settings', 'Server list', 'HUD layout'].map((l, i) => `<button class="checkrow sm" data-a="impbring" data-v="${i}"><span class="cbox ${bring[i] ? 'on' : ''}">${bring[i] ? ic('check', 13, 3) : ''}</span><span class="t"><b>${l}</b></span></button>`).join('')}</div>`,
-        cancel + (window.LIVE_IMPORT ? B('pri', 'Import', 'doimport') : B('pri', 'Import', 'dlgok', 'Imported Lunar Client and Badlion Client')), 520);
-    }
-    /* Link Discord: opened by the notification a /link in the Discord sends. d.phase: load, ask, gone. */
+    case 'import': return ImportDlg();
+    /* Link Discord (live.js): opened by the notification a /link in the Discord sends. d.phase: load, ask, gone. */
     case 'dclink': {
       const who = d.user ? '@' + d.user : d.name || 'this Discord account', head = `<div class="dlg-ico">${ic('chat', 22)}</div><h2>Link Discord account</h2>`;
       if (d.phase === 'gone') return dlgFrame(`<div class="dlg-ico red">${ic('clock', 22)}</div><h2>${esc(d.title)}</h2><p>${esc(d.msg)}</p>`, B('pri', 'Close', 'dlgclose'));
@@ -2042,15 +1811,15 @@ function Dialog() {
     }
     case 'dcunlink': return dlgFrame(`<div class="dlg-ico red">${ic('chat', 22)}</div><h2>Unlink Discord account?</h2><p>Your synced roles will be removed in Discord.</p>`, cancel + B('danger solidd', 'Unlink', 'dcunlinkok'));
     case 'ntclear': return dlgFrame(`<div class="dlg-ico red">${ic('bell', 22)}</div><h2>Clear all notifications?</h2><p>Every notification is deleted from this account, on every PC.</p>`, cancel + B('danger solidd', 'Clear all', 'ntclearok'));
-    case 'update': { const u = (window.LIVE_UPD || { ver: '1.1.13', next: '1.1.14', notes: ['Profile row along the bottom', 'Mods from Modrinth and CurseForge', 'Skins live inside Cosmetics'] }); return dlgFrame(`<div class="dlg-ico">${ic('download', 22)}</div><h2>Sour Client ${esc(u.next)} is ready</h2><p>It downloaded in the background. Restarting takes about five seconds.</p>${u.notes.length ? `<ul style="margin:0;padding-left:18px;color:var(--mute);line-height:1.6;font-size:13.5px">${u.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}`, B('ghost', 'Later', 'dlgclose') + (window.LIVE_UPD ? B('pri', 'Restart now', 'updrestart') : B('pri', 'Restart now', 'dlgok', 'Sour Client restarts here'))); }
+    case 'update': { const u = (window.LIVE_UPD || { ver: '1.1.13', next: '1.1.14', notes: ['Profile row along the bottom', 'Mods from Modrinth and CurseForge', 'Skins live inside Cosmetics'] }); return dlgFrame(`<div class="dlg-ico">${ic('download', 22)}</div><h2>Sour Client ${esc(u.next)} is ready</h2><p>The update is downloaded. Restart to install it.</p>${u.notes.length ? `<ul style="margin:0;padding-left:18px;color:var(--mute);line-height:1.6;font-size:13.5px">${u.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}`, B('ghost', 'Later', 'dlgclose') + (window.LIVE_UPD ? B('pri', 'Restart now', 'updrestart') : B('pri', 'Restart now', 'dlgok', 'Sour Client restarts here'))); }
     case 'autoupdate': return dlgFrame(`<div class="dlg-ico">${ic('download', 22)}</div><h2>Updating to ${esc(d.next || 'the new version')}</h2><p>Sour Client installs it in <b class="num">${d.left}</b> ${d.left === 1 ? 'second' : 'seconds'} and reopens by itself.</p>`, B('ghost', 'Not now', 'autoupdnot') + B('pri', 'Update now', 'autoupdnow'));
     case 'updateToPlay':return window.LIVE_UPD ? dlgFrame(`<div class="dlg-ico">${ic('download', 22)}</div><h2>Update to play</h2><p>Sour Client ${esc(window.LIVE_UPD.next)} is ready. It installs first, then your game starts.</p>`, cancel + B('pri', 'Update and restart', 'updrestartplay')) : dlgFrame(`<div class="dlg-ico">${ic('download', 22)}</div><h2>Update to play</h2><p>Sour Client 1.1.14 fixes a problem that stops 1.8.9 from starting. Update first, then press Play again.</p><div class="track" style="width:100%"><i style="width:64%"></i></div><span style="font-size:12.5px;color:var(--faint)" class="num">Downloading 21.6 of 33.7 MB</span>`, cancel + B('pri', 'Update and restart', 'dlgok', 'Updating'));
-    case 'stop': return dlgFrame(`<div class="dlg-ico red">${ic('stop', 20)}</div><h2>Stop ${esc(prof(x || S.sel).name)}?</h2><p>The game closes straight away. Unsaved singleplayer progress is lost.${RUNNING().length > 1 ? ' Your other game keeps running.' : ''}</p>`, B('ghost', 'Keep playing', 'dlgclose') + (RUNNING().length > 1 ? B('danger', 'Stop all ' + RUNNING().length, 'stopallask') : '') + B('danger solidd', 'Stop it', 'dostop'), RUNNING().length > 1 ? 500 : 460);
+    case 'stop': return dlgFrame(`<div class="dlg-ico red">${ic('stop', 20)}</div><h2>Stop ${esc(prof(x || S.sel).name)}?</h2><p>The game closes straight away. Unsaved singleplayer progress is lost.${RUNNING().length > 1 ? ' Your other game keeps running.' : ''}</p>`, B('ghost', 'Keep playing', 'dlgclose') + (RUNNING().length > 1 ? B('danger', 'Stop all ' + RUNNING().length, 'stopallask') : '') + B('danger solidd', 'Stop', 'dostop'), RUNNING().length > 1 ? 500 : 460);
     case 'frConfirm': { const blk = d.k === 'block';
       if (d.k === 'close') return dlgFrame(`<div class="dlg-ico red">${ic('trash', 20)}</div><h2>Delete your chat with ${esc(x)}?</h2><p>The chat is removed for both of you. Either of you can start a new one.</p>`, B('ghost', 'Cancel', 'dlgclose') + B('danger solidd', 'Delete chat', 'dofr'));
       return dlgFrame(`<div class="dlg-ico red">${ic(blk ? 'lock' : 'x', 20)}</div><h2>${blk ? 'Block' : 'Remove'} ${esc(x)}?</h2><p>${blk ? esc(x) + ' is removed as a friend and can’t send you requests or messages. They aren’t notified. You can unblock them in Friends settings.' : esc(x) + ' is removed from your friends list. Your chat stays until it expires, and either of you can send a new request.'}</p>`,
         B('ghost', 'Cancel', 'dlgclose') + B('danger solidd', blk ? 'Block' : 'Remove friend', 'dofr')); }
-    case 'stopAll': return dlgFrame(`<div class="dlg-ico red">${ic('stop', 20)}</div><h2>Stop all ${RUNNING().length} games?</h2><p>${RUNNING().map((id) => esc(prof(id).name)).join(' and ')} close straight away. Unsaved singleplayer progress is lost.</p>`, B('ghost', 'Keep playing', 'dlgclose') + B('danger solidd', 'Stop them all', 'dostopall'));
+    case 'stopAll': return dlgFrame(`<div class="dlg-ico red">${ic('stop', 20)}</div><h2>Stop all ${RUNNING().length} games?</h2><p>${RUNNING().map((id) => esc(prof(id).name)).join(' and ')} close straight away. Unsaved singleplayer progress is lost.</p>`, B('ghost', 'Keep playing', 'dlgclose') + B('danger solidd', 'Stop all', 'dostopall'));
     case 'another': { const o = (d.others || []).map((id) => esc(prof(id).name)).join(' and ');
       return dlgFrame(`<div class="dlg-ico">${ic('layers', 20)}</div><h2>${o} is already running</h2><p>You can run ${esc(prof(x).name)} next to it, or close ${o} first. Two games at once use about twice the memory.</p>
         <div class="kv" style="padding:12px 0 0;border:0"><span class="t"><b>Always allow this</b><span>Settings, Run more than one game</span></span><button class="tog ${S.prefs.multi ? 'on' : ''}" data-a="pref" data-v="multi" aria-label="Run more than one game"></button></div>`,
@@ -2059,22 +1828,24 @@ function Dialog() {
     case 'unsaved': return dlgFrame(`<h2>Save changes to ${esc(prof(S.detail || 'g').name)}?</h2><p>This profile has unsaved changes.</p>`, B('ghost', 'Discard', 'dodiscard') + B('', 'Keep editing', 'dlgclose') + B('pri', 'Save', 'dosave'));
     case 'deleteCloak': return dlgFrame(`<div style="display:flex;gap:16px;align-items:center"><img src="${ccImg(D.cloaks[x] ? x : 0)}" style="width:60px;height:96px;object-fit:cover;border-radius:8px" alt=""><div style="display:flex;flex-direction:column;gap:8px"><h2>Delete this cloak image?</h2><p>${esc(D.cloakNames[x] || '')} is removed from your saved cloaks.</p></div></div>`, cancel + (window.sour ? B('danger solidd', 'Delete', 'ccdel', x) : B('danger solidd', 'Delete', 'dlgok', 'Cloak image deleted')));
     case 'deleteSkin': return dlgFrame(`<h2>Delete the ${esc((D.skins[x] || D.skins[1]).n)} skin?</h2><p>It’s removed from your saved skins. Your current skin stays the same.</p>`, cancel + (window.sour ? B('danger solidd', 'Delete', 'skindel', x) : B('danger solidd', 'Delete', 'dlgok', 'Skin deleted')));
-    case 'rmShotFolder': return dlgFrame(`<h2>Take ${esc(x)} off Screenshots?</h2><p>Its screenshots are hidden here. The files stay on your PC, and you can add the folder again.</p>`, cancel + (window.sour ? B('danger solidd', 'Take it off', 'shotrmf', esc(x)) : B('danger solidd', 'Take it off', 'dlgok', x + ' is off your screenshots')));
+    case 'rmShotFolder': return dlgFrame(`<h2>Remove ${esc(x)}?</h2><p>Its screenshots won’t show here. The files stay on your computer.</p>`, cancel + (window.sour ? B('danger solidd', 'Remove', 'shotrmf', esc(x)) : B('danger solidd', 'Remove', 'dlgok', x + ' is off your screenshots')));
     case 'deleteShots': { const ids = S.shotSel || [], n = ids.length, few = ids.slice(0, 4).map((id) => D.shots.find((y) => y[0] === id)).filter(Boolean);
-      return dlgFrame(`<div style="display:flex;gap:16px;align-items:center"><div class="shotstack">${few.map((s) => `<img src="${shotSrc(s, 1)}" alt="">`).join('')}</div><div style="display:flex;flex-direction:column;gap:8px"><h2>Delete ${n === 1 ? 'this screenshot' : `${n} screenshots`}?</h2><p>${n === 1 ? 'It moves' : 'They move'} to the Recycle Bin.</p></div></div>`, cancel + B('danger solidd', `Delete ${n}`, 'shotdelmany')); }
-    case 'deleteShot': return dlgFrame(`<div style="display:flex;gap:16px;align-items:center"><img src="${D.shots.find((y) => y[0] === x) ? shotSrc(D.shots.find((y) => y[0] === x), 1) : shot((x || 'menu') + '-sq')}" style="width:80px;height:80px;object-fit:cover;border-radius:10px" alt=""><div style="display:flex;flex-direction:column;gap:8px"><h2>Delete this screenshot?</h2><p>It moves to the Recycle Bin.</p></div></div>`, cancel + (window.sour ? B('danger solidd', 'Delete', 'shotdel', x) : B('danger solidd', 'Delete', 'dlgok', 'Moved to the Recycle Bin')));
+      return dlgFrame(`<div style="display:flex;gap:16px;align-items:center"><div class="shotstack">${few.map((s) => `<img src="${shotSrc(s, 1)}" alt="">`).join('')}</div><div style="display:flex;flex-direction:column;gap:8px"><h2>Delete ${n === 1 ? 'this screenshot' : `${n} screenshots`}?</h2><p>${n === 1 ? 'It moves' : 'They move'} to the ${BIN}.</p></div></div>`, cancel + B('danger solidd', `Delete ${n}`, 'shotdelmany')); }
+    case 'deleteShot': return dlgFrame(`<div style="display:flex;gap:16px;align-items:center"><img src="${D.shots.find((y) => y[0] === x) ? shotSrc(D.shots.find((y) => y[0] === x), 1) : shot((x || 'menu') + '-sq')}" style="width:80px;height:80px;object-fit:cover;border-radius:10px" alt=""><div style="display:flex;flex-direction:column;gap:8px"><h2>Delete this screenshot?</h2><p>It moves to the ${BIN}.</p></div></div>`, cancel + (window.sour ? B('danger solidd', 'Delete', 'shotdel', x) : B('danger solidd', 'Delete', 'dlgok', 'Moved to the Recycle Bin')));
     case 'discRemove': { const ids = S.dialog.ids || [], one = ids.length === 1;
       return dlgFrame(`<h2>Remove ${esc(x)}?</h2><p>${one ? `This takes it out of ${esc(prof(ids[0]).name)}.` : `This takes it out of ${ids.slice(0, -1).map((id) => esc(prof(id).name)).join(', ')} and ${esc(prof(ids[ids.length - 1]).name)}.`} Your other profiles keep their copy.</p>`,
         cancel + B('danger solidd', 'Remove', 'dlgok', 'Removed ' + x)); }
+    case 'modWarn': return dlgFrame(`<h2>Add ${esc(x)}?</h2><p>${esc(d.text)}</p>`, cancel + B('pri', 'Add anyway', 'modwarnok', esc(x)));
+    case 'removeMods': { const l = modPicked(prof(S.detail)), n = l.length; return dlgFrame(`<h2>Remove ${n} ${n === 1 ? 'mod' : 'mods'}?</h2><p>${esc(l.slice(0, 6).join(', '))}${n > 6 ? ` and ${n - 6} more` : ''}. Other profiles keep their copies.</p>`, cancel + B('danger solidd', 'Remove', 'dlgok', `Removed ${n} ${n === 1 ? 'mod' : 'mods'}`)); }
     case 'removeMod': return dlgFrame(`<h2>Remove ${esc(x || 'this mod')}?</h2><p>The file is removed from this profile’s mods folder. Other profiles keep their copy.</p>`, cancel + B('danger solidd', 'Remove', 'dlgok', 'Removed ' + (x || 'the mod')));
     case 'restoreAll': return dlgFrame(`<div class="dlg-ico">${ic('reset', 22)}</div><h2>Restore every launcher setting?</h2><p>Resets launcher, game and appearance settings to default, including launcher size. Your profiles, accounts, mods and screenshots are kept.</p>`, cancel + B('pri', 'Restore', 'dorestoreall'), 470);
     case 'restore': return dlgFrame(`<h2>Restore default look?</h2><p>Resets background, glass, tint, vignette and accent to default.</p>`, cancel + B('pri', 'Restore', 'dorestore'));
-    case 'goldUpsell': return dlgFrame(`${goldShow('u')}<h2>${d.why || 'That is part of Sour Gold'}</h2><p>Sour Gold supports the servers and the cosmetics team. All game features are free.</p>${perks()}<button class="btn ghost" style="align-self:flex-start;margin-left:-12px" data-a="dlg" data-v="redeem">${ic('gift', 15)}I have a code</button>`, B('ghost', 'Not now', 'dlgclose') + B('gold', 'See plans', window.sour ? 'openurl' : 'toast', window.sour ? 'https://sourclient.com/pricing' : 'Opens plans on sourclient.com'), 520);
+    case 'goldUpsell': { const [gt, gl, own] = GOLD_WHY[d.why || x] || GOLD_WHY.all; return dlgFrame(`${goldShow('u')}<h2>${gt}</h2><p>${gl}</p>${own ? '<h3 class="gl20">Also in Sour Gold</h3>' : ''}${perks(own)}${!window.LIVE_CCOK || window.LIVE_CCOK() ? `<button class="btn ghost ge-code" data-a="dlg" data-v="redeem">${ic('gift', 15)}I have a creator code</button>` : ''}`, B('ghost', 'Not now', 'dlgclose') + B('gold', 'See plans', window.sour ? 'openurl' : 'toast', window.sour ? 'https://sourclient.com/pricing' : 'Opens plans on sourclient.com'), 520); }
     case 'redeem': {
       const st = d.step || 'enter';
-      if (st === 'check') return dlgFrame(`<div class="dlg-ico gold"><span class="spin" style="width:22px;height:22px;border-top-color:var(--gold)"></span></div><h2>Checking ${esc(d.code)}</h2><p>One moment.</p>`, '');
-      if (st === 'used') return dlgFrame(`<div class="dlg-ico red">${ic('alert', 22)}</div><h2>That code was already used</h2><p>Each account can use one creator code. This account already used <b style="color:var(--fg)">PIXELFOX</b> on 12 October. Gift codes still work.</p>`, B('', 'Try another code', 'redeemback') + B('pri', 'Done', 'dlgclose'));
-      return dlgFrame(`<div class="dlg-ico gold">${ic('gift', 22)}</div><h2>Redeem a code</h2><p>Enter a gift code or a creator code. Creator codes give new Sour Gold accounts 3 days free.</p><input id="codein" class="field code-in" placeholder="Code" value="${esc(d.code || '')}" autocomplete="off"><span style="font-size:12px;color:var(--faint)">Try PIXELFOX for a trial, or OLD for an already used code.</span>`, cancel + B('gold', 'Redeem', 'doredeem'));
+      if (st === 'check') return dlgFrame(`<div class="dlg-ico gold"><span class="spin" style="width:22px;height:22px;border-top-color:var(--gold)"></span></div><h2>Checking ${esc(d.code)}</h2>`, '');
+      if (st === 'done') return dlgFrame(`${goldShow('r', 'short')}<h2>Code added</h2><p>Your trial starts the next time you launch the game.</p>${gFacts([['Code', d.code], ['From', d.by], ['Length', (d.days || 3) + ' days']])}`, B('pri', 'Done', 'dlgclose'), 520);
+      return dlgFrame(`<div class="dlg-ico gold">${ic('gift', 22)}</div><h2>Enter a creator code</h2><p>Accounts that are new to Sour Gold get a free trial.</p><input id="codein" class="field code-in" maxlength="20" placeholder="Code" aria-label="Creator code" value="${esc(d.code || '')}" autocomplete="off" spellcheck="false">${d.err ? `<span class="ccerr" role="alert">${ic('alert', 14, 2.2)}${esc(d.err)}</span>` : ''}`, cancel + B('gold', 'Redeem', 'doredeem'));
     }
     case 'shot': { const L = shotList(x), i = L.findIndex((s) => s[0] === x); const s = L[i]; if (!s) return ''; const z = d.z || 1;
       return `<div class="scrim ${S.closing ? 'out' : once('scrim', 'in')}" style="background:rgba(0,0,0,.82)" data-a="dlgclose"></div><div class="lb ${S.closing ? 'out' : once('lb', 'in')}"><div class="lb-img ${z > 1 ? 'zoomed' : ''}" data-lbimg>${im(shotSrc(s), '', `style="${lbTf(d)}"`)}</div>
@@ -2102,7 +1873,7 @@ function EmoPicker(act, key) {
   const q = String(S.emoQ || '').trim().toLowerCase().replace(/^:|:$/g, '');
   const btn = ([e, c]) => `<button data-a="${act}" data-v="${act === 'emo' ? e : c}" title=":${c}:">${e}</button>`;
   const hits = q ? [...EMO.filter(([, c]) => c.startsWith(q)), ...EMO.filter(([, c]) => !c.startsWith(q) && c.includes(q))] : null;
-  return `<div class="emo-pop ${once(key, 'in')}" data-emo><input class="field emo-q" data-in="emoQ" placeholder="Search emoji" value="${esc(S.emoQ || '')}" autocomplete="off">
+  return `<div class="emo-pop ${once(key, 'in')}" data-emo><div class="search emo-s">${ic('search', 15)}<input class="field emo-q" data-in="emoQ" placeholder="Search emoji" value="${esc(S.emoQ || '')}" autocomplete="off"></div>
     <div class="emo-body">${q ? '' : `<div class="emo-rail">${EMO_CATS.map((c, i) => `<button data-a="emocat" data-v="${i}" title="${esc(c.n)}">${EMO_CODE[c.icon] || '•'}</button>`).join('')}</div>`}
     <div class="emo-grid scroll" data-emogrid>${hits ? (hits.length ? hits.map(btn).join('') : '<p class="emo-none">No emoji match that.</p>') : EMO_CATS.map((c, i) => `<div class="emo-h" data-emocat="${i}">${esc(c.n)}</div>${c.list.map(btn).join('')}`).join('')}</div></div></div>`;
 }
@@ -2147,13 +1918,13 @@ function FrSettings() {
     ${window.LIVE_FR ? '' : row('sound', 'Message sound', 'A short sound when a message arrives while the launcher is open.')}
     <div class="fr-sec" style="padding:18px 0 6px">Blocked, ${S.blocked.length}</div>
     ${S.blocked.length ? S.blocked.map((n) => `<div class="fr" style="padding:6px 0;cursor:default">${head(n)}<span class="t"><b>${n}</b><span>${window.LIVE_FR ? esc(window.LIVE_FR.blockedLine(n)) : 'Blocked 3 days ago'}</span></span><button class="btn sm ghost" data-a="unblock" data-v="${n}">Unblock</button></div>`).join('')
-      : '<span style="font-size:12.5px;color:var(--faint)">Nobody. Blocking someone removes them as a friend. They aren’t notified.</span>'}
+      : '<span style="font-size:12.5px;color:var(--faint)">No blocked players. Blocking someone removes them as a friend. They aren’t notified.</span>'}
     <p style="font-size:12px;color:var(--faint);line-height:1.5;margin:18px 0 10px">Messages are kept for ${window.LIVE_FR ? window.LIVE_FR.days() : 30} days, then deleted. Staff can only read a chat if someone in it reports it.</p>
     <button class="btn sm ghost" data-a="${window.LIVE_FR ? 'openurl' : 'toast'}" data-v="${window.LIVE_FR ? 'https://sourclient.com/content-policy.html' : 'Opens sourclient.com/content-policy'}">Chat rules ${ic('ext', 13)}</button></div>`;
 }
 function Drawer() {
   if (!S.drawer) return '';
-  const cls = S.drawerOut ? 'out' : once('drawer', 'in') || (dvSwitch ? 'vin' : '');
+  const cls = (S.drawerOut ? 'out' : once('drawer', 'in') || (dvSwitch ? 'vin' : '')) + (dvBack ? ' dvb' : '');
   const gearBtn = `<button class="ibtn" data-a="frsettings" title="Friends settings">${ic('gear', 18)}</button>`;
   const closeBtn = `<button class="ibtn" data-a="drawerclose" title="Close">${ic('x', 18)}</button>`;
   if (S.frView === 'settings') return `<div class="drawer ${cls}"><div class="dr-h"><button class="back" data-a="frlist">${ic('left', 16, 2.2)}${S.chatWith ? esc(S.chatWith) : 'Friends'}</button>${closeBtn}</div>
@@ -2164,7 +1935,7 @@ function Drawer() {
     const log = chatLog(f.n); let last = '';
     const lastMine = log.length && log[log.length - 1][0] === 'me';
     return `<div class="drawer ${cls}"><div class="dr-h"><button class="back" data-a="chatback">${ic('left', 16, 2.2)}Friends</button><span style="display:flex;gap:2px">${gearBtn}${closeBtn}</span></div>
-      <div class="fr" style="cursor:default;position:relative"><span class="on-dot ${f.on === 2 ? 'idle' : ''}">${head(f.n)}</span><span class="t">${frName(f.n)}<span>${esc(f.st)}</span></span>${f.join ? `<button class="btn sm pri" data-a="joinfriend" data-v="${esc(f.n)}">Join</button>` : ''}${isFr ? '' : frReqBtn(f.n)}<button class="ibtn ${S.chatMenu ? 'on' : ''}" data-a="chatmenu" title="More">${ic('dots', 18)}</button>
+      <div class="fr" style="cursor:default;position:relative"><span class="on-dot ${f.on === 2 ? 'idle' : f.on ? '' : 'off'}">${head(f.n)}</span><span class="t">${frName(f.n)}<span>${esc(f.st)}</span></span>${f.join ? `<button class="btn sm pri" data-a="joinfriend" data-v="${esc(f.n)}">Join</button>` : ''}${isFr ? '' : frReqBtn(f.n)}<button class="ibtn ${S.chatMenu ? 'on' : ''}" data-a="chatmenu" title="More">${ic('dots', 18)}</button>
         ${S.chatMenu ? `<div class="menu in chatmenu" data-chatmenu><button class="mi" data-a="grpwith">${ic('users', 16)}Make a group with ${esc(f.n)}</button><button class="mi" data-a="${window.LIVE_FR ? 'openurl' : 'toast'}" data-v="${window.LIVE_FR ? 'https://sourclient.com/player.html?u=' + encodeURIComponent(f.n) : 'Opens ' + f.n + ' on sourclient.com'}">${ic('ext', 16)}View profile</button><div class="msep"></div>
           <button class="mi" data-a="frmute">${ic(isMuted('n:' + f.n) ? 'bell' : 'belloff', 16)}${isMuted('n:' + f.n) ? 'Unmute' : 'Mute'}</button>${isFr ? `<button class="mi" data-a="frconfirm" data-v="remove">${ic('x', 16)}Remove friend</button>` : `<button class="mi" data-a="frconfirm" data-v="close">${ic('trash', 16)}Delete chat</button>`}<button class="mi red" data-a="frconfirm" data-v="block">${ic('lock', 16)}Block</button><button class="mi red" data-a="reportchat">${ic('flag', 16)}Report chat…</button></div>` : ''}</div>
       <div class="chat scroll ">${window.LIVE_FR ? '' : '<div class="day"><span>Today</span></div>'}${log.map(([who, t, at, st, id, rq]) => { if (who === 'day') { last = ''; return `<div class="day"><span>${esc(t)}</span></div>`; } if (who === 'sys') { last = ''; return `<div class="sysl">${esc(t)}</div>`; } const g = who === last; last = who; return bubH(who, t, at, st, id, rq, g); }).join('')}
@@ -2174,53 +1945,60 @@ function Drawer() {
 }
 
 /* ------------------------------------------------------------------ onboarding + tour */
-const OB = ['Sign in', 'Updates', 'Terms', 'Public profile', 'Your game', 'Bring your setup'];
+const OB = ['Sign in', 'Updates', 'Terms', 'Public profile', 'Versions', 'Home', 'Import'];
+// the picture beside each step: our own scenes, one per page
+const OB_ART = ['spring', 'skies', 'monument', 'winter', 'island', 'garden', 'camp'];
+/* Large or small profile cards on Home, each with a small drawing of the page. Setup and the one-time question both use it. */
+const homeCards = () => { const box = (c, x, y, w, h) => `<rect class="${c}" x="${x}" y="${y}" width="${w}" height="${h}" rx="2.5"/>`, row = (y, w, h) => [0, 1, 2, 3].map((n) => box(n ? 'c' : 'c on', 8 + n * (w + 3), y, w, h)).join('');
+  return `<div class="ob-v hc">${[['large', 'Large', 'Below Play', box('t', 8, 57, 46, 5) + box('p', 112, 54, 40, 11) + row(71, 33.75, 21)], ['small', 'Small', 'Beside Play', box('t', 8, 70, 46, 5) + row(81, 23, 11) + box('p', 112, 81, 40, 11)]].map(([k, n, h, d]) => { const on = (UIP.hsize === 'small' ? 'small' : 'large') === k;
+    return `<button class="${on ? 'on' : ''}" data-a="hsize" data-v="${k}" aria-pressed="${on}"><img src="${sceneUrl('camp', 1)}" alt=""><svg viewBox="0 0 160 100" aria-hidden="true">${box('w', 57, 9, 46, 34)}${box('w', 106, 9, 46, 34)}${d}</svg>${on ? `<span class="cbox on">${ic('check', 14, 3)}</span>` : ''}<b>${n}</b><span>${h}</span></button>`; }).join('')}</div>`; };
 function Onboarding() {
   const i = S.ob, o = S.obs;
   let main = '', next = B('pri', 'Continue', 'obnext'), back = i > 0 ? B('ghost', 'Back', 'obback') : '<span></span>';
   if (i === 0) {
     main = `<h2>Sign in to play</h2><p>Sign in with the Microsoft account that owns Minecraft: Java Edition.</p><div class="grow">${o.si === 'done' ? `<div class="checkrow"><img class="head" src="${o.who && o.who.head ? esc(o.who.head) : 'a/head/NovaRunner.png'}" style="width:44px;height:44px;border-radius:10px" alt=""><span class="t"><b>Signed in as ${esc(o.who ? o.who.n : 'NovaRunner')}</b><span>Minecraft: Java Edition</span></span><span style="color:var(--zest-txt)">${ic('check', 20, 2.6)}</span></div>`
-      : o.si === 'wait' ? `<div class="checkrow"><span class="spin"></span><span class="t"><b>${o.code ? 'Enter ' + esc(o.code) + ' at microsoft.com/link' : 'Finish in the Microsoft window'}</b><span>This continues automatically</span></span></div><button class="btn ghost" style="align-self:center" data-a="sicancel">Cancel</button>` : `${o.si === 'failed' ? `<div class="checkrow"><span class="dlg-ico red" style="width:38px;height:38px">${ic('alert', 18)}</span><span class="t"><b>Microsoft didn't finish the sign-in</b><span>${esc(o.err || 'Try again, or use your web browser.')}</span></span></div>` : ''}<button class="ms-btn" data-a="obsign"><svg width="20" height="20" viewBox="0 0 21 21"><rect width="10" height="10" fill="#f25022"/><rect x="11" width="10" height="10" fill="#7fba00"/><rect y="11" width="10" height="10" fill="#00a4ef"/><rect x="11" y="11" width="10" height="10" fill="#ffb900"/></svg>Sign in with Microsoft</button><button class="btn ghost" style="align-self:center" data-a="obsign" data-v="browser">Use my web browser</button>`}</div>`;
+      : o.si === 'wait' ? `<div class="checkrow"><span class="spin"></span><span class="t"><b>${o.code ? 'Enter ' + esc(o.code) + ' at microsoft.com/link' : 'Finish in the Microsoft window'}</b><span>This continues automatically</span></span></div><button class="btn ghost" style="align-self:center" data-a="sicancel">Cancel</button>` : `${o.si === 'failed' ? `<div class="checkrow"><span class="dlg-ico red" style="width:38px;height:38px">${ic('alert', 18)}</span><span class="t"><b>Sign-in didn’t finish</b><span>${esc(o.err || 'Try again, or use your web browser.')}</span></span></div>` : ''}<button class="ms-btn" data-a="obsign"><svg width="20" height="20" viewBox="0 0 21 21"><rect width="10" height="10" fill="#f25022"/><rect x="11" width="10" height="10" fill="#7fba00"/><rect y="11" width="10" height="10" fill="#00a4ef"/><rect x="11" y="11" width="10" height="10" fill="#ffb900"/></svg>Sign in with Microsoft</button><button class="btn ghost" style="align-self:center" data-a="obsign" data-v="browser">Use my web browser</button>`}</div>`;
     if (o.si !== 'done') next = `<button class="btn pri" disabled>Continue</button>`;
-  } else if (i === 1) main = `<h2>Updates</h2><p>Sour Client updates automatically.</p><div class="grow">${o.upd ? (window.LIVE_OB && S.hasUpdate ? `<div class="checkrow"><span class="dlg-ico" style="width:38px;height:38px">${ic('download', 20)}</span><span class="t"><b>Sour Client ${esc(window.LIVE_UPD.next)} is ready</b><span>It installs the next time Sour Client starts</span></span></div>` : `<div class="checkrow"><span class="dlg-ico" style="width:38px;height:38px">${ic('check', 20, 2.6)}</span><span class="t"><b>You're on the newest version</b><span>Sour Client ${esc(window.LIVE_UPD ? window.LIVE_UPD.ver : '1.1.13')}</span></span></div>`) : `<div class="checkrow"><span class="spin"></span><span class="t"><b>Checking for updates</b><span>Checking sourclient.com for updates</span></span></div>`}</div>`;
+  } else if (i === 1) main = `<h2>Updates</h2><p>Sour Client updates automatically.</p><div class="grow">${o.upd ? (window.LIVE_OB && S.hasUpdate ? `<div class="checkrow"><span class="dlg-ico" style="width:38px;height:38px">${ic('download', 20)}</span><span class="t"><b>Sour Client ${esc(window.LIVE_UPD.next)} is ready</b><span>It installs the next time Sour Client starts</span></span></div>` : `<div class="checkrow"><span class="dlg-ico" style="width:38px;height:38px">${ic('check', 20, 2.6)}</span><span class="t"><b>Sour Client is up to date</b><span>Sour Client ${esc(window.LIVE_UPD ? window.LIVE_UPD.ver : '1.1.13')}</span></span></div>`) : `<div class="checkrow"><span class="spin"></span><span class="t"><b>Checking for updates</b><span>This only takes a moment</span></span></div>`}</div>`;
   else if (i === 2) { main = `<h2>Before you start</h2><p>Please read and accept the terms to use Sour Client. You also need to own Minecraft: Java Edition.</p><div class="grow">${[['Terms of Use', 'https://sourclient.com/terms'], ['Privacy Policy', 'https://sourclient.com/privacy'], ['Minecraft EULA', 'https://www.minecraft.net/en-us/eula']].map(([n, u]) => `<button class="checkrow" data-a="${window.LIVE_OB ? 'oblink' : 'toast'}" data-v="${window.LIVE_OB ? u : 'Opens ' + n}"><span class="t"><b>${n}</b></span>${ic('ext', 16)}</button>`).join('')}
       <button class="checkrow" style="background:none;box-shadow:none;padding-left:2px" data-a="obterms"><span class="cbox ${o.terms ? 'on' : ''}">${o.terms ? ic('check', 14, 3) : ''}</span><span class="t"><b>I have read and accept these</b></span></button></div>`; if (!o.terms) next = `<button class="btn pri" disabled>Continue</button>`; }
-  else if (i === 3) main = `<h2>Your public profile</h2><p>sourclient.com has a players page. You choose whether you are on it and what it shows. Change this any time in Settings.</p><div class="grow" style="gap:6px">${[['on', 'Appear on the players page', 'Others can look you up by name'], ['playtime', 'Playtime', 'Hours you have played'], ['cosmetics', 'Cosmetics', 'What you own and wear']].map(([k, n, h]) => `<div class="checkrow"><span class="t"><b>${n}</b><span>${h}</span></span><button class="tog ${S.pub[k] ? 'on' : ''}" data-a="pub" data-v="${k}"></button></div>`).join('')}</div>`;
-  else if (i === 4) { const g = o.games || { '1.8.9': true }; main = `<h2>Which profiles should we make first?</h2><p>Pick the versions to create profiles for. You can make more profiles any time.</p><div class="grow"><div class="verpick">${[['1.8.9', 'Forge', 'Hypixel, Bedwars, PvP servers. The full Sour Client mod set.'], ['1.21.11', 'Fabric', 'The newest servers and singleplayer, with Sodium and shaders.']].map(([v, l, h]) => `<button class="${g[v] ? 'on' : ''}" data-a="obgame" data-v="${v}"><span style="display:flex;justify-content:space-between;align-items:center"><span class="ver ${verCls(v)}"><i></i>${l}</span><span class="cbox ${g[v] ? 'on' : ''}">${g[v] ? ic('check', 14, 3) : ''}</span></span><b>${v}</b><span>${h}</span></button>`).join('')}</div></div>`; }
-  else { main = `<h2>Import your setup</h2><p>We found other clients on this PC. Pick what to copy. Your other clients are left as they are.</p><div class="grow" style="gap:6px">${window.LIVE_IMPORT ? window.LIVE_IMPORT().map(impRow).join('') : [['Lunar Client', '3 profiles, keybinds, 2 resource packs'], ['Badlion Client', '2 profiles, keybinds']].map(([n, h]) => `<div class="checkrow"><span class="cbox on">${ic('check', 14, 3)}</span><span class="t"><b>${n}</b><span>${h}</span></span></div>`).join('')}</div>`;
-    next = B('ghost', 'Skip', 'obdone', 'skip') + B('pri', 'Import and start playing', 'obdone', 'import'); back = B('ghost', 'Back', 'obback'); }
+  else if (i === 3) main = `<h2>Your public profile</h2><p>Choose what the players page on sourclient.com shows about you. Change this any time in Settings.</p><div class="grow" style="gap:6px">${[['on', 'Appear on the players page', 'Players can find you by name'], ['playtime', 'Playtime', 'Hours you have played'], ['cosmetics', 'Cosmetics', 'What you own and wear']].map(([k, n, h]) => `<div class="checkrow"><span class="t"><b>${n}</b><span>${h}</span></span><button class="tog ${S.pub[k] ? 'on' : ''}" data-a="pub" data-v="${k}"></button></div>`).join('')}</div>`;
+  else if (i === 4) { const g = o.games || { '1.8.9': true }; main = `<h2>Choose your versions</h2><p>We’ll make a profile for each one. You can add more any time.</p><div class="grow"><div class="ob-v">${[['1.8.9', 'Forge', 'Hypixel, Bed Wars and PvP servers', 'mine'], ['1.21.11', 'Fabric', 'Newer servers, singleplayer and shaders', 'trials']].map(([v, l, h, k]) => `<button class="${g[v] ? 'on' : ''}" data-a="obgame" data-v="${v}" aria-pressed="${!!g[v]}"><img src="${sceneUrl(k, 1)}" alt=""><span class="cbox ${g[v] ? 'on' : ''}">${g[v] ? ic('check', 14, 3) : ''}</span><b>${v}<small>${l}</small></b><span>${h}</span></button>`).join('')}</div></div>`; }
+  else if (i === 5) main = `<h2>Choose your profile cards</h2><p>Pick how your profiles look on Home. You can change this any time in Settings.</p><div class="grow">${homeCards()}</div>`;
+  else { main = `<h2>Import your setup</h2><p>Copy profiles and settings from other clients. Nothing is changed in them.</p><div class="grow" style="gap:6px">${window.LIVE_IMPORT ? window.LIVE_IMPORT().map(impRow).join('') : [['Lunar Client', '3 profiles, keybinds, 2 resource packs'], ['Badlion Client', '2 profiles, keybinds']].map(([n, h]) => `<div class="checkrow"><span class="cbox on">${ic('check', 14, 3)}</span><span class="t"><b>${n}</b><span>${h}</span></span></div>`).join('')}</div>`;
+    next = B('ghost', 'Skip', 'obdone', 'skip') + B('pri', 'Import', 'obdone', 'import'); back = B('ghost', 'Back', 'obback'); }
   if (o.last != null && i === o.last && !(i === 2 && !o.terms)) next = B('pri', 'Done', 'obdone');
-  return `<div class="ob">${splash()}<div class="ob-card ${once('obcard', 'in')}">
-    <aside class="ob-side"><div class="brand"><img src="${markSrc()}" alt=""><span><b>SOUR</b> CLIENT</span></div>
-      <div class="ob-steps">${OB.map((n, k) => `<div class="${k < i ? 'done' : k === i ? 'cur' : ''}"><i>${k < i ? ic('check', 12, 3) : k + 1}</i>${n}</div>`).join('')}</div>
-      <span style="margin-top:auto;font-size:12px;color:var(--faint);line-height:1.5">You can change all of this later in Settings.</span></aside>
-    <div class="ob-main"><div class="${once('obstep' + i, 'ob-anim')}" style="display:flex;flex-direction:column;gap:14px;flex:1">${main}</div><div class="ob-f">${back}<span style="display:flex;gap:8px">${next}</span></div></div>
-  </div></div>`;
+  const re = o.last != null, n = re ? o.last - o.first + 1 : OB.length, at = re ? i - o.first : i;
+  return `<div class="ob"><header class="top9"><span class="wm9"><img src="${markSrc()}" alt=""><span><b>SOUR</b> CLIENT</span></span><i class="sp"></i>${wctl()}</header>
+    <section class="ob-main"><div class="ob-p" role="progressbar" aria-valuemin="1" aria-valuemax="${n}" aria-valuenow="${at + 1}" aria-label="Setup">${Array.from({ length: n }, (_, k) => `<i class="${k <= at ? 'on' : ''}"></i>`).join('')}</div>
+      <small class="ob-n">${n > 1 ? `Step ${at + 1} of ${n}` : ''}</small>
+      <div class="ob-c scroll ${once('obstep' + i, 'ob-anim')}" data-key="obc-${i}">${main}</div><div class="ob-f">${back}<span>${next}</span></div></section>
+    <aside class="ob-art" aria-hidden="true">${[OB_ART[i - 1], OB_ART[i]].filter(Boolean).map((k) => `<div data-key="oba-${k}" class="${k === OB_ART[i] ? once('oba-' + k, 'blurin') : ''}" style="background-image:url(${sceneUrl(k)})"></div>`).join('')}
+      <p class="ob-tip"><span id="sptip">${esc(TIPS[S.tipI % TIPS.length])}</span></p></aside>
+  </div>`;
 }
 const TOUR = [
-  ['rail', 'Pick what to play', 'Your profiles are along the bottom. Each has its own version, mods and memory. The coloured tag shows the version.'],
-  ['play', 'Then press Play', 'Play starts the selected profile. Progress shows next to it while Minecraft loads.'],
-  ['board', 'Your home', 'Friends, playtime and quick join. Sour Gold members can move, resize, add and remove these.'],
-  ['nav-profiles', 'Profiles', 'Add mods from Modrinth and CurseForge. Right-click a profile to rename it, change its picture or delete it.'],
-  ['nav-cosmetics', 'Cosmetics and skins', 'Wear wings, cloaks, hats and more, make a custom cloak and change your Minecraft skin.'],
-  ['nav-playtime', 'Playtime', 'Your play sessions by day, server and profile.'],
-  ['nav-screenshots', 'Screenshots', 'F2 screenshots from all your profiles.'],
+  ['rail', 'Your profiles', 'Each profile has its own version, mods and settings. Select one to play it.'],
+  ['play', 'Play', 'Starts the selected profile. The button beside it opens the profile’s settings.'],
+  ['board', 'Home widgets', 'See your playtime and friends here. Sour Gold members can rearrange them.'],
+  ['nav-profiles', 'Profiles', 'Create, rename and import profiles, or change their pictures.'],
+  ['nav-discover', 'Discover', 'Find mods and resource packs, and add them to your profiles.'],
+  ['nav-you', 'You', 'Your cosmetics, skins, screenshots and playtime.'],
   ['friends', 'Friends', 'See who’s online, chat and join their server.'],
-  ['bell', 'Notifications', 'Friend requests, messages and updates. Use the flag next to it to report a player or a cloak.'],
-  ['acct', 'Your account', 'Switch accounts, open Settings or sign out. You can replay this tour in Settings > About.'],
+  ['acct', 'Your account', 'Switch accounts and open Settings. You can replay this tour from Settings > About.'],
 ];
 function Tour() {
   if (S.tour == null) return '';
   return `<div id="tour" style="position:absolute;inset:0;z-index:45"><div class="tour-hole" id="thole"></div><div class="tour-card" id="tcard">
-    <span style="font-size:12px;color:var(--zest-txt);font-weight:700">${S.tour + 1} of ${TOUR.length}</span><h3>${TOUR[S.tour][1]}</h3><p>${TOUR[S.tour][2]}</p>
-    <div class="tour-f"><div class="tdots">${TOUR.map((_, k) => `<i class="${k === S.tour ? 'on' : ''}"></i>`).join('')}</div><span style="display:flex;gap:6px">${B('ghost sm', 'Skip', 'tourend')}${B('pri sm', S.tour === TOUR.length - 1 ? 'Finish' : 'Next', 'tournext')}</span></div></div></div>`;
+    <small>${S.tour + 1} of ${TOUR.length}</small><h3>${TOUR[S.tour][1]}</h3><p>${TOUR[S.tour][2]}</p>
+    <div class="tour-f"><div class="tdots">${TOUR.map((_, k) => `<i class="${k === S.tour ? 'on' : ''}"></i>`).join('')}</div><span style="display:flex;gap:6px">${B('ghost sm', 'Skip', 'tourend')}${S.tour ? B('ghost sm', 'Back', 'tourback') : ''}${B('pri sm', S.tour === TOUR.length - 1 ? 'Finish' : 'Next', 'tournext')}</span></div></div></div>`;
 }
 /* The spotlight hole. Measured only once, it came out too wide and too low: the step could be measured while the
    bottom bar or a page was still sliding in (an entrance transform moves the box), and the rail's own box runs the
    whole width up to Play. So the hole is the union of what is really drawn inside the target (cards, buttons), and
    it is measured again every frame for a moment after each step and on resize, until the layout has settled. */
 function tourBox(el) {
-  const kids = [...el.children].filter((c) => c.offsetWidth && c.offsetHeight && getComputedStyle(c).visibility !== 'hidden');
+  const kids = (el.matches('[data-tour="board"]') ? [...el.querySelectorAll('[data-w]')] : [...el.children]).filter((c) => c.offsetWidth && c.offsetHeight && getComputedStyle(c).visibility !== 'hidden');
   if (!kids.length || !el.matches('[data-tour="rail"], [data-tour="board"]')) return rel(el);
   let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
   kids.forEach((c) => { const r = rel(c); x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y); x1 = Math.max(x1, r.x + r.w); y1 = Math.max(y1, r.y + r.h); });
@@ -2260,7 +2038,7 @@ function placeTour(fromTrack) {
    - Entry classes (once()) stay on for 1.5 s after an element is born, so a re-render cannot cut an
      entrance short; if the markup asks for one again on an older element it is restarted. */
 const ENTER_CLS = ['in', 'vin', 'enter', 'slidein', 'ob-anim', 'fromR', 'fromL', 'blurin', 'barin'];
-const ENTER_SET = new Set(ENTER_CLS), JS_CLS = new Set(['has-pill', 'has-ring', 'dragging', 'over']);
+const ENTER_SET = new Set(ENTER_CLS), JS_CLS = new Set(['live', 'has-pill', 'has-ring', 'dragging', 'over', 'sdo', 'sft', 'sfb']);
 const mKey = (n) => n.nodeType === 1 ? (n.getAttribute('data-key') || n.getAttribute('data-flip') || null) : null;
 const mSame = (a, b) => a.nodeType === b.nodeType && (a.nodeType !== 1 || a.tagName === b.tagName);
 const mSkip = (c) => c.nodeType === 1 && (c.classList.contains('mghost') || c.hasAttribute('data-inj'));
@@ -2431,7 +2209,7 @@ function motionPlay(b, removed) {
     }
   });
   // 2) exits
-  const ghostTo = (el) => el.matches('.toast') || el.matches('.lpop') ? 'translateX(18px)' : el.matches('.bottom') ? 'translateY(30px)' : 'translateY(-4px) scale(.97)';
+  const ghostTo = (el) => el.matches('.toast') ? 'translateY(-18px)' : el.matches('.lpop') ? 'translateX(18px)' : el.matches('.bottom') ? 'translateY(30px)' : 'translateY(-4px) scale(.97)';
   const famsNow = new Set([...win.querySelectorAll('[data-flip]')].map((e) => fam(e.dataset.flip)));
   removed.forEach((node) => {
     if (node.matches('.page')) {
@@ -2453,11 +2231,6 @@ function motionPlay(b, removed) {
 }
 
 /* ------------------------------------------------------------------ shell */
-function Bg() {
-  const night = S.bg === 'night' && !S.bgUrl;
-  const inner = S.ob == null && S.page !== 'home';
-  return `<div class="bg ${night ? 'night' : ''} ${inner ? 'inner ' + once('bginner', 'blurin') : ''}" style="${night ? '' : `background-image:url(${S.bgUrl ? S.bgUrl : 'a/bg/' + S.bg + '.jpg'})`}"></div><div class="bg-grade"></div><div class="bg-dim"></div><div class="bg-vig"></div>`;
-}
 function Page() {
   switch (S.page) {
     case 'home': return `<div data-key="pg-home" class="page ${once('pg-home', 'enter')}">${Home()}</div>`;
@@ -2473,10 +2246,6 @@ function Page() {
   }
   return '';
 }
-function Shell() {
-  const home = S.page === 'home';
-  return `${Top()}<main class="content ${home ? '' : 'full'}">${Page()}</main>${home ? Bottom() : ''}${LaunchPop()}`;
-}
 function edgeFade(sc) {
   const s = sc.getBoundingClientRect(), F = 44, more = sc.scrollTop + sc.clientHeight < sc.scrollHeight - 1;
   sc.querySelectorAll('.w, .tray').forEach((w) => {
@@ -2489,14 +2258,16 @@ function edgeFade(sc) {
 /* Switching view inside the friends drawer (list, a chat, a group, settings, new group) moves like the drawer and
    the in-game mods screen: the old view leaves in 200 ms ease-in (fade + 16 px), the new one enters
    in 240 ms ease-out (fade + 20 px). The old view is a copy laid over the drawer; .mghost keeps morph off it. */
-let dvKey = null, dvSwitch = false;
+let dvKey = null, dvSwitch = false, dvBack = false;
+const dvDepth = (k) => (k === 'list' ? 0 : /^[cg]:/.test(k) ? 1 : 2);   // going deeper moves left, going back moves right
 const drawerView = () => (S.drawer && !S.drawerOut ? S.frView || (S.chatGroup ? 'g:' + S.chatGroup : S.chatWith ? 'c:' + S.chatWith : 'list') : null);
 function dvLeave() {
   const was = dvKey, now = drawerView(); dvKey = now;
   if (!was || !now || was === now) return false;
+  dvBack = dvDepth(now) < dvDepth(was);
   const dr = win.querySelector('.layer > .drawer:not(.mghost)'); if (!dr) return false;
   const g = dr.cloneNode(true);
-  g.className = 'drawer dvghost mghost'; g.removeAttribute('data-key');
+  g.className = 'drawer dvghost mghost' + (dvBack ? ' dvb' : ''); g.removeAttribute('data-key');
   g.querySelectorAll('[id],[data-key],[data-a]').forEach((e) => { e.removeAttribute('id'); e.removeAttribute('data-key'); e.removeAttribute('data-a'); });
   g.style.cssText = `top:${dr.offsetTop}px;left:${dr.offsetLeft}px;right:auto;bottom:auto;width:${dr.offsetWidth}px;height:${dr.offsetHeight}px`;
   dr.parentNode.appendChild(g); setTimeout(() => g.remove(), 220);
@@ -2508,7 +2279,7 @@ function render() {
   const motion = motionCapture();
   dvSwitch = dvLeave();
   curK = new Set();
-  const removed = morph(win, Bg() + (S.ob != null ? Onboarding() : Shell()) + `<div class="layer" data-key="layer">${S.ob == null ? Drawer() + Menu() + Tour() : ''}${Dialog()}${S.toast ? `<div class="toast ${S.toast.warn ? 'warn' : ''} ${S.toast.act ? 'act' : ''} ${once('toast' + S.toast.k, 'in')}" data-key="toast${S.toast.k}"${S.toast.act ? ` role="button" tabindex="0" data-a="${S.toast.act.a}" data-v="${esc(S.toast.act.v)}"` : ''}>${S.toast.act ? ic(S.toast.act.ico, 17) : ic(S.toast.warn ? 'alert' : 'check', 17, S.toast.warn ? 2.1 : 2.6)}${S.toast.act ? `<span class="t"><b>${esc(S.toast.t)}</b><span>${esc(S.toast.act.sub)}</span></span>` : esc(S.toast.t)}</div>` : ''}</div>`);
+  const removed = morph(win, Bg() + (S.ob != null ? Onboarding() : Shell()) + `<div class="layer" data-key="layer">${S.ob == null ? Drawer() + Menu() + Tour() : ''}${Dialog()}${S.toast ? `<div class="toast ${S.toast.warn ? 'warn' : ''} ${S.toast.act ? 'act' : ''} ${once('toast' + S.toast.k, 'in')}" data-key="toast${S.toast.k}"${S.toast.act ? ` role="button" tabindex="0" data-a="${S.toast.act.a}" data-v="${esc(S.toast.act.v)}"` : ''}>${S.toast.act ? ic(S.toast.act.ico, 17) : ic(S.toast.warn ? 'alert' : 'check', 17, S.toast.warn ? 2.1 : 2.6)}${S.toast.act ? `<span class="t"><b>${esc(S.toast.t)}</b><span>${esc(S.toast.act.sub)}</span></span>` : `<span class="tx">${esc(S.toast.t)}</span>`}${S.toast.warn && !S.toast.act ? `<button class="tclose" data-a="toastx" aria-label="Close">${ic('x', 14)}</button>` : ''}</div>` : ''}</div>`);
   // The toast sits under the launch notification cards when they show (both live top right).
   if (S.toast) { const lp = document.querySelector('.lpops'); document.documentElement.style.setProperty('--toast-top', (lp && lp.offsetHeight ? 74 + lp.offsetHeight + 10 : 74) + 'px'); }
   prevK = curK;
@@ -2541,7 +2312,8 @@ const chatBottom = () => { const c = win.querySelector('.chat'); if (c) c.scroll
 function closeDetail() { if (!S.detail || S.detailOut) return; S.detailOut = true; render(); setTimeout(() => { S.detail = null; S.detailOut = false; S.browse = false; S.modPick = null; render(); }, 300); }
 let toastT = 0;
 // act {a, v, sub, ico}: a card that can be clicked (runs ACT[a](v)) stays up 12 s, long enough to reach it.
-function toast(t, warn, act) { S.toast = { t, k: Date.now(), warn: !!warn, act: act || null }; clearTimeout(toastT); toastT = setTimeout(() => { S.toast = null; render(); }, act ? 12000 : 2400); }
+// An error stays long enough to read (8 to 20 s, by length) and has a close button.
+function toast(t, warn, act) { S.toast = { t, k: Date.now(), warn: !!warn, act: act || null }; clearTimeout(toastT); toastT = setTimeout(() => { S.toast = null; render(); }, act ? 12000 : warn ? Math.min(20000, Math.max(8000, String(t).length * 90)) : Math.max(2400, String(t).length * 60)); }
 function openDlg(type, extra = {}) { S.menu = null; S.closing = false; S.dialog = Object.assign({ type }, extra); }
 function closeDlg(after) { if (!S.dialog) return; if (S.dialog.st && HOOK.standingClosed) { const st = S.dialog.st; S.dialog.st = null; HOOK.standingClosed(st); } S.closing = true; render(); setTimeout(() => { S.dialog = null; S.closing = false; if (after) after(); render(); }, 170); }
 function closeDrawer() { S.drawerOut = true; render(); setTimeout(() => { S.drawer = null; S.drawerOut = false; S.chatWith = null; render(); }, 200); }
@@ -2580,7 +2352,7 @@ function stopRun(id) { if (HOOK.stopRun) return HOOK.stopRun(id); clearInterval(
 const ACT = {
   go: (v) => go(v),
   pick: (v) => { S.sel = v; S.menu = null; },
-  pin: (v, el, e) => { if (e) e.stopPropagation(); const on = pinned(v); S.pins = on ? S.pins.filter((x) => x !== v) : [...S.pins, v]; if (S.menu && S.menu.type === 'prof') S.menu = null; toast(on ? prof(v).name + ' unpinned' : prof(v).name + ' pinned to the bottom bar'); },
+  pin: (v, el, e) => { if (e) e.stopPropagation(); const on = pinned(v); S.pins = on ? S.pins.filter((x) => x !== v) : [...S.pins, v]; if (S.menu && S.menu.type === 'prof') S.menu = null; },
   // A second click on a starting Play cancels it - but not the second half of a double-click (S.playAt).
   play: () => { if (RUN() === 'run') openDlg('stop', { x: S.sel }); else if (!RUN()) { S.playAt = Date.now(); startLaunch(); } else if (Date.now() - (S.playAt || 0) > 700) ACT.launchcancel(S.sel); },
   launchcancel: (v) => { const L = RUN(v); if (!L || L === 'run' || L.stopping) return; stopRun(v); if (!HOOK.stopRun) toast('Launch cancelled'); },
@@ -2602,14 +2374,14 @@ const ACT = {
   savep: () => { S.dirty = false; toast('Saved ' + prof(S.detail).name); },
   modsrc: (v) => { S.modSrc = v; },
   browse: (v, el) => { if (el && el.closest('[data-a="install"]')) return false; S.browse = true; S.modPick = v || null; if (S.keepQ) S.keepQ = false; else S.modQ = ''; },
-  browseclose: () => { S.mbNet = null; S.cfHold = false; S.browseOut = true; render(); setTimeout(() => { S.browse = false; S.browseOut = false; S.modPick = null; render(); }, 300); return false; },
+  browseclose: () => { S.mbNet = null; S.cfHold = false; S.browseOut = true; render(); setTimeout(() => { S.browse = false; S.browseOut = false; S.modPick = null; render(); }, 120); return false; },
   modcat: (v) => { S.modCat = v; },
   modsort: (v) => { S.modSort = v; },
   modpick: (v) => { S.modPick = v || null; },
   install: (v, el, e) => { if (e) e.stopPropagation(); S.inst[v] = 'busy'; setTimeout(() => { S.inst[v] = 'done'; toast(v + ' added to ' + prof(S.detail).name); render(); }, 1100); },
   ptall: () => { if (S.page !== 'playtime') go('playtime'); S.ptAll = true; S.menu = null; },
   ptallback: () => { S.ptAll = false; },
-  impbring: (v) => { S.impBring = S.impBring || [true, true, true, true]; S.impBring[+v] = !S.impBring[+v]; },
+  impbring: (v) => { S.impBring = S.impBring || [true, true, true, true, true]; S.impBring[+v] = !S.impBring[+v]; },
   pkfold: (v) => { S.pkOpen = S.pkOpen || {}; const k = S.detail + '/' + v; S.pkOpen[k] = !S.pkOpen[k]; },
   modtog: (v, el) => { el.classList.toggle('on'); return false; },
   delkeep: (v, el) => { S.delDrop = !S.delDrop; el.classList.toggle('on', !S.delDrop); return false; },
@@ -2627,8 +2399,9 @@ const ACT = {
   closemenu: () => { S.menu = null; },
   pview: (v) => { UIP.pv = v; saveUIP(); },
   // Discover: install to another profile. The list is searched again for that profile's version and loader.
-  // The search carries over, so the box and the list agree.
-  discto: (v) => { S.menu = null; if (v === S.discP) return; S.discP = v; S.discPs = [v]; S.detail = v; S.modPick = null; S.inst = {}; S.keepQ = true; ACT.browse(); },
+  // The search carries over (browse cleared S.modQ but the typed box kept its text, so
+  // the box said "appleskin" over the whole unfiltered list).
+  discto: (v) => { if (!S.menuHold) S.menu = null; if (v === S.discP) return; S.discP = v; S.discPs = [v]; S.detail = v; S.modPick = null; S.inst = {}; S.keepQ = true; ACT.browse(); },
   // Discover's profile screen
   disctick: (v) => { const a = S.discSel || (S.discSel = []), i = a.indexOf(v); if (i >= 0) a.splice(i, 1); else a.push(v); },
   disctickall: () => { S.discSel = S.discSel && S.discSel.length === PR().length ? [] : profSorted(PR()).map((p) => p.id); },
@@ -2660,7 +2433,8 @@ const ACT = {
   disctdef: (v) => { UIP.dt = v; saveUIP(); },
   psort: (v) => { UIP.ps = v; saveUIP(); S.menu = null; },
   pgroup: (v) => { UIP.pg = v; saveUIP(); S.menu = null; },
-  prail: (v) => { UIP.rail = v; saveUIP(); S.menu = null; toast(v === 'pinned' ? 'Bottom bar: pinned profiles only' : 'Bottom bar: pinned profiles, then recent'); },
+  prail: (v) => { UIP.rail = v; saveUIP(); S.menu = null; },
+  hsize: (v) => { UIP.hsize = v; saveUIP(); },
   switchacct: (v) => { S.menu = null; toast('Switched to ' + v); },
   drawer: () => { S.menu = null; if (S.drawer) { closeDrawer(); return false; } S.drawer = 'friends'; S.chatWith = null; },
   drawerclose: () => { closeDrawer(); return false; },
@@ -2675,7 +2449,7 @@ const ACT = {
   frmute: () => { const k = muteKey(), on = !isMuted(k); MUTED = on ? MUTED.concat(k) : MUTED.filter((x) => x !== k); try { localStorage.setItem('sour.frMuted', JSON.stringify(MUTED)); } catch (e) {} S.chatMenu = false;
     toast(on ? 'Chat muted. Notifications and unread counts are hidden.' : 'Unmuted'); },
   grpiconopen: () => { S.chatMenu = false; S.emojiOpen = false; S.emoQ = ''; S.grpIconOpen = !S.grpIconOpen; },
-  grpiconset: (v) => { S.chatMenu = false; S.grpIconOpen = false; const g = grp(S.chatGroup); if (!g) return false; g.icon = v || null; if (HOOK.grpIcon) HOOK.grpIcon(g, v || ''); else toast(v ? 'Group icon set' : 'Group icon removed'); },
+  grpiconset: (v) => { S.chatMenu = false; S.grpIconOpen = false; const g = grp(S.chatGroup); if (!g) return false; g.icon = v || null; if (HOOK.grpIcon) HOOK.grpIcon(g, v || ''); else {} },
   frsettings: () => { S.frView = 'settings'; S.emojiOpen = false; S.chatMenu = false; },
   chatmenu: () => { S.chatMenu = !S.chatMenu; S.emojiOpen = false; },
   frx: (v) => {
@@ -2720,6 +2494,7 @@ const ACT = {
   sipaste: () => { S.dialog.step = 'paste'; S.dialog.pasteErr = ''; },
   sipastego: () => { S.dialog.step = 'done'; },
   signstep: (v) => { if (v === 'browser') v = 'wait'; S.dialog.step = v; if (v === 'wait') setTimeout(() => { if (S.dialog && S.dialog.type === 'signin' && S.dialog.step === 'wait') { S.dialog.step = 'done'; render(); } }, 1600); },
+  toastx: () => { clearTimeout(toastT); S.toast = null; },
   dorename: (v) => { const n = (win.querySelector('#renamein') || {}).value; if (n) prof(v).name = n.trim() || prof(v).name; closeDlg(() => toast('Renamed to ' + prof(v).name)); return false; },
   dosetpic: (v, el) => { prof(v).pic = el.dataset.x; },
   picpg: (v) => { S.dialog.pg = Math.max(0, (S.dialog.pg || 0) + +v); },
@@ -2730,7 +2505,6 @@ const ACT = {
   npstart: (v) => {
     if (v === 'import') { openDlg('import'); return; }
     if (v === 'modpack') { openDlg('modpack', { packName: 'Fabulously Optimized', version: '9.0.0', name: 'Fabulously Optimized', mc: '1.21.11', loader: 'Fabric', mods: 42, downloadMb: 61.3, skipped: ['sodium.jar (Sour Client already includes Sodium)'], warnings: [] }); return; }
-    S.dialog.start = 1; S.dialog.browse = v === 'browse';
   },
   mpick: () => { toast('Pick a .mrpack or .zip file'); },
   mpgo: () => { const n = (document.getElementById('mpname') || {}).value || 'the pack'; closeDlg(() => toast('Importing ' + n)); return false; },
@@ -2744,18 +2518,18 @@ const ACT = {
   dosave: () => { S.dirty = false; const t = S.dialog.then; closeDlg(() => { toast('Saved'); if (t === 'profiles') closeDetail(); else go(t); }); return false; },
   repk: (v) => { S.dialog.k = v; },
   dorestoreall: () => { closeDlg(() => toast('Settings restored to default')); return false; },
-  dorestore: () => { Object.assign(S, { bg: 'autumn', frost: 62, fblur: 40, tint: 3, vig: 50, dim: 30, bgblur: 0, accent: '#087815' }); closeDlg(() => toast('Default look restored')); return false; },
+  dorestore: () => { Object.assign(S, { bg: 'profile', frost: 62, fblur: 40, tint: 3, vig: 50, dim: 30, bgblur: 0, accent: '#087815' }); closeDlg(); return false; },
   doredeem: () => { const c = ((win.querySelector('#codein') || {}).value || '').trim().toUpperCase(); if (!c) return;
-    S.dialog.code = c; S.dialog.step = 'check';
-    setTimeout(() => { if (!S.dialog || S.dialog.type !== 'redeem') return; if (c === 'OLD') { S.dialog.step = 'used'; render(); } else { S.dialog = { type: 'goldWelcome' }; S.view = 'gold'; render(); } }, 1300); },
-  redeemback: () => { S.dialog.step = 'enter'; S.dialog.code = ''; },
+    // the prototype's answer; the launcher asks the server instead (live.js)
+    Object.assign(S.dialog, { code: c, step: 'check', err: '' });
+    setTimeout(() => { if (!S.dialog || S.dialog.type !== 'redeem') return; Object.assign(S.dialog, c === 'OLD' ? { step: 'enter', err: 'This account has already used a creator code.' } : { step: 'done', by: c, days: 3 }); render(); }, 900); },
   golddo: (v) => { closeDlg(() => { if (v === 'home') { go('home'); S.editing = true; } else go('cosmetics:cloak'); }); return false; },
   toast: (v) => { S.menu = null; toast(v); },
   noop: () => false,
   stok: () => { closeDlg(); return false; },
   stgo: () => { closeDlg(); return false; },
   /* home */
-  wedit: () => { if (!homeGold()) { openDlg('goldUpsell', { why: 'Arranging your home is part of Sour Gold' }); return; } S.editing = !S.editing; },
+  wedit: () => { if (!homeGold()) { openDlg('goldUpsell', { why: 'home' }); return; } S.editing = !S.editing; },
   wremove: (v) => { S.widgets = S.widgets.filter((k) => k !== v); if (S.wcell) delete S.wcell[v]; },
   // added: its default slot or the nearest free cells (wgLayout); resized: stays put if it still fits, else moves
   wadd: (v) => { S.widgets.push(v); },
@@ -2764,17 +2538,21 @@ const ACT = {
   wsize: (v) => { const [k, s] = v.split(':'), old = S.wsize[k]; if (old === s) return;
     const g = wgGeo(), cur = wgLayout(g).out[k] || [0, 0], { out, used } = wgLayout(g, k);
     S.wsize[k] = s; const [sc, sr] = wgSpan(k);
-    const p = wgFits(g, used, cur[0], cur[1], sc, sr) ? cur : wgNearest(g, used, cur[0], cur[1], sc, sr);
+    // Back to a size it had: the cell it had then, unless it was moved in between or that cell is taken now.
+    const was = (S.wprev || (S.wprev = {}))[k], same = was && String(was.at) === String(cur), home = same && was.s === s && wgFits(g, used, was.cell[0], was.cell[1], sc, sr) ? was.cell : null;
+    const p = home || (wgFits(g, used, cur[0], cur[1], sc, sr) ? cur : wgNearest(g, used, cur[0], cur[1], sc, sr));
     if (!p) { S.wsize[k] = old; toast(`No free space for a ${s === 'w' ? 'wide' : 'tall'} widget. Move or remove one first`, true); return; }
+    S.wprev[k] = home ? null : same ? Object.assign(was, { at: p }) : { s: old, cell: cur, at: p };
     S.wcell = wgSave(g, Object.assign({}, out, { [k]: p })); },
   wreset: () => { S.wcell = null; S.widgets = ['week', 'friends', 'quick', 'news', 'shots']; S.wsize = { week: 't', friends: 's', quick: 's', news: 's', shots: 's', gold: 's', community: 's', streak: 's' }; },
   /* cosmetics */
-  costab: (v) => { if (v === 'cloak' && !gold()) { openDlg('goldUpsell', { why: 'Custom cloaks are part of Sour Gold' }); return; } S.cosTab = v; S.gear = false; },
+  costab: (v) => { if (v === 'cloak' && !gold()) { openDlg('goldUpsell', { why: 'cloak' }); return; } S.cosTab = v; S.gear = false; },
   ccback: () => { S.ccClosing = true; render(); setTimeout(() => { S.ccClosing = false; S.cosTab = 'wardrobe'; render(); }, 300); return false; },
-  cat: (v) => { S.cosCat = v; S.menu = null; },
+  cat: (v) => { S.cosQ = ''; S.menu = null; catJump(v); },
   wear: (v) => { const it = BY[v]; if (S.worn[it.type] === v && S.focus === v) return; S.worn[it.type] = v; S.focus = v; S.gear = false; },
-  unwear: (v) => { S.worn[BY[v].type] = null; toast('Took off ' + BY[v].name); },
-  slot: (v) => { S.cosCat = v; if (S.worn[v]) S.focus = S.worn[v]; S.gear = false; },
+  unwear: (v) => { S.worn[BY[v].type] = null; },
+  try9: (v) => { S.focus = v; S.gear = false; },
+  slot: (v) => { catJump(v); if (S.worn[v]) S.focus = S.worn[v]; S.gear = false; },
   gear: () => { S.gear = !S.gear; },
   pose: (v) => { opts(S.focus).pose = v; },
   tint: (v) => { opts(S.focus).tint = v === 'none' ? null : +v; },
@@ -2825,17 +2603,18 @@ const ACT = {
   shotselall: () => { const ids = shotList0().map((s) => s[0]), cur = S.shotSel || [];
     S.shotSel = ids.every((id) => cur.includes(id)) ? cur.filter((id) => !ids.includes(id)) : [...new Set(cur.concat(ids))]; },
   // The mock deletes in place; live.js swaps this for the real Recycle Bin call.
-  shotdelmany: () => { const ids = S.shotSel || []; closeDlg(() => { D.shots = D.shots.filter((s) => !ids.includes(s[0])); S.shotSel = null; toast(`Moved ${ids.length} to the Recycle Bin`); render(); }); return false; },
+  shotdelmany: () => { const ids = S.shotSel || []; closeDlg(() => { D.shots = D.shots.filter((s) => !ids.includes(s[0])); S.shotSel = null; toast(`Moved ${ids.length} to the ${BIN}`); render(); }); return false; },
   shotnav: (v) => { S.dialog.x = v; S.dialog.z = 1; S.dialog.px = 0; S.dialog.py = 0; },
   shotzoom: (v) => { const d = S.dialog; if (+v === 0) { d.z = 1; d.px = 0; d.py = 0; } else lbZoom(d, +v > 0 ? 1.25 : 0.8); },
   setsec: (v) => { S.setSec = v; },
   pref: (v) => { if (v === 'multi' && HOOK.setMulti) { HOOK.setMulti(!S.prefs.multi).then(render, (e) => toast(e)); return false; } S.prefs[v] = !S.prefs[v]; },
   pub: (v) => { S.pub[v] = !S.pub[v]; },
-  bg: (v) => { if (!gold()) { openDlg('goldUpsell', { why: 'Backgrounds are part of Sour Gold' }); return; } S.bg = v; },
-  accent: (v) => { if (!gold()) { openDlg('goldUpsell', { why: 'Accent colours are part of Sour Gold' }); return; } S.accent = v; },
+  bg: (v) => { S.bg = v; },
+  accent: (v) => { if (!gold()) { openDlg('goldUpsell', { why: 'accent' }); return; } S.accent = v; },
   tour: () => { go('home'); S.tour = 0; },
-  tournext: () => { if (S.tour >= TOUR.length - 1) { S.tour = null; toast("Tour finished"); } else S.tour++; },
+  tournext: () => { if (S.tour >= TOUR.length - 1) { S.tour = null; } else S.tour++; },
   tourend: () => { S.tour = null; },
+  tourback: () => { if (S.tour) S.tour--; },
   ob: () => { S.ob = 0; S.obs = {}; S.page = 'home'; S.menu = null; S.drawer = null; },
   obsign: () => { S.obs.si = 'wait'; setTimeout(() => { if (S.ob === 0) { S.obs.si = 'done'; render(); } }, 1500); },
   obnext: () => { S.ob++; if (S.ob === 1) setTimeout(() => { S.obs.upd = true; render(); }, 1200); },
@@ -2920,25 +2699,6 @@ win.addEventListener('click', (e) => {
   if (offClose()) { closeDrawer(); return; }
   if (r !== false) render();
 });
-function showTip(el) {
-  let box = win.querySelector('.tipbox');
-  if (!el) { if (box) box.remove(); return; }
-  if (!box) { box = document.createElement('div'); box.className = 'tipbox'; box.setAttribute('data-inj', ''); win.appendChild(box); }
-  /* ⚠ TEXT, NEVER innerHTML. tip() escapes into the attribute and dataset hands it back
-     DECODED, so innerHTML here would run any markup in the tip - a mod or friend name one day. */
-  const [a, b] = el.dataset.tip.split('|');
-  const tb = document.createElement('b'); tb.textContent = a;
-  box.replaceChildren(tb);
-  if (b) { const ts = document.createElement('span'); ts.textContent = b; box.appendChild(ts); }
-  const r = rel(el), w = box.offsetWidth, h = box.offsetHeight;
-  let x = r.x + r.w / 2 - w / 2, y = r.y - h - 8;
-  if (y < 66) y = r.y + r.h + 8;
-  x = Math.max(8, Math.min(W - w - 8, x));
-  box.style.left = x + 'px'; box.style.top = y + 'px';
-}
-let tipEl = null;
-win.addEventListener('mouseover', (e) => { const t = e.target.closest('[data-tip]'); if (t === tipEl && win.querySelector('.tipbox')) return; tipEl = t; showTip(t); });
-win.addEventListener('mouseleave', () => { tipEl = null; showTip(null); });
 // A store cloak's card plays its animated face while the pointer is on it (the website store does the same).
 win.addEventListener('mouseover', (e) => { const c = e.target.closest('.citem'); const g = c && c.querySelector('img[data-anim]'); if (!g || g.dataset.still) return; g.dataset.still = g.getAttribute('src'); g.setAttribute('src', g.dataset.anim);
   const out = (ev) => { if (c.contains(ev.relatedTarget)) return; c.removeEventListener('mouseout', out); if (g.dataset.still) { g.setAttribute('src', g.dataset.still); delete g.dataset.still; } }; c.addEventListener('mouseout', out); });
@@ -2947,9 +2707,9 @@ win.addEventListener('mouseover', (e) => { const c = e.target.closest('.citem');
  * input + change, so app.js's and live.js's listeners run exactly as they did with the native list. The list is
  * clamped to the window like every menu: below the select, flipped above it, or pushed back in. */
 let sdrop = null;
-function closeSdrop() { if (!sdrop) return; sdrop.box.remove(); sdrop.sel.classList.remove('open'); document.removeEventListener('keydown', sdropKey, true); sdrop = null; }
+function closeSdrop() { if (!sdrop) return; const b = sdrop.box; b.classList.add('out'); setTimeout(() => b.remove(), 110); sdrop.sel.classList.remove('open', 'sdo'); document.removeEventListener('keydown', sdropKey, true); sdrop = null; }
 function pickSdrop(i) {
-  const s = sdrop.sel; closeSdrop(); if (s.selectedIndex === i) return;
+  if (!sdrop) return; const s = sdrop.sel; closeSdrop(); if (s.selectedIndex === i) return;
   s.selectedIndex = i; s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true }));
 }
 function sdropKey(e) {
@@ -2977,11 +2737,11 @@ function openSdrop(sel) {
   const w = box.offsetWidth, bh = Math.min(box.scrollHeight, 340, H - 16); box.style.maxHeight = bh + 'px';
   let y = r.y + r.h + 4; if (y + bh > H - 8) y = r.y - 4 - bh >= 8 ? r.y - 4 - bh : Math.max(8, H - bh - 8);
   box.style.left = Math.max(8, Math.min(W - w - 8, r.x)) + 'px'; box.style.top = y + 'px';
-  if (y < r.y) box.style.transformOrigin = 'bottom left';
+  if (y < r.y) box.classList.add('up');
   const on = box.querySelector('.mi.on'); if (on) on.scrollIntoView({ block: 'nearest' });
   box.addEventListener('mousedown', (e) => e.preventDefault());   // the select keeps focus, so the keys keep working
   box.addEventListener('click', (e) => { e.stopPropagation(); const b = e.target.closest('.mi'); if (b) pickSdrop(+b.dataset.i); });
-  sel.classList.add('open'); sdrop = { sel, box };
+  sel.classList.add('open', 'sdo'); sdrop = { sel, box };
   document.addEventListener('keydown', sdropKey, true);
 }
 win.addEventListener('mousedown', (e) => {
@@ -2996,6 +2756,10 @@ win.addEventListener('keydown', (e) => {
 }, true);
 win.addEventListener('wheel', (e) => { if (sdrop && !sdrop.box.contains(e.target)) closeSdrop(); }, { passive: true });
 window.addEventListener('resize', closeSdrop);
+// The browser's own menu (Reload, Look Up, Search with Google) stays only where text is typed or marked, for copy and paste.
+document.addEventListener('contextmenu', (e) => {
+  if (!e.target.closest('input, textarea, [contenteditable]') && getSelection().isCollapsed) e.preventDefault();
+});
 win.addEventListener('contextmenu', (e) => {
   const t = e.target.closest('[data-ctx]'); if (!t) return;
   e.preventDefault(); const p = ptr(e);
@@ -3031,7 +2795,7 @@ win.addEventListener('input', (e) => {
   if (k === 'emoQ') { S.emoQ = v; render(); return; }
   if (k === 'glQ') { S.glQ = v; if (window.LIVE_GLOG) window.LIVE_GLOG.filter(); return; }
   if (k === 'rpq') { S.dialog.q = v; render(); return; }
-  if (k === 'gldays') { const n = Math.max(1, Math.min(3650, +v || 1)); S.dialog.days = n; const e = new Date(TODAY); e.setDate(e.getDate() + n); const o = win.querySelector('#glend'); if (o) o.textContent = 'days from today — ends ' + fmtDay(e); return; }
+  if (k === 'gldays') { const n = Math.max(1, Math.min(3650, +v || 1)); S.dialog.days = n; const e = new Date(TODAY); e.setDate(e.getDate() + n); const o = win.querySelector('#glend'); if (o) o.textContent = 'days from today, ends ' + fmtDay(e); return; }
   if (k === 'admd') { if (S.dialog) S.dialog[t.dataset.k] = v; if (t.dataset.r) render(); return; }
   if (k === 'clQ') { S.clQ = v; render(); return; }
   if (k === 'cosQ' || k === 'profQ' || k === 'modQ' || k === 'skinCopy') { S[k] = v; if (k !== 'skinCopy') render(); return; }
@@ -3049,7 +2813,7 @@ win.addEventListener('input', (e) => {
 });
 win.addEventListener('change', (e) => { if (e.target.dataset.in === 'close') S.prefs.close = e.target.value; });
 function paintCC() {
-  const ci = win.querySelector('#cropimg'); if (ci) ci.style.cssText = ccImgStyle();
+  const ci = win.querySelector('#cropimg'); if (ci) ci.style.cssText = ccImgStyle(ci.getAttribute('src'));
   const img = ccImg(S.ccSel);
   ['#tex1', '#tex2', '#cape3d'].forEach((s) => { const n = win.querySelector(s); if (n) { const base = s === '#cape3d' ? 'width:80px;height:128px;transform:rotateY(180deg);' : ''; n.style.cssText = base + ccTexStyle(img); } });
   if (HOOK.ccChanged) HOOK.ccChanged();
@@ -3065,12 +2829,12 @@ win.addEventListener('wheel', (e) => {
 let drag = null;
 win.addEventListener('pointerdown', (e) => {
   const t = e.target.closest('[data-drag]'); if (!t) return;
-  drag = { k: t.dataset.drag, x: e.clientX, y: e.clientY, cx: S.cc.x, cy: S.cc.y, rot: S.ccRot }; t.setPointerCapture(e.pointerId); e.preventDefault();
+  drag = { k: t.dataset.drag, x: e.clientX, y: e.clientY, cx: S.cc.x, cy: S.cc.y, rot: S.ccRot, f: t.offsetWidth * .004 }; t.setPointerCapture(e.pointerId); e.preventDefault();
 });
 win.addEventListener('pointermove', (e) => {
   if (!drag) return;
   const dx = (e.clientX - drag.x) / SC, dy = (e.clientY - drag.y) / SC;
-  if (drag.k === 'crop') { S.cc.x = Math.max(-100, Math.min(100, Math.round(drag.cx + dx / 1.2))); S.cc.y = Math.max(-100, Math.min(100, Math.round(drag.cy + dy / 1.2))); paintCC(); }
+  if (drag.k === 'crop') { S.cc.x = Math.max(-100, Math.min(100, Math.round(drag.cx + dx / drag.f))); S.cc.y = Math.max(-100, Math.min(100, Math.round(drag.cy + dy / drag.f))); paintCC(); }
   else if (drag.k === 'rot') { S.ccRot = drag.rot + dx * 0.6; const p = win.querySelector('#p3d'); if (p) p.style.transform = `rotateX(-8deg) rotateY(${S.ccRot}deg)`; }
 });
 win.addEventListener('pointerup', () => { drag = null; });
@@ -3297,7 +3061,512 @@ function fit() {
 window.addEventListener('resize', () => { fit(); render(); });
 let SC = 1, W = 1440, H = 880;
 fit();
+/* ==================================================================== The look. */
+// Home's background: everyone has the two in D.bgs, Gold adds its own pictures
+const UPS = () => (gold() && window.LIVE_BGS ? window.LIVE_BGS() : []);
+const upDel = (u) => `<button class="x" data-a="updel" data-v="${esc(u.k)}" title="Remove" aria-label="Remove ${esc(u.n)}">${ic('x', 13, 2.4)}</button>`;
+IC.compass = '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>'; IC.filter = '<path d="M4 7h16M7 12h10M10 17h4"/>';
+// a picture that only exists as the 128 px icon is too small to fill the window: the profile's scene stands in
+const bigArt = (p) => (p.icon && window.sour && !(window.LIVE_PICFULL && window.LIVE_PICFULL(p)) ? sceneUrl(artOf(p)) : pic(p));
+const heroPic = () => S.bgUrl || (S.bg === 'profile' ? bigArt(prof(S.sel)) : 'a/bg/autumn.jpg');
+if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) document.body.classList.add('no-motion');
+const playBtn8 = (cls = '') => `<button class="play pl-${PLAY_LOOK} ${cls} ${RUN() === 'run' ? 'run' : RUN() ? 'busy' : ''}" id="playbtn" data-a="play" data-tour="play">${playHTML()}</button>`;
+// Home shows the picked profile's progress itself, so its card would only cover the player.
+function LaunchPop() {
+  const ids = S.ob != null ? [] : RUNNING().filter((id) => !S.popHidden[id] && !(S.page === 'home' && id === S.sel)); if (!ids.length) return '';
+  return `<div class="lpops">${ids.map((id) => { const p = prof(id), run = RUN(id) === 'run'; return `<div class="lpop ${once('lpop' + id, 'in')}" data-key="lp-${id}" role="status">${im(pic(p, 1))}<div class="t"><b class="nmw">${run ? `<span class="el">${esc(p.name)}</span> is running` : `Starting <span class="el">${esc(p.name)}</span>`}</b><div class="lstat" data-run="${id}">${statusHTML(id)}</div>${run ? `<div class="lpact"><button class="btn sm" data-a="stopask" data-v="${id}">Stop</button></div>` : RUN(id).stopping ? '' : `<div class="lpact"><button class="btn sm" data-a="launchcancel" data-v="${id}">Cancel</button></div>`}</div><button class="x" data-a="lpopx" data-v="${id}" title="Hide" aria-label="Hide">${ic('x', 15)}</button></div>`; }).join('')}</div>`;
+}
+win.addEventListener('click', (e) => { if (S.flt8 && !e.target.closest('.fw8,.sdrop')) { S.flt8 = false; render(); } }, true);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.flt8) { S.flt8 = false; render(); } });
+
+if (UIP.lk !== 1) { UIP.lk = 1; UIP.pv = 'list'; saveUIP(); }   // first start on this look: the profile list is the default view
+UIP.dm = 'dropdown';
+
+/* The launcher's own background, the way it ships: sharp on Home, blurred behind the glass of every other page. */
+S.bg = 'profile';
+/* The next picture is loaded before it is shown and fades in over the last one, so the window is never black in between. */
+const bgSeen = new Map(); let bgNow = null, bgOld = null, bgWant = null, bgN = 0, bgT = 0;
+function bgPics(u) {
+  bgWant = u;
+  if (u !== bgNow) {
+    if (bgNow === null || !u || (bgSeen.get(u) || {}).ok) { if (bgNow !== null) { bgOld = bgNow; bgN++; clearTimeout(bgT); bgT = setTimeout(() => { bgOld = null; render(); }, 420); } bgNow = u; }
+    else if (!bgSeen.has(u)) { const i = new Image(), s = { i, ok: false }, done = () => { s.ok = true; if (bgWant === u) render(); }; bgSeen.set(u, s); i.src = u; i.decode().then(done, done); }
+  }
+  return bgOld != null && bgOld !== bgNow ? [bgOld, bgNow] : [bgNow];
+}
+function Bg() {
+  const pc = S.ob != null ? '' : heroPic(), inner = S.ob == null && S.page !== 'home';
+  return `${bgPics(pc).map((u) => `<div data-key="bg-${esc(u)}" class="bg ${u ? '' : 'night'} ${inner ? 'inner' : ''} ${bgOld != null && u === bgNow ? once('bg-' + bgN, 'blurin') : ''}" style="${u ? `background-image:url('${esc(u)}')` : ''}"></div>`).join('')}<div class="bg-grade"></div><div class="bg-dim"></div><div class="bg-vig"></div>`;
+}
+/* Every profile has a picture of its own, and the picked one's is the background. Each version has its own set, rendered by us from the game's own blocks and mobs; Gold can add its own.
+   artShare picks one for each new profile; the player can choose another. */
+const SCENES = { cave: 'Cave run', mine: 'Mineshaft', monument: 'Ocean monument', island: 'Island base', forest: 'Forest cave', color: 'Wool street', winter: 'Winter village',
+  '1.21.11-0': 'Coral reef', '1.21.11-1': 'Savanna sunset', mayhem: 'Castle charge', copper: 'Copper city', skies: 'Happy ghast ride', spring: 'Cherry valley', garden: 'Pale garden', trials: 'Trial chamber',
+  '26.3-0': 'Dappled forest', wild: 'Wolf pack', chaos: 'Sulfur cave', takeover: 'Baby animals', camp: 'Forest camp', badlands: 'Badlands' };
+const VSCENES = { '1.8.9': ['mine', 'cave', 'monument', 'island', 'forest'], '1.12.2': ['color', 'winter', 'cave', 'mine', 'monument', 'forest'],
+  '1.21.11': ['trials', 'mayhem', '1.21.11-0', '1.21.11-1', 'copper', 'skies', 'spring', 'garden'], '26.3': ['26.3-0', 'wild', 'chaos', 'takeover', 'camp', 'badlands'] };
+const scenesOf = (p) => VSCENES[p.ver] || VSCENES[/^1\.([0-9]|1[0-2])(\.|$)/.test(p.ver) ? '1.12.2' : '1.21.11'];
+const sceneUrl = (k, sq) => (k.startsWith('up:') ? window.LIVE_UPURL(k.slice(3)) : `a/scene/${k}${sq ? '-s' : ''}.jpg`);
+function artOf(p) {
+  const all = UIP.art || (UIP.art = {});
+  const c = all[p.id] || '', set = scenesOf(p);
+  // an own picture shows while there is Gold and the file is there; the choice is kept either way
+  if (c.startsWith('up:')) return UPS().some((u) => 'up:' + u.k === c) ? c : set[0];
+  return set.includes(c) ? c : set[0];
+}
+// Pictures used to be handed out and saved by themselves, so a saved one says nothing about what the player wants. Start over once; uploads stay.
+if (UIP.artv !== 2) { UIP.artv = 2; UIP.art = Object.fromEntries(Object.entries(UIP.art || {}).filter(([, k]) => String(k).startsWith('up:'))); saveUIP(); }
+// p.icon is a small square; the full picture of a screenshot or an upload comes from live.js.
+pic = (p, sq) => (p.icon ? (!sq && window.LIVE_PICFULL && window.LIVE_PICFULL(p)) || p.icon : sceneUrl(artOf(p), sq));
+/* The first profile of a version gets that version's first picture; each one after it gets the picture used least so far. It is saved, so a profile keeps its picture. */
+const artShare = () => {
+  const all = Object.assign({}, UIP.art), left = D.profiles.filter((p) => !p.icon && !(String(all[p.id] || '').startsWith('up:') || scenesOf(p).includes(all[p.id])));
+  left.forEach((p) => {
+    const set = scenesOf(p), used = D.profiles.filter((q) => q.ver === p.ver && !q.icon).map((q) => all[q.id]), n = (k) => used.filter((u) => u === k).length;
+    all[p.id] = set.reduce((a, k) => (n(k) < n(a) ? k : a), set[0]);
+  });
+  if (left.length) { UIP.art = all; saveUIP(); }
+};
+/* The top bar is the same on every page: four places on the left, you on the right. The name is on Home; elsewhere the lime is enough. */
+const wctl = () => `<div class="wctl"><button data-a="wmin" title="Minimize"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M1 6h10" stroke="currentColor" stroke-width="1.2"/></svg></button><button data-a="wmax" title="${S.winMax ? 'Restore' : 'Maximize'}">${S.winMax ? '<svg width="11" height="11" viewBox="0 0 11 11"><rect x=".6" y="2.6" width="7.8" height="7.8" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M2.6 2.6V.6h7.8v7.8h-2" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>' : '<svg width="11" height="11" viewBox="0 0 11 11"><rect x=".6" y=".6" width="9.8" height="9.8" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>'}</button><button class="x" data-a="wclose" title="Close">${ic('x', 15, 1.6)}</button></div>`;
+function Top() {
+  const me = ME(), r = me.n && rk9(me), is = (k) => S.page === k;
+  const b = (k, n, on) => `<button class="${on ? 'on' : ''}" data-a="go" data-v="${k}" data-tour="nav-${k}" ${on ? 'aria-current="page"' : ''}>${n}</button>`;
+  return `<header class="top9">
+    <button class="wm9 ${is('home') ? '' : 'short'}" data-a="go" data-v="home" title="Home" aria-label="Sour Client, Home"><img src="${markSrc()}" alt=""><span><b>SOUR</b> CLIENT</span></button>
+    <nav class="nav9" aria-label="Launcher">${b('home', 'Home', is('home') || is('gamelog') || is('changelog'))}${b('profiles', 'Profiles', is('profiles'))}${b('discover', 'Discover', is('discover'))}${b('you', 'You', !!YOU9[S.page])}</nav>
+    <i class="sp"></i>
+    ${S.hasUpdate ? `<button class="upd9" data-a="dlg" data-v="update" title="Update ready">${ic('download', 16)}<span>Update</span></button>` : ''}
+    <button class="ibtn" data-a="drawer" data-v="friends" data-tour="friends" title="Friends" aria-label="Friends">${ic('users', 20)}${frAlerts() ? `<span class="dot">${frAlerts() > 9 ? '9+' : frAlerts()}</span>` : ''}</button>
+    <button class="ibtn" data-a="menu" data-v="notifs" data-tour="bell" title="Notifications" aria-label="Notifications">${ic('bell', 20)}${window.LIVE_NT && !window.LIVE_NT().unread ? '' : '<span class="dot small"></span>'}</button>
+    ${!me.n ? `<button class="acct" data-a="dlg" data-v="signin" data-x="add" data-tour="acct">${head('')}<span class="nm">Sign in</span></button>`
+      : `<button class="acct ${S.menu && S.menu.type === 'account' ? 'open' : ''} ${['settings', 'creator'].includes(S.page) ? 'here' : ''}" data-a="menu" data-v="account" data-tour="acct" title="Account and Settings">${head(me.n)}<span class="nm"><span style="color:${esc(r.color)}">${esc(me.n)}</span><small style="color:${r.sub}">${r.label}</small></span>${ic('down', 16)}</button>`}
+    ${wctl()}
+  </header>`;
+}
+/* You: what you wear, your screenshots and your playtime, one row of tabs. The three pages keep their own addresses. */
+const YOU9 = { cosmetics: 1, screenshots: 1, playtime: 1 };
+function YouHead(right = '') {
+  const at = S.page === 'cosmetics' ? S.cosTab : S.page;
+  return `<div class="phead you9"><h1>You</h1><div class="tabs">${[['wardrobe', 'Wardrobe'], ['skins', 'Skins'], ['cloak', gold() ? 'Cloak' : 'Cloak (Gold)'], ['marks', 'Logo mark'], ['screenshots', 'Screenshots'], ['playtime', 'Playtime']].map(([k, n]) => `<button class="${at === k ? 'on' : ''}" data-a="you9" data-v="${k}" ${at === k ? 'aria-current="page"' : ''}>${n}</button>`).join('')}</div><i class="sp"></i>${right}</div>`;
+}
+/* The account menu: who you are, your other accounts as faces, then the few places that are not in the bar.
+   Pointing at a face shows whose it is where your own name stands; pressing it swaps to that account. */
+const rk9 = (a) => rankOf(a.n, window.sour && a.n === ME().n ? gold() : !!a.gold, a.tier), who9 = (a) => { const r = rk9(a); return `<b style="color:${esc(r.color)}">${esc(a.n)}</b><small style="color:${r.sub}">${r.label}</small>`; };
+let who9At = null;
+['pointerover', 'focusin'].forEach((ev) => win.addEventListener(ev, (e) => { if (!win.querySelector('.am9')) { who9At = null; return; } const b = e.target.closest('[data-who9]'); whoShow9(b ? b.dataset.who9 : ME().n); }));
+function Shell() { return `${Top()}<main class="content9 ${S.page === 'home' ? '' : 'sheet9'}">${Page()}</main>${LaunchPop()}`; }
+
+/* The launcher's real widgets on its real grid, on the first screen. UIP.wlow holds the ones the person sent further down.
+   What a small window has no room for goes down there too instead of vanishing. */
+Object.assign(WG_DEF, { week: [-2, 0], friends: [-1, 0], quick: [-2, 1], shots: [-1, 1], news: [-1, 2], gold: [-2, 2] }); Object.assign(WG_FREE, { week: [-2, 0], friends: [-1, 0], gold: [-2, 1], news: [-1, 2] });
+FREE_WSIZE.week = 's'; S.wsize.week = 's';
+const PAD9 = () => (W <= 1120 ? 22 : 32), ALL9 = homeWidgets, low9 = () => (homeGold() ? [] : ['news']);   // the news page is right under Home, so only a person who adds the News widget has it
+homeWidgets = () => ALL9().filter((k) => !low9().includes(k));
+wgGeo = () => { const b = win.querySelector('.bd9'), rw = b && b.clientWidth ? b.clientWidth : W - 2 * PAD9() - 10, rh = H - 64 - 42 - (UIP.hsize === 'small' ? 180 : H <= 760 ? 214 : 250);
+  const cols = Math.max(2, Math.floor((rw + WG_GAP) / (WG_MINW + WG_GAP))); return { cols, cw: (rw - (cols - 1) * WG_GAP) / cols, rows: Math.max(1, Math.floor((rh + WG_GAP) / (WG_ROWH + WG_GAP))), rw, rh }; };
+/* Widget contents, drawn for a card half the old size: one idea per card, details in the tall and wide sizes. */
+const body0 = widgetBody0;
+function widgetBody(k, sz) {
+  const t = sz === 't', w = sz === 'w', n = t ? 7 : w ? 6 : 3, sk = (width, h = 11) => `<i class="skel b" style="width:${width};height:${h}px"></i>`;
+  if (k === 'week' && (D.wait || {}).pt) return `<div class="wk9" aria-busy="true"><div>${sk('96px', 26)}${sk('130px')}</div><div class="ar9">${sk('100%', 64)}</div></div>`;
+  if (k === 'friends' && (D.wait || {}).fr) return `<small class="cnt9" aria-busy="true">${sk('64px')}</small><div class="fl9 ${w ? 'two' : ''}">${Array.from({ length: n }, (_, i) => `<div class="r9"><i class="skel hd"></i>${sk([84, 66, 98][i % 3] + 'px')}${sk([120, 150, 104][i % 3] + 'px', 9)}</div>`).join('')}</div>`;
+  if (k === 'week') {     const st = `<div class="wst9">${wStats().map(([a, b]) => `<span>${a}<b>${b}</b></span>`).join('')}</div>`;
+    return `<div class="wk9"><div><b class="n9">${WK().total}</b><small>${esc(WK().diff)}</small></div>${area9(D.week.map((d) => d[1]), D.week.map((d) => d[0][0]), D.week.map(([, m], i) => [i === 6 ? 'Today' : dayName(6 - i), hm(m)]), 6)}${w ? st : ''}</div>${t ? st + `<div class="fl9">${D.sessions.slice(0, 2).map((s) => `<div class="r9"><b>${esc(s.srv)}</b><small>${s.when}</small><em>${s.len}</em></div>`).join('')}<button class="wsub" data-a="ptall">Recent sessions${ic('right', 13, 2.4)}</button></div>` : ''}`; }
+  if (k === 'friends') { const on = D.friends.filter((f) => f.on), l = on.concat(D.friends.filter((f) => !f.on)).slice(0, n);
+    return `<small class="cnt9">${on.length ? on.length + ' online' : 'Nobody online'}</small><div class="fl9 ${w ? 'two' : ''}">${l.map((f) => `<div class="r9 ${f.on ? '' : 'off'}"><span class="on-dot ${f.on === 2 ? 'idle' : f.on ? '' : 'off'}">${head(f.n)}</span><b>${esc(f.n)}</b><small>${esc(f.st)}</small>${f.join ? `<button class="lk9" data-a="joinfriend" data-v="${esc(f.n)}">Join</button>` : ''}</div>`).join('') }${l.length < (t ? 7 : 3) ? `<button class="r9 add20" data-a="drawer" data-v="friends"><i>${ic('plus', 13, 2.4)}</i><b>Add a friend</b></button>` : ''}</div>`; }
+  if (k === 'quick') { const m = t ? 5 : w ? 4 : 2, ver = prof(S.sel).ver, wl = quickWorlds(S.sel, ver).slice(0, m >> 1);
+    return `<div class="fl9 q ${w ? 'two' : ''}">${wl.map((x) => `<div class="r9"><span class="si9">${ic('cube', 15)}</span><b>${esc(x.f)}</b><small>World</small><button class="lk9" data-a="quickworld" data-v="${esc(x.f)}">Play</button></div>`).join('')}${quickServers(ver).slice(0, m - wl.length).map((s) => { const st = qjStatus(s.a), icon = (st && st.icon) || (D.srvIcons || {})[baseHost(s.a)]; return `<div class="r9"><span class="si9" style="color:${s.c}">${icon ? `<img src="${esc(icon)}" alt="">` : esc(s.l)}</span><b>${esc(s.n)}</b><small>${st && st.ok && st.online != null ? qjLine(st) : ''}</small><button class="lk9" data-a="quickjoin" data-v="${esc(s.a)}">Join</button></div>`; }).join('')}</div>`; }
+  if (k === 'community') return `<div class="tx9"><b>Sour Client Discord</b><small>Get help, find a party and see new cosmetics.</small></div><button class="lk9 b" data-a="${window.sour ? 'openurl' : 'toast'}" data-v="${window.sour ? 'https://discord.gg/HNhbhrHRtW' : 'Opens the Sour Client Discord'}">Open Discord ${ic('ext', 13)}</button>`;
+  if (k === 'gold' && gold()) return `<div class="tx9"><b>${planNow()[1].replace(/\.$/, '')}</b><small>Your cloak, home layout, background and accent colours are unlocked.</small></div><button class="lk9 b" data-a="go" data-v="cosmetics:cloak">Edit custom cloak</button>`;
+  return body0(k, sz);
+}
+function Home() {
+  const p = prof(S.sel), all = railProfiles(), list = all.slice(0, 4);
+  if (p && !list.some((x) => x.id === p.id)) list[Math.min(3, list.length)] = p;
+  const small = UIP.hsize === 'small', acts = `<div class="h9-a s16" style="${small ? 'width' : 'min-width'}:${Math.floor(wgGeo().cw)}px"><div class="gd17"><button class="gb9" data-a="opentab" data-v="${p.id}" data-x="settings" title="Settings for ${esc(p.name)}" aria-label="Settings for ${esc(p.name)}">${ic('gear', 21)}</button>
+          ${window.LIVE_GLOG && window.LIVE_GLOG.on() ? `<button class="gb9" data-a="go" data-v="gamelog" title="Game log" aria-label="Game log">${ic('glog', 20)}</button>` : ''}</div>${playBtn8('big')}</div>`;
+  return `<div class="home9 scroll" data-sk="home9">
+    <section class="hero9 ${small ? 'one21' : ''}"><div class="bh9">${S.editing ? `<div class="wgadd wt17" role="group" aria-label="Widgets">${Object.keys(WDEF).map((k) => { const on = S.widgets.includes(k); return `<button class="${on ? 'on' : ''}" data-a="wtog" data-v="${k}" aria-pressed="${on}">${ic(on ? 'check' : 'plus', 14, 2.4)}${WDEF[k].n}</button>`; }).join('')}</div><i class="sp"></i><button class="btn sm ghost" data-a="wreset">Reset</button><button class="btn sm pri" data-a="wedit">Done</button>`
+      : homeGold() ? `<i class="sp"></i><button class="btn sm wpb9" data-a="wedit" title="Edit widgets">Edit</button>` : ''}</div>
+      <div class="home bd9 ${S.editing ? 'editing' : ''}" data-tour="board">${WidgetGrid()}</div>
+      <div class="h9-r"><div class="h9-t"><h1>${greet()}, ${esc(ME().n || 'player')}</h1>${RUN(p.id) && RUN(p.id) !== 'run' ? `<div class="lstat h8-st" data-run="${p.id}" role="status">${statusHTML(p.id)}</div>` : ''}</div>
+        ${small ? '' : acts}</div>
+      ${small ? '<div class="row21">' : ''}<div class="shelf9" data-tour="rail" style="--n:${Math.max(1, list.length)}">${list.map((x) => `<button class="sc9 ${S.sel === x.id ? 'on' : ''}" data-key="sc-${x.id}" data-a="pick" data-v="${x.id}" data-ctx="prof" data-id="${x.id}" aria-pressed="${S.sel === x.id}" style="background-image:url(${pic(x)})"><span><b>${esc(x.name)}</b><small>${RUN(x.id) ? (RUN(x.id) === 'run' ? 'Running' : 'Starting') : `${x.ver} ${x.loader}`}</small></span></button>`).join('')}
+        <button class="sc9 all" data-a="go" data-v="profiles" title="All profiles" aria-label="All profiles">${ic('grid9', 30)}</button></div>${small ? acts + '</div>' : ''}
+      <button class="peek9" data-a="peek9">News${ic('down', 16)}</button>
+    </section>
+    <section class="news9" aria-label="News">${News()}</section>
+  </div>`;
+}
+
+/* News: the page under Home. The newest release first, then older ones, the store, versions and the community. The words are the real release notes. */
+const nt9 = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`(.+?)`/g, '<code>$1</code>');
+const NK9 = [[['feature', 'feat', 'added', 'new'], 'New'], [['change'], 'Changed'], [['improvement', 'perf'], 'Improved'], [['fix'], 'Fixed']], isNew9 = (x) => NK9[0][0].includes(x.type);
+const notes9 = () => (window.SOUR_RELEASE_NOTES || []).filter((r) => r && r.version && r.notes && Array.isArray(r.notes.items)).slice(0, 4).map((r) => ({ v: r.version, date: r.notes.date, summary: r.notes.summary || '', items: r.notes.items }));
+const nlist9 = (its) => { const known = NK9.flatMap((g) => g[0]); return NK9.map(([k, n], i) => { const l = its.filter((x) => k.includes(x.type) || (i === 1 && !known.includes(x.type))); return l.length ? `<h4>${n}</h4><ul>${l.map((x) => `<li>${nt9(x.text)}</li>`).join('')}</ul>` : ''; }).join(''); };
+const URL9 = { store: 'https://sourclient.com/store', discord: 'https://discord.gg/HNhbhrHRtW' };
+function News() {
+  const [r, ...old] = notes9(), more = r && S.nv === r.v, feat = r ? r.items.filter(isNew9) : [], top = (feat.length ? feat : r ? r.items : []).slice(0, 6), [a, ...rest] = D.storeNew || [], to = `data-a="openurl" data-v="${URL9.store}"`;
+  const when = r && r.date && !isNaN(new Date(r.date)) ? new Date(r.date).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }) : '';
+  return `<div class="nw9"><div class="phead"><h1>News</h1><i class="sp"></i><button class="btn sm ghost" data-a="peek9">Back to Home${ic('up', 15)}</button></div><div class="nw9-g scroll" data-sk="news9"><div>
+      ${r ? `<article class="nf9"><div class="pic" style="background-image:url(a/scene/1.21.11-1.jpg)"><span><small>${when}</small><h2>Sour Client ${esc(r.v)}</h2><p>${esc(r.summary)}</p></span></div>
+        ${more ? `<div class="nl9">${nlist9(r.items)}</div>` : `<div class="nt9">${top.map((x) => `<p>${nt9(x.text)}</p>`).join('')}</div>`}${r.items.length > top.length ? `<button class="btn sm" data-a="nv9" data-v="${esc(r.v)}" aria-expanded="${more}">${more ? 'Show less' : `Show all ${r.items.length} changes`}</button>` : ''}</article>` : ''}
+      ${old.length ? `<h3>Earlier releases</h3>${old.map((o) => `<div class="no9 ${S.nv === o.v ? 'open' : ''}"><button data-a="nv9" data-v="${esc(o.v)}" aria-expanded="${S.nv === o.v}"><b>${esc(o.v)}</b><span>${esc(o.summary)}</span>${ic('down', 16)}</button>${S.nv === o.v ? `<div class="nl9">${nlist9(o.items)}</div>` : ''}</div>`).join('')}<button class="btn sm ghost" data-a="go" data-v="changelog">All releases</button>` : ''}</div>
+    <aside><div class="nh16"><h3>New in the store</h3><button class="lk9" ${to}>View all</button></div>${a ? `<div class="ns16"><button class="b" ${to}><span>${im(a.face)}</span><b>${esc(a.name)}</b><small>${esc(a.kind)}</small></button>${rest.map((x) => `<button ${to} title="${esc(x.name)}">${im(x.face)}</button>`).join('')}</div>` : ''}
+      <h3>Play another version</h3>${[['1.8.9', 'a/scene/mine.jpg', 'Forge'], ['1.21.11', 'a/scene/trials.jpg', 'Fabric'], ['26.3', 'a/scene/26.3-0.jpg', 'Fabric']].filter(([v]) => v !== '26.3' || !window.sour || (D.fabricVers || []).includes(v)).map(([v, s, l]) => `<button class="nv9" data-a="newver9" data-v="${v}" title="Make a ${v} profile"><i style="background-image:url(${s})"></i><span><b>${v}</b><small>${l}</small></span>${ic('plus', 16, 2.2)}</button>`).join('')}
+      <h3>Community</h3><p>Get help, find a party and see new cosmetics.</p><button class="btn sm" data-a="openurl" data-v="${URL9.discord}">Open Discord ${ic('ext', 13)}</button></aside></div></div>`;
+}
+IC.up = IC.up || '<path d="m6 15 6-6 6 6"/>';
+
+/* Profiles: the list on the left, the picked one on the right with its mods, packs and settings. Nothing opens on top of anything else.
+   Picking here is the same pick as on Home, and the tab you are on stays while you go through the list. */
+function profCard(p) {
+  const pin = pinned(p.id), acts = `<button class="pinb ${pin ? 'on' : ''}" data-a="pin" data-v="${p.id}" title="${pin ? 'Unpin' : 'Pin to Home'}" aria-label="${pin ? 'Unpin' : 'Pin to Home'} ${esc(p.name)}">${ic('pin', 15, 2)}</button><button class="more" data-a="ctxbtn" data-v="${p.id}" title="More" aria-label="More for ${esc(p.name)}">${ic('dots', 18)}</button>`;
+  const at = `role="button" tabindex="0" data-a="pick" data-v="${p.id}" data-ctx="prof" data-id="${p.id}" aria-pressed="${S.sel === p.id}"`, on = S.sel === p.id ? 'sel' : '', st = RUN(p.id) ? (RUN(p.id) === 'run' ? 'Running' : 'Starting') : `${p.ver} ${p.loader}`;
+  if (UIP.pv === 'list') return `<div data-flip="prof-${p.id}" class="pr9 ${on}" ${at}>${im(pic(p, 1))}<span class="n"><b>${esc(p.name)}</b><small>${st}</small></span><span class="a">${acts}</span></div>`;
+  return `<div data-flip="prof-${p.id}" class="pc9 ${on}" ${at}><div class="pic" style="background-image:url(${pic(p)})">${acts}</div><b>${esc(p.name)}</b><small>${st}</small></div>`;
+}
+function Profiles() {
+  S.detail = S.sel;
+  const q = S.profQ.toLowerCase(), pf = S.pf9 || 'all', vers = [...new Set(PR().map((p) => p.ver))].sort((a, b) => verKey(b).localeCompare(verKey(a))), list = profSorted(PR().filter((p) => pf === 'all' || (pf === 'pin' ? pinned(p.id) : p.ver === pf)).filter((p) => !q || p.name.toLowerCase().includes(q))), cls = UIP.pv === 'list' ? 'pl9' : 'pg9 ' + UIP.pv;
+  const sec = (k, t, a) => (a.length ? `<h3 class="ph9" data-flip="psec-${esc(k)}">${esc(t)}</h3><div class="${cls}">${a.map(profCard).join('')}</div>` : ''), pins = list.filter((p) => pinned(p.id)), rest = list.filter((p) => !pinned(p.id));
+  let body;
+  if (UIP.pg === 'none') body = sec('all', pins.length ? 'Other profiles' : 'All profiles', rest);
+  else { const of = (p) => (UIP.pg === 'version' ? p.ver : p.loader) || 'Other', keys = [...new Set(rest.map(of))].sort((a, b) => (UIP.pg === 'version' ? verKey(b).localeCompare(verKey(a)) : a.localeCompare(b))); body = keys.map((k) => sec('g-' + k, (UIP.pg === 'version' ? 'Minecraft ' : '') + k, rest.filter((p) => of(p) === k))).join(''); }
+  return `<div data-key="pg-profiles" class="page ${once('pg-profiles', 'enter')}"><div class="pf9">
+    <section class="pf9-l"><div class="phead"><h1>Profiles</h1><i class="sp"></i><button class="btn sm" data-a="dlg" data-v="import">Import</button><button class="btn sm pri" data-a="dlg" data-v="newProfile">${ic('plus', 15, 2.4)}New</button></div>
+      <div class="tb9"><div class="search">${ic('search', 16)}<input id="profq" class="field" data-in="profQ" placeholder="Search profiles" value="${esc(S.profQ)}"></div><button class="btn sq9 ${S.menu && S.menu.type === 'proflay' ? 'on' : ''}" data-a="menu" data-v="proflay" title="View options" aria-label="View options">${ic('sliders', 17)}</button></div>
+      <div class="ch9" role="group" aria-label="Show">${[['all', 'All'], ['pin', 'Pinned'], ...vers.map((v) => [v, v])].map(([v, n]) => `<button class="${pf === v ? 'on' : ''}" data-a="pf9" data-v="${v}" aria-pressed="${pf === v}">${n}</button>`).join('')}</div>
+      <div class="scroll" data-sk="profiles">${sec('pin', 'Pinned to Home', pins)}${body}${list.length ? '' : `<p class="pnone">${q ? `No profiles match “${esc(S.profQ)}”.` : 'No pinned profiles'}</p>`}</div></section>${Detail()}</div></div>`;
+}
+/* Mods: pick the profile once at the top, then every Add goes there. One line per mod so more fit, and no made-up banners. */
+const discMulti9 = () => (S.discPs || []).length > 1;
+IC.fileplus = '<path d="M13.5 3.5H7A1.5 1.5 0 0 0 5.5 5v14A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5V8.500z"/><path d="M13.500 3.500v5h5M12 11.500v5.500M9.250 14.250h5.500"/>';
+/* In a list the button is one icon: arrow = get it, tick = you have it (a bin under the pointer), ring = on its way. */
+/* A pack: the same button. A tick has no Remove, because the packs folder is often shared with other profiles. */
+function packBtn(m, big) {
+  const st = S.inst[m.n], ids = discFits(m), left = ids.filter((id) => !(m.have || []).includes(id)), sq = big ? '' : 'ic9', to = left.length === 1 ? prof(left[0]).name : left.length + ' profiles';
+  if (st === 'busy') return `<span class="btn ${sq}" role="status" aria-label="Adding ${esc(m.n)}"><span class="spin"></span>${big ? 'Adding' : ''}</span>`;
+  if (st === 'done' || !left.length) return big ? `<span class="pill z">${ic('check', 12, 2.6)}Added</span>` : `<span class="btn ic9 instrm" title="Added" role="img" aria-label="${esc(m.n)} is added">${ic('check', 17, 2.4)}</span>`;
+  if (m.nodl) return `<button class="btn ${sq}" data-a="modpage" data-v="${esc(m.n)}" title="Download on CurseForge" aria-label="Download ${esc(m.n)} on CurseForge">${ic('ext', big ? 14 : 18)}${big ? 'Download on CurseForge' : ''}</button>`;
+  if (st === 'err') return `<button class="btn ${sq} danger" data-a="modadd" data-v="${esc(m.n)}" title="Try again" aria-label="Try adding ${esc(m.n)} again">${ic('reset', big ? 14 : 18)}${big ? 'Try again' : ''}</button>`;
+  return `<button class="btn pri ${sq}" data-a="modadd" data-v="${esc(m.n)}" title="Add to ${esc(to)}" aria-label="Add ${esc(m.n)} to ${esc(to)}">${ic('download', big ? 14 : 18)}${big ? 'Add to ' + esc(to) : ''}</button>`;
+}
+function addBtn(p, m, big) {
+  if (mbPack()) return packBtn(m, big);
+  const st = S.inst[m.n], ids = discFits(m), have = ids.filter((id) => isInst(prof(id), m.n)), inst = ids.length > 0 && have.length === ids.length, left = ids.filter((id) => !have.includes(id));
+  if (big || st === 'wait' || st === 'err' || (m.nodl && mbF().src === 'cf' && !inst && st !== 'done')) return addBtn0(p, m, big);
+  if (inst || (st === 'done' && !have.length)) return `<button class="btn ic9 instrm" data-a="discrm" data-v="${esc(m.n)}" title="Added. Click to remove" aria-label="Remove ${esc(m.n)}"><span class="ir-a">${ic('check', 17, 2.4)}</span><span class="ir-b">${ic('trash', 16)}</span></button>`;
+  if (st && st !== 'done') return `<span class="btn ic9" role="status" aria-label="Adding ${esc(m.n)}"><span class="spin"></span></span>`;
+  const to = left.length === 1 ? prof(left[0]).name : left.length + ' profiles';
+  return `<button class="btn pri ic9" data-a="modadd" data-v="${esc(m.n)}" title="Add to ${esc(to)}" aria-label="Add ${esc(m.n)} to ${esc(to)}">${ic('download', 18)}</button>`;
+}
+function ModBrowse(p, disc) {
+  const pk = mbPack(), what = pk ? 'resource pack' : 'mod', f = mbF(), all = MODS[mbKey(p)] || [], list = mbBusy() ? [] : modsFilter(p), tk = disc ? discTicked() : [p.id], pick = S.modPick && all.find((m) => m.n === S.modPick);
+  const cats0 = [...new Set(all.flatMap((m) => m.cats))].sort(), cats = window.LIVE_MBCATS ? window.LIVE_MBCATS(cats0) : cats0, tot = window.sour && (pk || !f.hideInst) ? S.mbTotal : null, found = tot != null ? tot : list.length, srcName = f.src === 'cf' ? 'CurseForge' : f.src === 'all' ? 'Modrinth and CurseForge' : 'Modrinth';
+  const kinds = [...new Set(tk.map((id) => prof(id).ver + (pk ? '' : ' ' + prof(id).loader)))], hid = mbBusy() ? 0 : all.length - list.length, hideN = (pk ? [] : ['hideBund', 'hideClash', 'hideNodl', 'hideSrv', 'hideInst']).filter((k) => f[k]).length;
+  const seg = (k, o) => `<div class="seg">${o.map(([v, n]) => `<button class="${f[k] === v ? 'on' : ''}" data-a="mbset" data-v="${k}" data-x="${v}">${n}</button>`).join('')}</div>`;
+  const tgl = (k, l) => `<button class="kv8" data-a="mbflip" data-v="${k}" role="switch" aria-checked="${!!f[k]}"><span>${l}</span><span class="tog ${f[k] ? 'on' : ''}"></span></button>`;
+  const pop = S.flt8 ? `<div class="flt8 ${once('flt8', 'in')}" data-flt8><h3>Sort by</h3><select class="sel-in" data-sort9 aria-label="Sort by">${[['rel', 'Best match'], ['dl', 'Most downloads'], ['fol', 'Most followers'], ['upd', 'Recently updated'], ['az', 'Name']].map(([v, n]) => `<option value="${v}" ${f.sort === v ? 'selected' : ''}>${n}</option>`).join('')}</select>${pk || f.src === 'cf' ? '' : `<h3>Environment</h3>${seg('env', [['any', 'Any'], ['client', 'Client'], ['server', 'Client and server']])}`}
+      ${pk ? '' : '<h3>Hide</h3>' + tgl('hideBund', 'Included with Sour Client') + tgl('hideClash', 'May conflict with Sour Client') + tgl('hideNodl', 'CurseForge website downloads') + tgl('hideSrv', 'Server-only') + tgl('hideInst', 'Already installed')}<button class="btn sm ghost" data-a="mbreset">Clear filters</button></div>` : '';
+  const many = tk.length > 1, target = !disc ? '' : `<button class="to9" data-a="menu" data-v="discprof" title="Profiles that new ${what}s are installed to">${im(pic(p, 1))}<span><small>Install to</small><b>${many ? tk.length + ' profiles' : esc(p.name)}</b></span>${ic('down', 16)}</button>`;
+  const row = (m) => { const r = pk ? null : pmods(p).find((x) => x.n === m.n), fits = discFits(m), bund = !pk && fits.every((id) => isBund(prof(id), m.n)), have = r || S.inst[m.n] === 'done';
+    const note = S.inst[m.n] === 'err' ? `<em class="bad">The download didn’t finish</em>` : pk ? '' : m.clash || (m.optim && !bund) ? `<em class="warn">${esc(m.clash || OPTIM_WARN)}</em>` : have && r && hasUpd(r) && !many ? `<em>Update ready in the profile: ${esc(r.upd || latest(m).v)}</em>` : '';
+    return `<div data-key="mc-${esc(m.n)}" class="mr9 ${S.modPick === m.n ? 'on' : ''}" role="button" tabindex="0" data-a="modpick" data-v="${esc(m.n)}">${modIco(m, 52)}<span class="t"><b>${esc(m.n)}</b><small>by ${esc(m.a)}, ${m.dl} downloads${many && fits.length < tk.length ? `, fits ${fits.length} of ${tk.length}` : ''}</small><span>${esc(m.d)}</span>${note}</span>${bund ? '<small class="inc">Included</small>' : addBtn(p, m)}</div>`; };
+  return `<div data-key="browse-${disc ? 'disc' : p.id}" class="browse b9 ${S.browseOut ? 'slideout' : disc ? '' : once('browse-' + p.id, 'slidein')}">
+    <div class="phead mh9 ${disc ? '' : 'in'}">${disc ? '<h1>Discover</h1>' : `<button class="back" data-a="browseclose">${ic('left', 16, 2.2)}<span class="el">${esc(p.name)}</span></button>`}<div class="search">${ic('search', 17)}<input id="modq" class="field" data-in="modQ" placeholder="Search ${srcName}" value="${esc(S.modQ)}"></div><i class="sp"></i>
+      <div class="fw8"><button class="btn ${S.flt8 ? 'on' : ''}" data-a="flt8" aria-expanded="${!!S.flt8}">${ic('sliders', 16)}Filter</button>${pop}</div><button class="btn sq9" data-a="${pk ? 'packadd' : 'modfiles'}" title="Add a ${what} from this ${PCW}" aria-label="Add a ${what} from this ${PCW}">${ic('fileplus', 19)}</button>${target}</div>
+    <div class="b9-b ${pick ? 'has-pick' : ''}"><div class="sd9"><nav class="side9 scroll" data-sk="bside" aria-label="Categories"><button class="${f.cat === 'all' ? 'on' : ''}" data-a="mbset" data-v="cat" data-x="all">All ${what}s</button>${cats.map((c) => `<button class="${f.cat === c ? 'on' : ''}" data-a="mbset" data-v="cat" data-x="${c}">${c}</button>`).join('')}</nav>
+        <div class="side9 src9" role="group" aria-label="What to browse"><h3>Browse</h3>${[['mod', 'puzzle', 'Mods'], ['pack', 'image', 'Resource packs']].map(([k, i, n]) => `<button class="${(pk ? 'pack' : 'mod') === k ? 'on' : ''}" data-a="mbkind" data-v="${k}" aria-pressed="${(pk ? 'pack' : 'mod') === k}"><i>${ic(i, 17)}</i><span>${n}</span></button>`).join('')}</div>
+        ${pk ? '' : `<div class="side9 src9" role="group" aria-label="Where ${what}s come from"><h3>Source</h3>${[['all', 'All sources'], ['mr', 'Modrinth'], ['cf', 'CurseForge']].map(([k, n]) => `<button class="${f.src === k ? 'on' : ''}" data-a="mbset" data-v="src" data-x="${k}" aria-pressed="${f.src === k}"><i>${k === 'all' ? ic('layers', 17) : srcMark(k, 17)}</i><span>${n}</span>${k === 'cf' && cfOut() ? '<small>Not answering</small>' : ''}</button>`).join('')}</div>`}</div>
+      <section class="bres"><p class="b8-n">${S.mbNet === 'loading' ? 'Searching ' + srcName : S.mbNet === 'offline' ? 'Offline' : `${found.toLocaleString()} ${found === 1 ? what : what + 's'}${f.cat !== 'all' ? ' in ' + f.cat : ''} for ${kinds.map(esc).join(' and ')}`}${hid > 0 && hideN ? `, ${hid} hidden by filters <button class="lk9" data-a="mbshow">Show</button>` : ''}</p>
+        ${cfOut() ? mbCfDown() : ''}<div class="scroll" data-sk="bres"><div class="ml9 ${once('ml-' + (mbBusy() ? 'wait' : f.cat + f.src + (S.mbSeq || 0)), 'ob-anim')}" data-key="ml-${mbBusy() ? 'wait' : 'rows'}">${list.map(row).join('') || (mbBusy() ? mbState(S.mbNet, srcName) : '') || (hid > 0 && hideN ? `<div class="bempty"><b>Results hidden</b><span>${hid === 1 ? `1 ${what} matches, but your filters hide it.` : `${hid} ${what}s match, but your filters hide them.`}</span><button class="btn sm" data-a="mbshow">Show hidden ${what}s</button></div>` : `<div class="bempty"><b>Nothing found</b><span>Change your search or clear the filters.</span><button class="btn sm" data-a="mbreset">Clear filters</button></div>`)}</div>
+          ${!mbBusy() && window.sour && S.mbTotal != null && all.length < S.mbTotal ? `<div class="bmore"><button class="btn sm" data-a="mbmore">${S.mbMore ? 'Loading' : 'Load more'}</button></div>` : ''}</div></section>
+      ${pick ? ModPick(p, pick) : ''}</div></div>`;
+}
+
+/* Wardrobe: one list says what you can wear and what you have on. Items in the middle, you on the right. */
+function Wardrobe() {
+  if (S.cosState !== 'ok') return lockerEmpty();
+  const cats = D.types, items = catItems(), lit = S.cosQ.trim() ? 'all' : S.cosCat;
+  const card = (i) => { const worn = S.worn[i.type] === i.id, r3 = window.CARD_PIC && window.CARD_PIC(i.id); return `<button class="citem ${worn ? 'worn' : ''} ${S.focus === i.id ? 'focus' : ''}" data-a="try9" data-v="${i.id}" aria-pressed="${S.focus === i.id}">${!r3 && window.CARD_WAIT && window.CARD_WAIT(i.id) ? `<span class="m t-${i.type} pend"></span>` : `<span class="m ${i.type === 'cloak' && !r3 ? 'cape' : 't-' + i.type}">${im(thumb(i.id), r3 ? 'r3' : '', i.anim && !r3 ? `data-anim="${esc(i.anim)}"` : '')}</span>`}<span class="nm">${esc(i.name)}</span><small>${worn ? 'Equipped' : D.gold.includes(i.id) ? '<i>Sour Gold</i>' : i.kind === 'own' ? 'Custom' : ''}</small></button>`; };
+  const grid = D.cosWait ? skCards(12) : !S.cosQ.trim() ? cats.map((c) => { const its = items.filter((i) => i.type === c.k); return its.length ? `<div class="cgroup" data-cg="${c.k}">${c.name}</div>${its.map(card).join('')}` : ''; }).join('') : items.map(card).join('') || `<p class="pnone">${S.cosQ.trim() ? `No cosmetics match “${esc(S.cosQ.trim())}”.` : 'You don’t own any of these yet.'}</p>`;
+  return `<div class="wr9"><div class="sd9"><nav class="side9 worn scroll" data-sk="wside" aria-label="Categories">${[{ k: 'all', name: 'All' }, ...cats.filter((c) => D.cosWait || IT.some((i) => i.type === c.k))].map((c) => `<button class="${lit === c.k ? 'on' : ''}" ${lit === c.k ? 'aria-current="true"' : ''} data-a="cat" data-v="${c.k}">${ic(c.k === 'all' ? 'grid' : 'c-' + c.k, 18)}<span>${c.name}</span></button>`).join('')}</nav>${Equipped()}</div>
+    <section class="clist"><div class="tb9"><div class="search">${ic('search', 16)}<input id="cosq" class="field" data-in="cosQ" placeholder="Search your cosmetics" value="${esc(S.cosQ)}"></div></div><div class="scroll" data-sk="cos"><div class="cgrid">${grid}</div></div></section>
+    ${Editor()}</div>`;
+}
+/* As in game: picking a kind scrolls to it and keeps it lit until you scroll yourself; then the kind the list is on is lit.
+   Over the last screenful the line moves down, so the last kinds get their turn too. */
+const cosList = () => win.querySelector('.wr9 [data-sk="cos"]');
+function catJump(k) {
+  S.cosCat = S.cosHold = k;
+  requestAnimationFrame(() => { const sc = cosList(), h = sc && sc.querySelector(`[data-cg="${k}"]`); if (!sc || !(h || k === 'all')) return;
+    const to = !h || sc.querySelector('[data-cg]') === h ? 0 : sc.scrollTop + h.getBoundingClientRect().top - sc.getBoundingClientRect().top;
+    sc.scrollTo({ top: to, behavior: document.querySelector('.no-motion') || matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); });
+}
+function catSpy(sc) {
+  if (S.cosHold || S.cosQ.trim()) return;
+  const heads = [...sc.querySelectorAll('[data-cg]')]; if (!heads.length) return;
+  const top = sc.getBoundingClientRect().top, max = sc.scrollHeight - sc.clientHeight, ramp = Math.max(1, Math.min(sc.clientHeight, max)), line = top + 12 + (max > 0 ? sc.clientHeight * Math.max(0, 1 - (max - sc.scrollTop) / ramp) : 0);
+  let at = 'all'; if (sc.scrollTop >= 1) heads.forEach((h) => { if (h.getBoundingClientRect().top <= line) at = h.dataset.cg; });
+  if (at === S.cosCat) return;
+  S.cosCat = at;
+  const side = win.querySelector('.wr9 .side9.worn');
+  if (side) side.querySelectorAll('button').forEach((b) => { const on = b.dataset.v === S.cosCat; b.classList.toggle('on', on); if (on) { b.setAttribute('aria-current', 'true'); b.scrollIntoView({ block: 'nearest' }); } else b.removeAttribute('aria-current'); });
+}
+['wheel', 'touchmove', 'pointerdown', 'keydown'].forEach((ev) => win.addEventListener(ev, (e) => { const sc = cosList(); if (sc && sc.contains(e.target)) S.cosHold = null; }, { passive: true, capture: true }));
+const skCards = (n) => `<div class="citem skc" aria-hidden="true"><span class="m skel"></span><i class="skel b"></i></div>`.repeat(n);
+/* Bottom left, like Source on the Mods page: every item you have on. Pressing one shows it, the cross takes it off. */
+function Equipped() {
+  const l = D.types.map((c) => (BY[S.worn[c.k]] ? { a: 'eq9', v: S.worn[c.k], n: BY[S.worn[c.k]].name, pic: c.k === 'cloak' ? BY[S.worn[c.k]].face || thumb(S.worn[c.k]) : thumb(S.worn[c.k]), off: 'unwear', k: c.k } : null)).filter(Boolean);
+  return `<div class="side9 eq9" role="group" aria-label="Equipped"><h3>Equipped</h3><div class="scroll" data-sk="eq9">${D.cosWait ? '<div class="skq" aria-hidden="true"><i class="skel"></i><i class="skel b"></i></div>'.repeat(3) : l.map((x) => `<div class="${S.focus === x.v ? 'on' : ''}"><button data-a="${x.a}" data-v="${esc(x.v)}"><i class="${x.k === 'cloak' ? 'cape' : ''}">${im(x.pic)}</i><span>${esc(x.n)}</span></button><button class="x" data-a="${x.off}" data-v="${esc(x.v)}" title="Unequip" aria-label="Unequip ${esc(x.n)}">${ic('x', 14)}</button></div>`).join('') || '<p>Nothing equipped</p>'}</div></div>`;
+}
+function Editor() {
+  const f = !D.cosWait && S.focus && BY[S.focus] ? BY[S.focus] : null, o = f ? opts(f.id) : null, worn = f && S.worn[f.type] === f.id && !(window.LIVE_GOLDDIFF && window.LIVE_GOLDDIFF(f)), inc = f && D.incompat[f.id], own = f && f.kind === 'own', busy = own && S.ccCheck === 'checking';
+  return `<section class="editor ed9">${window.LIVE_3D && window.LIVE_3D() ? '<div class="stage8 stage3d" id="wstage3d"></div>' : f ? `<div class="stage8 flat9">${im(thumb(f.id))}</div>` : ''}
+    <div class="seg v3views">${[['front', 'Front'], ['back', 'Back'], ['whole', 'Side']].map(([k, l]) => `<button class="${S.v3view === k ? 'on' : ''}" data-a="v3view" data-v="${k}">${l}</button>`).join('')}</div>
+    ${own && worn ? Verdict() : ''}${f && window.LIVE_GOLDPICK ? window.LIVE_GOLDPICK(f) : ''}${f ? `<div class="fb9"><span class="t"><b>${esc(f.name)}</b><small>${inc ? `Can’t be worn with ${esc(inc)}` : TY[f.type].slot}</small></span>${window.LIVE_NOFIT && window.LIVE_NOFIT(f) ? '' : `<button class="btn ${S.gear ? 'on' : ''}" data-a="gear" aria-expanded="${!!S.gear}">Adjust</button>`}${own ? `<button class="btn" data-a="costab" data-v="cloak">Adjust</button>` : ''}${worn ? `<button class="btn eqb" data-a="unwear" data-v="${f.id}" ${busy ? 'disabled' : ''}>Unequip</button>` : `<button class="btn pri eqb" data-a="wear" data-v="${f.id}">Save</button>`}</div>` : ''}
+    ${f && S.gear ? Gear(f, o) : ''}</section>`;
+}
+
+const discgo9 = ACT.discgo, wreset9 = ACT.wreset, go9 = ACT.go, open9 = ACT.open, browse9 = ACT.browse, dodiscard9 = ACT.dodiscard, dosave9 = ACT.dosave;
+// Unsaved settings: picking another profile asks first, like leaving the page does.
+const leave9 = (f) => { const t = S.dialog.then; if (!/^pick:/.test(t)) return f(); S.dirty = false; closeDlg(() => { ACT.pick(t.slice(5)); }); return false; };
+Object.assign(ACT, {
+  // Opening a profile also picks it, so Play always starts the profile you are looking at.
+  open: (v) => { S.sel = v; S.mbKind = 'mod'; return open9(v); },
+  opentab: (v, el) => { S.sel = v; open9(v); S.dTab = el.dataset.x; },
+  newver9: (v) => openDlg('newProfile', { v }),
+  nv9: (v) => { S.nv = S.nv === v ? null : v; },
+  browse: (v, el) => { if (S.page !== 'profiles') return browse9(v, el); S.mbKind = 'mod'; ACT.go('discover'); if (S.page === 'discover') S.modPick = v || null; },
+  browsepacks: () => { S.mbKind = 'pack'; S.mb.cat = 'all'; ACT.go('discover'); },
+  mbkind: (v) => { S.mbKind = v; S.mb.cat = 'all'; S.modPick = null; S.inst = {}; },
+  dodiscard: () => leave9(dodiscard9),
+  dosave: () => leave9(dosave9),
+  ctxbtn: (v, el) => { const r = rel(el); openMenu('prof', r.x + r.w - 240, r.y + r.h + 6, { id: v, fy: r.y - 6 }); },
+  pf9: (v) => { S.pf9 = v; },
+  wreset: () => { wreset9(); S.wsize.week = 's'; S.widgets = S.widgets.filter((k) => k !== 'news'); },
+  warrange: () => { S.editing = true; },
+  go: (v, el) => { if (v === 'you') v = S.you || 'cosmetics'; const k = go9(v, el); if (YOU9[S.page]) S.you = S.page; return k; },
+  you9: (v) => { if (v === 'screenshots' || v === 'playtime') return ACT.go(v); if (S.page !== 'cosmetics') ACT.go('cosmetics'); return ACT.costab(v); },
+  setart: (v, el) => { const p = prof(v); p.icon = null; UIP.art = Object.assign({}, UIP.art, { [v]: el.dataset.x }); saveUIP(); },
+  discgo: () => { if ((S.discSel || []).length) S.sel = S.discSel[0]; return discgo9(); },
+  peek9: () => { const s = win.querySelector('.home9'); s.scrollTo({ top: s.scrollTop > 80 ? 0 : s.clientHeight, behavior: document.body.classList.contains('no-motion') ? 'auto' : 'smooth' }); return false; },
+});
+win.addEventListener('change', (e) => { const t = e.target; if (t.matches('[data-sort9]')) { ACT.mbset('sort', { dataset: { x: t.value } }); render(); } if (t.matches('[data-upd9]')) { if (t.value === 'same') ACT.modautoclr(); else ACT.modautop(t.value); render(); } });
+
+/* One picked profile for the whole launcher: Mods adds to it, Play starts it, and changing it in either place changes both. */
+discProf = () => { S.discP = S.sel; return prof(S.sel); };
+const pick9 = ACT.pick, discto9 = ACT.discto;
+ACT.pick = (v) => { if (S.page === 'profiles' && S.dirty && v !== S.sel) { openDlg('unsaved', { then: 'pick:' + v }); return; } const k = pick9(v); if (S.page === 'discover') ACT.discto(v); return k; };
+ACT.discto = (v) => { S.sel = v; if (discMulti9()) S.discP = null; return discto9(v); };
+/* The widget grid is measured from the page, so draw it again if the page turned out another width. */
+let w9 = 0; const after9 = HOOK.afterRender; HOOK.afterRender = () => { after9(); const b = win.querySelector('.bd9'); if (b && b.clientWidth !== w9) { w9 = b.clientWidth; requestAnimationFrame(render); } };
+
+
+/* ---- Tooltips: one card for data-tip and for every plain title. It waits a moment, then moves between neighbours without waiting again. */
+let tipAt = null, tipT = 0, tipOff = 0;
+/* A name that ends in "..." shows in full when its card or button is hovered. */
+const CUTBOX = '.sc9,.pr9,.pc9,.play,.to16,.to9,.lpop,.nm9,.back,.glrow,.glph,.menu .mi,.menu .row';
+const cutName = (el) => { if (!el.matches(CUTBOX)) return ''; const c = [...el.querySelectorAll('b,small,.el')].find((x) => x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).textOverflow === 'ellipsis'); return c ? c.textContent.trim() : ''; };
+function showTip(el) {
+  let box = win.querySelector('.tipbox');
+  if (!el || !el.isConnected) { if (box) { box.remove(); tipOff = Date.now(); } return; }
+  const cut = cutName(el), [a, b] = cut ? [cut, el.dataset.tt] : (el.dataset.tip || el.dataset.tt || '').split('|'); if (!a) return;
+  if (!box) { box = document.createElement('div'); box.className = 'tipbox'; box.setAttribute('data-inj', ''); box.setAttribute('role', 'tooltip'); win.appendChild(box); }
+  const n = (t, s) => { const e = document.createElement(t); e.textContent = s; return e; };   // text only, never HTML: a tip can hold a mod's or a player's name
+  box.replaceChildren(n('b', a)); if (b) box.appendChild(n('span', b)); box.classList.toggle('one', !b);
+  const r = rel(el), w = box.offsetWidth, h = box.offsetHeight, up = r.y - h - 8 >= 8;
+  box.style.left = Math.max(8, Math.min(W - w - 8, r.x + r.w / 2 - w / 2)) + 'px'; box.style.top = (up ? r.y - h - 8 : r.y + r.h + 8) + 'px';
+}
+const tipGo = (t) => { if (t === tipAt) return; tipAt = t; clearTimeout(tipT); const open = win.querySelector('.tipbox') || Date.now() - tipOff < 250; showTip(null); if (t) tipT = setTimeout(() => showTip(t), open || t.closest('.heat,.wdays,.bars') ? 0 : 380); };
+const tipSay = (t) => t && (t.dataset.tip || t.textContent.trim() !== t.dataset.tt) ? t : null;
+win.addEventListener('mouseover', (e) => { const c = e.target.closest('[data-tip],[data-tt],' + CUTBOX); tipGo(c && cutName(c) ? c : tipSay(e.target.closest('[data-tip],[data-tt]'))); });
+win.addEventListener('mouseleave', () => tipGo(null));
+['mousedown', 'wheel', 'keydown'].forEach((ev) => win.addEventListener(ev, () => { clearTimeout(tipT); showTip(null); }, { passive: true, capture: true }));
+/* Every scrolling area fades at the edge that has more behind it. The scroll bar's own strip stays solid (look.css). */
+const fadeOf = (e) => { const m = e.scrollHeight - e.clientHeight; e.classList.toggle('sft', m > 2 && e.scrollTop > 2); e.classList.toggle('sfb', m > 2 && e.scrollTop < m - 2); };
+win.addEventListener('scroll', (e) => { if (e.target.dataset && e.target.dataset.sk === 'cos') catSpy(e.target); if (e.target.matches && e.target.matches('.scroll:not(.home9)')) fadeOf(e.target); }, { passive: true, capture: true });
+const after16 = HOOK.afterRender; HOOK.afterRender = () => { after16(); win.querySelectorAll('.scroll:not(.home9)').forEach(fadeOf);
+  win.querySelectorAll('[title]').forEach((e) => { const t = e.getAttribute('title'); e.dataset.tt = t; e.removeAttribute('title'); if (!e.textContent.trim() && !e.hasAttribute('aria-label')) e.setAttribute('aria-label', t); });
+  if (tipAt && !tipAt.isConnected) { tipAt = null; clearTimeout(tipT); showTip(null); } };
+
+/* ---- Every search box gets a cross that empties it (hidden while it is empty, look.css). */
+const after17 = HOOK.afterRender; HOOK.afterRender = () => { after17(); win.querySelectorAll('.search > .field').forEach((f) => { if (f.parentNode.querySelector('.sx')) return;
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'sx'; b.setAttribute('data-inj', ''); b.setAttribute('aria-label', 'Clear search'); b.dataset.tt = 'Clear'; b.innerHTML = ic('x', 14, 2.2); f.parentNode.appendChild(b); }); };
+win.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'skincopy') { ACT.skincopy(); render(); } });
+win.addEventListener('click', (e) => { const b = e.target.closest('.search > .sx'); if (!b) return; e.stopPropagation(); const f = b.parentNode.querySelector('.field'); f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); f.focus(); }, true);
+
+/* ---- Playtime line. Only the latest value is written on it; pointing glides along the line (see Glide). o.card: the large version. */
+function area9(v, l, t, on, o = {}) {
+  const f = o.fmt || hm, n = v.length, mx = Math.max(1, ...v), X = v.map((_, i) => ((i + .5) / n) * 100), Y = v.map((m) => 92 - (m / mx) * 80), h = 100 / n;
+  const d = Y.slice(1).map((y, i) => (y - Y[i]) / h), m = Y.map((_, i) => (i === 0 ? d[0] || 0 : i === n - 1 ? d[n - 2] || 0 : d[i - 1] * d[i] <= 0 ? 0 : 2 * d[i - 1] * d[i] / (d[i - 1] + d[i])));
+  const c = X.slice(1).map((x, i) => `C${X[i] + h / 3} ${Y[i] + m[i] * h / 3} ${x - h / 3} ${Y[i + 1] - m[i + 1] * h / 3} ${x} ${Y[i + 1]}`).join('');
+  return `<div class="ar9 ${o.card ? 'big' : ''} ${n > 14 ? 'many' : ''}"><div class="p"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="arg9" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".2"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs><path d="M${X[0]} ${Y[0]}${c}L${X[n - 1]} 100L${X[0]} 100Z" fill="url(#arg9)"/><path class="l" d="M${X[0]} ${Y[0]}${c}" vector-effect="non-scaling-stroke"/></svg>
+    ${v.map((x, i) => `<i class="${i === on ? 'on' : ''}" style="left:${X[i]}%;top:${Y[i]}%">${i === on && x ? `<em>${f(x)}</em>` : ''}</i>`).join('')}
+    ${v.map((x, i) => `<div class="hv" style="left:${i * h}%;width:${h}%" data-h="${esc(t[i].join('|'))}"></div>`).join('')}</div>
+    <div class="x">${v.map((_, i) => `<span class="${i === on ? 'on' : ''}"><small>${l[i]}</small></span>`).join('')}</div></div>`;
+}
+
+/* ---- Account menu: names blend into each other, and crossing the gap between two faces keeps the last name. */
+function AcctMenu() {
+  const me = ME(), mi = (a, v, i, n) => `<button class="mi" data-a="${a}" data-v="${v}">${ic(i, 17)}${n}</button>`;
+  return `<div class="am9"><span class="t" aria-live="polite"><span class="w16">${who9(me)}</span></span><span class="f">${D.accounts.filter((a) => a.n !== me.n).map((a) => `<button data-a="switchacct" data-v="${a.n}" data-who9="${a.n}" aria-label="Switch to ${esc(a.n)}">${head(a.n)}</button>`).join('')}<button class="add" data-a="dlg" data-v="signin" data-x="add" title="Add account" aria-label="Add account">${ic('plus', 16, 2.2)}</button></span></div><div class="msep"></div>
+    ${mi('go', 'settings', 'gear', 'Settings')}${window.LIVE_CREATOR && window.LIVE_CREATOR.on() ? mi('go', 'creator', 'spark', window.LIVE_CREATOR.label()) : ''}<button class="mi" data-a="amrep" aria-expanded="${!!S.menu.rep}">${ic('flag', 17)}Report<span class="go ${S.menu.rep ? 'up' : ''}">${ic('down', 15)}</span></button>${S.menu.rep ? `<div class="sub9 ${once('sub9', 'in')}">${mi('dlg', 'report', 'cape', 'Report a cloak')}${mi('dlg', 'reportPick', 'chat', 'Report a chat')}</div>` : ''}<button class="mi" data-a="dlg" data-v="signout" data-x="${esc(me.n)}">${ic('logout', 17)}Sign out</button>${mi(window.sour ? 'quit' : 'toast', 'Quits Sour Client', 'power', 'Quit Sour Client')}`;
+}
+function whoShow9(n) {
+  const t = win.querySelector('.am9 .t'); if (!t) return;
+  if (who9At === null && n === ME().n) { who9At = n; return; }
+  if (who9At === n) return; who9At = n;
+  const a = D.accounts.find((x) => x.n === n) || ME(), nu = document.createElement('span'); nu.className = 'w16 in'; nu.innerHTML = who9(a); t.appendChild(nu);
+  [...t.children].slice(0, -1).forEach((o) => { o.classList.add('out'); setTimeout(() => o.remove(), 240); });
+  requestAnimationFrame(() => requestAnimationFrame(() => nu.classList.remove('in')));
+}
+
+/* ---- One profile: Open folder is in the menu beside Play. */
+function dhead9(p) {
+  const n = { mods: p.mods, packs: p.packs || 0 };
+  return `<div class="dhead"><button class="dpic9" data-a="dlg" data-v="changePic" data-x="${p.id}" title="Change picture" aria-label="Change picture">${im(pic(p, 1))}</button><div class="t"><h1><button class="nm9" data-a="dlg" data-v="rename" data-x="${p.id}" title="Rename"><span class="el">${esc(p.name)}</span>${ic('pencil', 17)}</button></h1>${RUN(p.id) ? `<div class="lstat ds9" data-run="${p.id}" role="status">${statusHTML(p.id)}</div>` : `<p>${p.ver} ${p.loader}${p.mins === 0 ? '<span>Not played yet</span>' : `<span>${esc(p.hours || '0h')} played</span><span>Last played ${esc(p.last)}</span>`}</p>`}</div><i class="sp"></i>
+      <button class="btn pri" id="savebtn" data-a="savep" ${S.dirty ? '' : 'hidden'}>Save changes</button><button class="btn sq9" data-a="ctxbtn" data-v="${p.id}" title="More options" aria-label="More options for ${esc(p.name)}">${ic('dots', 18)}</button>${playBtn8('mini')}
+      <div class="tabs">${[['mods', 'Mods'], ['packs', 'Resource packs'], ['settings', 'Settings']].map(([k, l]) => `<button class="${S.dTab === k ? 'on' : ''}" data-a="dtab" data-v="${k}">${l}${n[k] != null ? `<em>${n[k]}</em>` : ''}</button>`).join('')}</div></div>`;
+}
+/* More holds the rest: settings, picture and the logs folder. It opens in place, like Report in the account menu. */
+function ProfMenu(m) {
+  const p = prof(m.id), v = p.id, L = window.sour, mi = (a, i, n, x = '') => `<button class="mi" data-a="${a}" ${x || `data-v="${v}"`}>${ic(i, 17)}${n}</button>`, d = (k) => `data-v="${k}" data-x="${v}"`, mock = (a, t) => (L ? [a, ''] : ['toast', `data-v="${esc(t)}"`]);
+  const [dup, dupx] = mock('pdup', p.name + ' duplicated'), [exp, expx] = mock('pexport', p.name + '.zip saved to Downloads'), [fo, fox] = mock('pfolder', 'Opens the ' + p.name + ' folder');
+  return `${mi('playp', 'play', 'Play')}${S.page === 'profiles' ? '' : mi('open', 'right', 'Open')}${mi('pin', 'pin', pinned(v) ? 'Unpin from Home' : 'Pin to Home')}<div class="msep"></div>${mi('dlg', 'pencil', 'Rename', d('rename'))}${mi(dup, 'copy', 'Duplicate', dupx)}${mi(exp, 'upload', 'Export', expx)}${mi(fo, 'folder', 'Open folder', fox)}<button class="mi" data-a="pmore" aria-expanded="${!!m.more}">${ic('dots', 17)}More<span class="go ${m.more ? 'up' : ''}">${ic('down', 15)}</span></button>${m.more ? `<div class="sub9 ${once('sub9', 'in')}">${mi('psettings', 'gear', 'Settings')}${mi('dlg', 'image', 'Change picture', d('changePic'))}${mi(L ? 'plogs' : 'toast', 'note', 'Open logs folder')}</div>` : ''}<div class="msep"></div><button class="mi red" data-a="dlg" ${d('deleteProfile')}>${ic('trash', 17)}Delete</button>`;
+}
+
+/* ---- Install to: tick one profile or several. The menu stays open while ticking. */
+const box16 = (on) => `<span class="cbox ${on === 'some' ? 'on some' : on ? 'on' : ''}">${on === 'some' ? '<i></i>' : on ? ic('check', 13, 3) : ''}</span>`;
+function ToMenu() {
+  const t = discTicked();
+  return `<div class="mhead">Install to${t.length > 1 ? `<span>${t.length} selected</span>` : ''}</div><div class="dplist">${profSorted(PR()).map((p) => `<button class="to16" role="checkbox" aria-checked="${t.includes(p.id)}" data-a="to16" data-v="${p.id}">${box16(t.includes(p.id))}${im(pic(p, 1))}<b>${esc(p.name)}</b><small>${p.ver} ${p.loader}</small></button>`).join('')}</div>`;
+}
+
+/* ---- Import: every client and its profiles in one list, then what comes with them. */
+const IMPW = [['Game settings', 'Video, sound and keybinds'], ['OptiFine settings', 'Performance and shaders'], ['Server list', 'Your saved servers'], ['HUD layout', 'Position of on-screen elements'], ['Extra mods', 'Mods you added yourself']];
+function ImportDlg() {
+  const rows = window.LIVE_IMPORT ? window.LIVE_IMPORT() : [], w = S.impBring = S.impBring || [true, true, true, true, true], mods = rows.some((c) => c.profs.some((p) => p.on && p.mods)), all = rows.filter((c) => c.avail), off = rows.filter((c) => !c.avail && c.k !== undefined && c.h), wait = rows.length === 1 && !rows[0].h;
+  const picked = (c) => (c.profs.length ? c.profs.filter((p) => p.on).length : c.on ? 1 : 0), n = all.reduce((a, c) => a + picked(c), 0);
+  return dlgFrame(`<h2>Import from another client</h2><p>Each profile you select becomes a new Sour Client profile.</p>
+    ${wait ? '<p role="status">Looking for other clients</p>' : all.length ? `<h3 class="ih20">Profiles</h3><div class="im20">${all.map((c) => { const k = picked(c), t = c.profs.length || 1;
+    return `<div class="row"><button class="hd" role="checkbox" aria-checked="${k === t ? true : k ? 'mixed' : false}" data-a="imp16c" data-v="${esc(c.k)}">${box16(k === t ? 1 : k ? 'some' : 0)}<b>${esc(c.n)}</b></button><div class="ch">${c.profs.map((p) => `<button class="${p.on ? 'on' : ''}" role="checkbox" aria-checked="${!!p.on}" data-a="impprof" data-v="${esc(c.k + '|' + p.id)}">${p.on ? ic('check', 13, 2.8) : ''}${esc(p.label)}</button>`).join('') || '<small>Settings only</small>'}</div></div>`; }).join('')}</div>
+    <h3 class="ih20">What to copy</h3><div class="im20">${IMPW.slice(0, mods ? 5 : 4).map(([a, b], i) => `<button class="row" role="checkbox" aria-checked="${!!w[i]}" data-a="impbring" data-v="${i}">${box16(w[i])}<b>${a}</b><small>${b}</small></button>`).join('')}</div>` : '<p>No other clients were found on this PC.</p>'}
+    ${off.length ? `<small class="in16">Not installed: ${off.map((c) => esc(c.n)).join(', ')}</small>` : ''}`,
+    cancel + `<button class="btn pri" data-a="doimport" ${n ? '' : 'disabled'}>${n ? `Import ${n} ${n === 1 ? 'profile' : 'profiles'}` : 'Import'}</button>`, 540);
+}
+
+/* ---- Wardrobe and the custom cloak page */
+function Cosmetics() {
+  return `<div data-key="pg-cos" class="page ${once('pg-cos', 'enter')}">${YouHead(S.cosTab === 'wardrobe' ? `<button class="btn" data-a="openurl" data-v="${URL9.store}">Store ${ic('ext', 14)}</button>` : '')}
+    ${S.cosTab === 'skins' ? Skins() : S.cosTab === 'cloak' ? CustomCloak() : S.cosTab === 'marks' ? Marks() : Wardrobe()}</div>`;
+}
+/* The mark beside your name: the in-game Logo Mark page's marks, sections and order (SourLogoMarks). */
+const MARKS = { roles: [['maroon', 'Developer', '#B0303C', 'maroon', (m) => m.developer], ['crimson', 'Staff', '#E5484D', 'crimson', (m) => m.developer || m.staff], ['indigo', 'Creator', '#6C63FF', 'indigo', (m) => m.developer || m.staff || m.creator], ['teal', 'Beta tester', '#2AA9A0', 'teal', (m) => m.developer || m.staff || m.betaTester]],
+  gold: [['classic', 'Classic Gold', '#D1A74B', 'gold', 0], ['amber', 'Amber', '#D19532', 'amber', 31], ['ember', 'Ember', '#D16100', 'orange', 93], ['rose', 'Rose', '#E870E0', 'pink', 186], ['sky', 'Sky', '#68C8F8', 'blue', 279], ['violet', 'Violet', '#A769D1', 'purple', 365], ['platinum', 'Platinum', '#C0C0D1', 'white', 548], ['prismatic', 'Prismatic', '#C79BFF', 'prismatic', 730]] };
+const markSpan = (d) => { if (d < 31) return `${d} ${d === 1 ? 'day' : 'days'}`; const m = Math.round(d / 30.44), y = Math.floor(m / 12), r = m % 12; return m < 12 ? `${m} ${m === 1 ? 'month' : 'months'}` : `${y} ${y === 1 ? 'year' : 'years'}${r ? ` ${r} ${r === 1 ? 'month' : 'months'}` : ''}`; };
+function markWorn(m) {
+  const roles = MARKS.roles.filter((r) => r[4](m)), own = roles[0], open = (id) => m.unlocked.includes(id) && (m.gold || m.staff);
+  if (m.explicit) { const r = roles.find((x) => x[0] === m.equipped); if (r) return r; if (m.equipped === 'green') return ['green', 'Default', FREE_GREEN, 'green']; if (open(m.equipped)) return MARKS.gold.find((g) => g[0] === m.equipped); }
+  return own || (m.gold ? MARKS.gold.find((g) => g[0] === (m.equipped || 'classic')) || MARKS.gold[0] : ['green', 'Default', FREE_GREEN, 'green']);
+}
+const markArt = (n) => `../next/media/marks/${n}.png`;
+function Marks() {
+  const m = D.marks;
+  if (!m) return `<div class="mk9"><section class="clist"><div class="scroll"><div class="mkg">${'<div class="mkc skc" aria-hidden="true"><span class="m skel"></span><i class="skel b"></i></div>'.repeat(8)}</div></div></section></div>`;
+  if (m.error) return `<div class="mk9 none"><div class="bempty"><b>Logo marks didn’t load</b><span>Check your connection and try again.</span><button class="btn sm" data-a="markretry">Try again</button></div></div>`;
+  const worn = markWorn(m), n = window.sour ? ME().n : 'Player';
+  const card = ([id, name, col, art], open, why) => { const on = worn[0] === id; return `<button class="mkc ${on ? 'on' : ''}" data-a="markpick" data-v="${id}" aria-pressed="${on}" ${open ? '' : 'disabled'}><span class="m"><img src="${markArt(art)}" alt=""></span><b style="color:${open ? col : ''}">${name}</b><small>${on ? 'Equipped' : open ? '' : why}</small></button>`; };
+  const sec = (t, cards) => (cards.length ? `<h3>${t}</h3><div class="mkg">${cards.join('')}</div>` : '');
+  return `<div class="mk9"><section class="clist"><div class="scroll" data-sk="marks"><p>The mark beside your name on nametags, the tab list and chat. Other Sour Client players see it too.</p>
+      ${sec('Role marks', MARKS.roles.filter((r) => r[4](m)).map((r) => card(r, true)))}${sec('Everyone', [card(['green', 'Default', FREE_GREEN, 'green'], true)])}
+      ${sec('Sour Gold', MARKS.gold.map((g) => { const has = m.unlocked.includes(g[0]), left = Math.max(1, g[4] - (m.goldDays || 0)); return card(g, has && (m.gold || m.staff), has || (!m.gold && !g[4]) ? 'Needs Sour Gold' : m.gold ? `Unlocks in ${markSpan(left)}` : `${markSpan(g[4])} of Gold`); }))}</div></section>
+    <section class="editor ed9"><div class="mktag"><img src="${markArt(worn[3])}" alt=""><b style="color:${worn[2]}">${esc(n)}</b></div>${window.LIVE_3D && window.LIVE_3D() ? '<div class="stage8 stage3d" id="wstage3d"></div>' : ''}</section></div>`;
+}
+// The saved cloak picture that is on right now (-1: none), and whether the editor shows exactly that.
+const ownCloak = () => (window.LIVE_CCWORN ? window.LIVE_CCWORN().i : S.ccOn && gold() ? S.ccSel : -1), ccAt = () => (window.LIVE_CCWORN ? window.LIVE_CCWORN().cc : S.cc);
+/* Works like the Wardrobe: your cloaks on the left, you on the right. Adjust swaps the list for one large editor. */
+const same16 = () => ownCloak() === S.ccSel && JSON.stringify(ccAt()) === JSON.stringify(S.cc);
+function CustomCloak() {
+  const img = ccImg(S.ccSel), nm = (i) => esc((D.cloakNames[i] || '').replace(/\.[a-z]+$/i, '')), worn = ownCloak(), none = !D.cloaks.length, same = same16(), busy = S.ccCheck === 'checking', adj = S.ccAdj;
+  const say = busy ? 'Equipped' : same ? 'Equipped' : worn === S.ccSel ? 'Unsaved changes' : 'Not equipped';
+  const rng = ([k, n, mn, mx, u]) => `<div class="slab"><label for="cc-${k}">${n}</label><output id="cco-${k}">${S.cc[k]}${u}</output><input type="range" class="range" id="cc-${k}" min="${mn}" max="${mx}" value="${S.cc[k]}" style="--p:${((S.cc[k] - mn) / (mx - mn)) * 100}%" data-in="cc" data-k="${k}" data-u="${u}"></div>`;
+  const list = `<section class="clist cl17"><div class="hd17"><h2>Custom cloaks</h2><i class="sp"></i><button class="btn ghost" data-a="${window.sour ? 'ccfolder' : 'toast'}" data-v="Opens your cloak folder">Open folder</button><button class="btn" data-a="ccupload">${ic('plus', 15, 2.3)}Add cloak</button></div>
+      <div class="ccgrid scroll" data-sk="ccgrid">${D.cloaks.map((c, i) => `<div class="cct ${S.ccSel === i ? 'on' : ''}" data-flip="cct-${esc(D.cloakNames[i])}" role="button" tabindex="0" data-a="ccpick" data-v="${i}" aria-pressed="${S.ccSel === i}"><span class="p">${im(ccImg(i))}<button class="del" data-a="dlg" data-v="deleteCloak" data-x="${i}" title="Delete" aria-label="Delete ${nm(i)}">${ic('trash', 14)}</button></span><b>${nm(i)}</b><small>${worn === i && !busy ? 'Equipped' : ''}</small></div>`).join('')}${none && D.ccWait ? '<div class="cct skc" aria-hidden="true"><span class="p skel"></span><i class="skel b"></i></div>'.repeat(6) : none ? '<p class="pnone">No cloaks yet. Add a PNG, JPG, WEBP or GIF image.</p>' : ''}</div></section>`;
+  const edit = `<section class="clist ce17"><div class="hd17"><h2>Adjust cloak</h2><i class="sp"></i><button class="btn ghost" data-a="ccreset">Reset</button><button class="btn" data-a="ccadj">Done</button></div>
+      <div class="cv17"><div class="crop-frame" id="crop" data-drag="crop"><img id="cropimg" src="${img}" alt="" draggable="false" style="${ccImgStyle(img)}"><div class="grid"></div></div></div>
+      <div class="cr17">${[['zoom', 'Zoom', CC_ZMIN, CC_ZMAX, '%'], ['x', 'Horizontal', -100, 100, ''], ['y', 'Vertical', -100, 100, '']].map(rng).join('')}</div></section>`;
+  return `<div class="cc17 ${once('tab-cc', 'ob-anim')}">${adj && !none ? edit : list}
+    <section class="editor ed9"><div class="v17">${none ? '' : S.ccView === '2d' ? `<div class="flat2d"><figure><div class="tex" id="tex1" style="${ccTexStyle(0)}"></div><figcaption>Outside</figcaption></figure><figure><div class="tex" id="tex2" style="${ccTexStyle(1)}"></div><figcaption>Inside</figcaption></figure></div>` : window.LIVE_CC3D && window.LIVE_CC3D() ? '<div class="stage3d" id="ccstage3d"></div>' : P3D(img)}</div>
+      <div class="seg v3views">${[['3d', 'On player'], ['2d', 'Flat']].map(([v, n]) => `<button class="${S.ccView === v ? 'on' : ''}" data-a="ccview" data-v="${v}">${n}</button>`).join('')}</div>
+      ${none || !(busy || same) ? '' : Verdict()}${none ? '' : `<div class="fb9"><span class="t"><b>${nm(S.ccSel)}</b><small role="status">${esc(say)}</small></span><button class="btn ${adj ? 'on' : ''}" data-a="ccadj" aria-pressed="${!!adj}">Adjust</button>${same && !busy ? '<button class="btn eqb" data-a="ccoff">Unequip</button>' : `<button class="btn pri eqb" data-a="ccsave" ${busy ? 'disabled' : ''}>${busy ? 'Checking' : 'Save'}</button>`}</div>`}
+    </section></div>`;
+}
+
+const usd16 = (c) => '$' + (c / 100).toFixed(2), st16 = (a) => `<div class="st16">${a.map(([l, v, s, to]) => `<${to ? `button data-a="${to[0]}" data-v="${to[1]}"` : 'div'}><span>${l}</span><b class="num">${v}</b>${s ? `<small>${s}</small>` : ''}</${to ? 'button' : 'div'}>`).join('')}</div>`, sec16 = (t, b, r = '', c = '') => `<section class="s16 ${c}"><div class="sh16"><h3>${t}</h3><i class="sp"></i>${r}</div>${b}</section>`;
+const seg16 = (a, on, o) => `<div class="seg">${o.map(([v, n]) => `<button class="${on === v ? 'on' : ''}" data-a="${a}" data-v="${v}">${n}</button>`).join('')}</div>`, line16 = (a, b) => `<div class="ln16"><span>${a}</span><b class="num">${b}</b></div>`, stack16 = (p) => { const t = p.reduce((a, x) => a + x[1], 0); return `<div class="sb16">${p.map(([l, v, c]) => `<i style="flex:${v};background:${c}" ${tip(l, v + ' accounts, ' + Math.round(v / t * 100) + '%')}></i>`).join('')}</div>${p.map(([l, v, c]) => `<div class="ln16"><span><i class="k" style="background:${c}"></i>${l}</span><b class="num">${Number(v).toLocaleString('en-GB')}</b></div>`).join('')}`; };
+const crBack = ACT.crtab;
+Object.assign(ACT, {
+  to16: (v) => { const m = S.menu, t = discTicked().slice(), i = t.indexOf(v); if (i >= 0) { if (t.length === 1) return false; t.splice(i, 1); } else t.push(v); S.menuHold = true; try { if (t.length === 1) ACT.discto(t[0]); else { S.sel = t[0]; S.discSel = t; discgo9(); } } finally { S.menuHold = false; } S.menu = m; },
+  crtab: (v) => { S.crTab = v; }, crch: (v) => { S.crCh = v; },
+  pmore: () => { if (S.menu) S.menu.more = !S.menu.more; },
+  flt8: () => { S.flt8 = !S.flt8; },
+  mbshow: () => { S.mb = Object.assign({}, S.mb, { hideBund: false, hideClash: false, hideNodl: false, hideSrv: false, hideInst: false }); },
+  amrep: () => { if (S.menu) S.menu.rep = !S.menu.rep; },
+  copy16: (v) => { try { navigator.clipboard.writeText(v).catch(() => {}); } catch (e) { /* no clipboard */ } toast('Copied'); },
+});
+Object.assign(IC, {
+  'c-cloak': IC.cape,
+  'c-wings': '<path d="M12 9C10 5.5 6 4.500 2.500 5c0 3 .8 5.300 2.300 6.800-.3 2.600 1 4.700 3.400 5.700 2 .8 3.800-.6 3.800-3"/><path d="M12 9c2-3.500 6-4.500 9.500-4 0 3-.8 5.300-2.300 6.800.3 2.600-1 4.700-3.400 5.700-2 .8-3.800-.6-3.800-3"/><path d="M12 9v10"/>',
+  'c-hat': '<path d="M5 15v-2a7 7 0 0 1 14 0v2"/><rect x="3.500" y="15" width="17" height="4.500" rx="2"/><circle cx="12" cy="4.200" r="1.300"/>',
+  'c-necklace': '<path d="M5 3.500c0 7 3 11 7 11s7-4 7-11"/><path d="m12 14.500 2.300 2.900L12 21l-2.300-3.600z"/>',
+  'c-bandana': '<path d="M4 7.500h16L12 19.500z"/><path d="M4 7.500 2.300 4.500M20 7.500l1.700-3M9.500 11.500h5"/>',
+  'c-glasses': '<circle cx="6.500" cy="14" r="3.700"/><circle cx="17.500" cy="14" r="3.700"/><path d="M10.200 13.400c1-.9 2.600-.9 3.600 0M2.800 13 5 6.500M21.200 13 19 6.500"/>',
+  'c-watch': '<circle cx="12" cy="12" r="5.500"/><path d="M12 9.500V12l1.700 1.200M9 6.900l.6-4.400h4.800l.6 4.400M9 17.100l.6 4.400h4.800l.6-4.400"/>',
+  'c-bracelet': '<rect x="2" y="8.500" width="9" height="7" rx="3.500"/><rect x="13" y="8.500" width="9" height="7" rx="3.500"/><path d="M8.500 12h7"/>',
+});
+
+/* Glide: one marker per chart. It runs along the line to the day under the pointer, and the card travels with it. */
+let gl17 = null;
+const curve17 = (p) => { const n = p.querySelector('path.l').getAttribute('d').match(/-?\d+(?:\.\d+)?(?:e-?\d+)?/g).map(Number);
+  return (x) => { let x0 = n[0], y0 = n[1]; for (let i = 2; i < n.length; i += 6) { const x1 = n[i + 4], y1 = n[i + 5]; if (x <= x1 || i + 6 >= n.length) { const t = Math.max(0, Math.min(1, (x - x0) / (x1 - x0))), u = 1 - t; return u * u * u * y0 + 3 * u * u * t * n[i + 1] + 3 * u * t * t * n[i + 3] + t * t * t * y1; } x0 = x1; y0 = y1; } return y0; }; };   // the control points sit at thirds, so x is linear in t
+const glideEnd = () => { if (!gl17) return; cancelAnimationFrame(gl17.raf); gl17.cur.remove(); gl17.card.remove(); gl17.p.classList.remove('gl17'); gl17 = null; };
+function glideStep(now) {
+  const g = gl17; if (!g) return; if (!g.p.isConnected || !g.cur.isConnected) return glideEnd();
+  const d = g.to - g.x, k = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 1 - Math.exp(-Math.min(50, now - g.at) / 55); g.at = now; g.x = Math.abs(d) < .02 ? g.to : g.x + d * k;
+  const y = curve17(g.p)(g.x), r = rel(g.p), w = g.card.offsetWidth, h = g.card.offsetHeight, py = r.y + r.h * y / 100;
+  g.cur.style.left = g.x + '%'; g.cur.firstChild.style.top = y + '%';
+  g.card.style.transform = `translate(${Math.max(8, Math.min(W - w - 8, r.x + r.w * g.x / 100 - w / 2))}px, ${Math.max(8, py - h - 14)}px)`;
+  g.raf = g.x === g.to ? 0 : requestAnimationFrame(glideStep);
+}
+win.addEventListener('pointermove', (e) => {
+  const v = e.target.closest('.ar9 .hv'); if (!v) return glideEnd();
+  const p = v.parentElement, hs = [...p.querySelectorAll('.hv')], to = (hs.indexOf(v) + .5) / hs.length * 100;
+  if (!gl17 || gl17.p !== p) { glideEnd();
+    const cur = document.createElement('div'), card = document.createElement('div'); cur.className = 'cu17'; cur.setAttribute('data-inj', ''); cur.appendChild(document.createElement('i')); card.className = 'gc17'; card.setAttribute('data-inj', ''); card.append(document.createElement('b'), document.createElement('span'));
+    p.appendChild(cur); win.appendChild(card); p.classList.add('gl17'); gl17 = { p, cur, card, x: to, raf: 0 }; }
+  const [a, b] = v.dataset.h.split('|'); gl17.card.firstChild.textContent = a; gl17.card.lastChild.textContent = b || ''; gl17.to = to;
+  if (!gl17.raf) { gl17.at = performance.now() - 16; gl17.raf = requestAnimationFrame(glideStep); }
+});
+win.addEventListener('pointerleave', glideEnd);
+
+/* Widgets live on the Home screen only. Edit opens it straight away: press a name to add or remove, drag to move. */
+S.widgets = S.widgets.filter((k) => k !== 'news');
+win.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.editing && !S.dialog) { S.editing = false; render(); } });
+
+const save17 = ACT.ccsave;
+Object.assign(ACT, {
+  wtog: (v) => { if (S.widgets.includes(v)) ACT.wremove(v); else { ACT.wadd(v); if (!wgLayout(wgGeo()).out[v]) { ACT.wremove(v); toast('No free space. Move or remove a widget first', true); } } },
+  ccadj: () => { S.ccAdj = !S.ccAdj; },
+  ccsave: () => { if (!gold()) { openDlg('goldUpsell', { why: 'cloak' }); return; } S.ccOn = true; return save17(); },
+  ccoff: () => { S.ccOn = false; },
+  eq9: (v) => { if (BY[v]) { S.cosQ = ''; catJump(BY[v].type); } S.focus = v; S.gear = false; },
+});
+
+
 // live.js fills D and S from the launcher, swaps the example actions for real ones, then starts it.
-window.V2 = { WDEF, railRow, discRows, discFits, discTicked, discMulti, discEach, isInst, isBund, UIP, rankOf, grpRenameErr, BUND, BUND_LIB, MOD_TOTAL, rel, STORIES, GOLD_AD, HOOK, ME, pic, statusHTML, morph, syncSpinners, S, D, ACT, IT, BY, render, toast, openDlg, closeDlg, closeDrawer, closeDetail, go, openMenu, startLaunch, stopRun, gold, prof, esc, ic, im, head, emoExpand, chatBottom, focusChat, grp, isMuted };
+window.V2 = { artShare, mbF, ccTexStyle, warnAdd, modPicked, mbPack, mbKey, saveUIP, WDEF, area9, box16, st16, sec16, seg16, line16, stack16, railRow, discFits, discTicked, discMulti, discEach, isInst, isBund, UIP, rankOf, grpRenameErr, BUND, BUND_LIB, MOD_TOTAL, rel, STORIES, GOLD_AD, HOOK, ME, pic, statusHTML, morph, syncSpinners, S, D, ACT, IT, BY, render, toast, openDlg, closeDlg, closeDrawer, closeDetail, go, openMenu, startLaunch, stopRun, gold, prof, esc, ic, im, head, emoExpand, chatBottom, focusChat, grp, isMuted };
 if (window.V2_READY) window.V2_READY.then(render); else render();
 })();

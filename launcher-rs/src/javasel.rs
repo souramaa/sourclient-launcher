@@ -223,7 +223,27 @@ fn copy_if_changed(from: &Path, to: &Path) -> Result<String, String> {
 fn managed_ready(data_dir: &str, major: u32) -> Option<String> {
     let home = Path::new(data_dir).join("runtimes").join(crate::temurin::runtime_dir(major as i64));
     let exe = find_java_in(&home, 6)?;
-    home.join(".ready").exists().then_some(exe)
+    (home.join(".ready").exists() && starts(Path::new(&exe))).then_some(exe)
+}
+
+/// False when `java -version` fails, as it does with a damaged runtime (`lib/modules` missing gives "Failed
+/// setting boot class path"). One that is only slow counts as working, so a busy PC never downloads Java again.
+pub fn starts(java: &Path) -> bool {
+    let mut command = std::process::Command::new(java);
+    command.arg("-version").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    hide_window(&mut command);
+    let Ok(mut child) = command.spawn() else { return false };
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while std::time::Instant::now() < deadline {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+            Err(_) => break,
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    true
 }
 
 /// First `bin\java.exe` under `root` in walk order, up to `depth` levels down.
@@ -481,12 +501,18 @@ fn probe_version(exec: &str) -> String {
     if text.is_empty() {
         return "unknown version".into();
     }
-    let first = text.split(['\n', '\r']).next().unwrap_or(text);
+    let first = banner(text);
     let bits = if text.to_lowercase().contains("64-bit") { " [64-bit]" } else { " [32-bit]" };
     format!("{first}{bits}")
 }
 
-/// Probe javaw.exe through its java.exe sibling (javaw prints nothing).
+/// The first line with a version: with JAVA_TOOL_OPTIONS set, Java prints "Picked up ..." above it.
+fn banner(text: &str) -> &str {
+    let mut lines = text.split(['\n', '\r']);
+    lines.clone().find(|l| major_of(l) > 0).or_else(|| lines.next()).unwrap_or(text)
+}
+
+/// `resolveProbeExecutable`: probe javaw.exe through its java.exe sibling (javaw prints nothing).
 fn probe_executable(exec: &str) -> String {
     let path = Path::new(exec);
     if let (Some(name), Some(parent)) = (path.file_name().and_then(|n| n.to_str()), path.parent()) {
@@ -747,6 +773,9 @@ mod tests {
         assert_eq!(major_of("openjdk 17 2024"), 17);
         assert_eq!(major_of("not runnable"), -1);
         assert_eq!(major_of("java version \"25\" 2026"), 25);
+        let picked = "Picked up JAVA_TOOL_OPTIONS: -Da=b\r\nopenjdk version \"21.0.5\" 2024-10-15\r\nOpenJDK Runtime Environment";
+        assert_eq!(banner(picked), "openjdk version \"21.0.5\" 2024-10-15");
+        assert_eq!(banner("no such option\nx"), "no such option");
     }
 
     /// Prints the Java choice as JSON for SOUR_PARITY_JAVA = {"home","profile","version","data","bundle"}; skipped when unset.

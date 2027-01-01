@@ -409,6 +409,42 @@ fn the_delta_downloads_only_what_changed_and_resumes_after_a_drop() {
 }
 
 #[test]
+fn a_missing_file_comes_back_only_from_this_versions_own_list() {
+    let dir = temp("missing");
+    let (_, index, blobs) = delta_fixture(&dir);
+    let get = |rel: &str, version: &str, net: &FakeNet| {
+        let to = dir.join("restored").join(version).join("launcher.jar");
+        fetch_missing(rel, &to, version, MANIFEST_URL, net, "").map(|()| fs::read(&to).unwrap())
+    };
+    let net = delta_net(&index, &blobs);
+    assert_eq!(get("app/launcher.jar", "1.2.0", &net).unwrap(), b"jar-NEW!");
+    assert_eq!(net.count(INSTALLER_URL), 0);
+    assert!(get("app/launcher.jar", "1.1.0", &net).is_err(), "another version's file is never used");
+    assert!(get("app/other.jar", "1.2.0", &net).is_err());
+    let forged = delta_net(&index, &blobs).ok(&blobs[2].0, b"jar-BAD!");
+    fs::remove_dir_all(dir.join("restored")).unwrap();
+    assert!(get("app/launcher.jar", "1.2.0", &forged).is_err(), "a wrong file is refused");
+    assert!(!dir.join("restored/1.2.0/launcher.jar").exists());
+}
+
+/// Opt-in: SOUR_LIVE_RESTORE=1 fetches both core jars from the published release, as this version would.
+#[cfg(windows)]
+#[test]
+fn live_restore_of_both_core_jars() {
+    if std::env::var("SOUR_LIVE_RESTORE").ok().as_deref() != Some("1") {
+        return;
+    }
+    let dir = temp("live-restore");
+    let net = crate::http::Client::new().unwrap();
+    for rel in ["bundled-mods/sour-forge-1.8.9/core/SourClient-1.8.9.jar", "bundled-mods/sour-fabric-1.21.11/core/SourClient-1.21.11.jar"] {
+        let to = dir.join(Path::new(rel).file_name().unwrap());
+        fetch_missing(rel, &to, crate::meinfo::VERSION, default_manifest(), &net, PUBLIC_KEY_B64).unwrap();
+        assert!(fs::read(&to).unwrap().starts_with(b"PK"), "{rel}");
+    }
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn an_unusable_delta_lands_on_the_full_installer() {
     let dir = temp("unusable");
     let (install, index, blobs) = delta_fixture(&dir);

@@ -361,11 +361,9 @@ impl Mojang<'_> {
         if !mojang_texture(url) {
             return Err(no("That skin isn’t hosted by Mojang and can’t be copied."));
         }
-        let body = json!({ "variant": if slim { "slim" } else { "classic" }, "url": url }).to_string();
-        let skins = format!("{PROFILE}/skins");
-        let req = Req { method: "POST", url: &skins, bearer: Some(token), content_type: Some("application/json"), body: Some(body.as_bytes()) };
-        let (status, answer) = self.ask(req, "change your skin")?;
-        if ok(status) { Ok(()) } else { Err(refused_why(status, "change", &answer, token)) }
+        // Sent as a file: since 12-2026 Mojang answers 403 to every JSON {variant, url} change, whatever the token.
+        let png = self.download(url).ok_or_else(|| no("Mojang did not send that skin. Try again in a minute."))?;
+        self.upload(token, slim, "skin.png", &png)
     }
 
     /// Back to the default skin.
@@ -1106,10 +1104,14 @@ mod tests {
     }
 
     #[test]
-    fn a_found_player_is_worn_by_url_and_the_default_cannot_change_arms() {
+    fn a_found_player_is_worn_as_a_file_and_the_default_cannot_change_arms() {
         let lib = temp("found");
         let seen = RefCell::new(Vec::new());
-        let send = fake(r#"{"skins":[]}"#, &seen);
+        let answer = fake(r#"{"skins":[]}"#, &seen);
+        let send = |r: &Req| {
+            assert_ne!(r.content_type, Some("application/json"), "Mojang refuses a skin sent as a link");
+            answer(r)
+        };
         let mojang = Mojang { send: &send };
         let (payload, held) = lookup_push(&mojang, " notch ");
         assert_eq!((payload["ok"].clone(), payload["name"].clone(), payload["slim"].clone(), payload["isDefault"].clone()), (json!(true), json!("Notch"), json!(true), json!(false)));

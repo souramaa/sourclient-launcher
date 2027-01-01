@@ -69,7 +69,7 @@ async fn duplicate(app: &AppHandle, state: &Value, mut profiles: Vec<Value>, pro
             format!("Made a copy of {name}: {new_name}")
         } else {
             crate::slog!("[profiles] duplicate {name} -> {new_name}: {} file(s) not copied, first: {}", problems.len(), problems[0]);
-            format!("Made {new_name}, but {} file(s) could not be copied (is the game running from {name}?)", problems.len())
+            format!("Made {new_name}, but {} file(s) couldn’t be copied (is the game running from {name}?)", problems.len())
         };
         crate::profmods::scan_later(&app2);
         toast(&app2, &message);
@@ -101,7 +101,7 @@ fn copy_tree(from: &Path, to: &Path, top: bool, problems: &mut Vec<String>) {
         return;
     }
     let Ok(entries) = fs::read_dir(from) else {
-        problems.push(format!("{}: could not be read", from.display()));
+        problems.push(format!("{}: couldn’t be read", from.display()));
         return;
     };
     for entry in entries.flatten() {
@@ -182,7 +182,7 @@ fn export(app: &AppHandle, profile: &Value, source: PathBuf, name: String) -> Re
             Err(e) => {
                 let _ = fs::remove_file(&zip_path);
                 crate::slog!("[profiles] export {name}: {e}");
-                format!("Could not export {name}: {e}")
+                format!("Couldn’t export {name}: {e}")
             }
         };
         toast(&app, &message);

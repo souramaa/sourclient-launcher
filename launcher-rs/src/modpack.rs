@@ -115,7 +115,7 @@ pub async fn handle(app: &AppHandle, action: &str, request: &Value) -> Option<Re
                     Some(p) => PathBuf::from(p),
                     None => return json!({ "cancelled": true }),
                 },
-                Err(e) => return json!({ "error": format!("Could not open the file picker: {e}") }),
+                Err(e) => return json!({ "error": format!("Couldn’t open the file picker: {e}") }),
             }
         } else {
             PathBuf::from(request["path"].as_str().unwrap_or(""))
@@ -161,8 +161,8 @@ fn names(state: &Value) -> Vec<String> {
 // ---- reading a pack --------------------------------------------------------------------------------
 
 pub fn inspect(path: &Path, state: &Value) -> Result<Plan, String> {
-    let file = fs::File::open(path).map_err(|e| format!("Could not open {}: {e}", file_label(path)))?;
-    let mut zip = zip::ZipArchive::new(file).map_err(|_| format!("{} is not a modpack (it is not a zip file).", file_label(path)))?;
+    let file = fs::File::open(path).map_err(|e| format!("Couldn’t open {}: {e}", file_label(path)))?;
+    let mut zip = zip::ZipArchive::new(file).map_err(|_| format!("{} isn’t a modpack (it isn’t a zip file).", file_label(path)))?;
     if zip.len() > MAX_ENTRIES {
         return Err(format!("{} has {} files inside, more than a modpack should. It was not imported.", file_label(path), zip.len()));
     }
@@ -180,21 +180,21 @@ pub fn inspect(path: &Path, state: &Value) -> Result<Plan, String> {
         Some(text)
     };
     if let Some(index) = read(&mut zip, "modrinth.index.json") {
-        let index: Value = serde_json::from_str(&index).map_err(|e| format!("The pack's modrinth.index.json could not be read: {e}"))?;
+        let index: Value = serde_json::from_str(&index).map_err(|e| format!("The pack’s modrinth.index.json couldn’t be read: {e}"))?;
         let names: Vec<String> = zip.file_names().map(str::to_string).collect();
         let mut plan = mrpack(&index, &names, |n| symlink(&mut zip, n))?;
         skip_bundled(&mut plan, state);
         return Ok(plan);
     }
     if let Some(settings) = read(&mut zip, "sourclient-profile.json") {
-        let settings: Value = serde_json::from_str(&settings).map_err(|e| format!("The profile file inside could not be read: {e}"))?;
+        let settings: Value = serde_json::from_str(&settings).map_err(|e| format!("The profile file inside couldn’t be read: {e}"))?;
         let names: Vec<String> = zip.file_names().map(str::to_string).collect();
         return sour(&settings, &names, |n| symlink(&mut zip, n), &file_label(path));
     }
     if read(&mut zip, "manifest.json").is_some_and(|m| m.contains("minecraftModpack")) {
         return Err("This is a CurseForge modpack. Sour Client can import Modrinth packs (.mrpack) and Sour Client profile exports for now; CurseForge packs are coming. Most packs on CurseForge are also on Modrinth.".into());
     }
-    Err(format!("{} is not a modpack Sour Client knows: it has no modrinth.index.json or sourclient-profile.json inside.", file_label(path)))
+    Err(format!("{} isn’t a modpack Sour Client knows: it has no modrinth.index.json or sourclient-profile.json inside.", file_label(path)))
 }
 
 fn file_label(path: &Path) -> String {
@@ -208,7 +208,7 @@ fn symlink(zip: &mut zip::ZipArchive<fs::File>, name: &str) -> bool {
 /// A Modrinth `.mrpack` index into a plan (pure: the zip's entry names are passed in, for tests).
 pub fn mrpack(index: &Value, entries: &[String], mut is_link: impl FnMut(&str) -> bool) -> Result<Plan, String> {
     if index["game"].as_str().unwrap_or("minecraft") != "minecraft" {
-        return Err("This pack is not for Minecraft.".into());
+        return Err("This pack isn’t for Minecraft.".into());
     }
     if index["formatVersion"].as_i64().unwrap_or(1) != 1 {
         return Err(format!("This pack uses a newer pack format ({}) than Sour Client reads.", index["formatVersion"]));
@@ -221,7 +221,7 @@ pub fn mrpack(index: &Value, entries: &[String], mut is_link: impl FnMut(&str) -
     let mut warnings = Vec::new();
     let known = ["minecraft", "forge", "neoforge", "fabric-loader", "quilt-loader"];
     if let Some(other) = deps.as_object().and_then(|d| d.keys().find(|k| !known.contains(&k.as_str()))) {
-        return Err(format!("This pack needs {other}, which Sour Client cannot install."));
+        return Err(format!("This pack needs {other}, which Sour Client can’t install."));
     }
     let (loader, asked) = if let Some(v) = deps["forge"].as_str() {
         ("Forge", v.to_string())
@@ -258,11 +258,11 @@ pub fn mrpack(index: &Value, entries: &[String], mut is_link: impl FnMut(&str) -
         }
         let (sha1, sha512) = (hex(&f["hashes"]["sha1"]), hex(&f["hashes"]["sha512"]));
         if sha1.len() != 40 || sha512.len() != 128 {
-            return Err(format!("{label} has no proper checksum in the pack, so it cannot be checked. It was not imported."));
+            return Err(format!("{label} has no proper checksum in the pack, so it can’t be checked. It was not imported."));
         }
         let urls: Vec<String> = f["downloads"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|u| allowed(u)).map(str::to_string).collect();
         if urls.is_empty() {
-            return Err(format!("{label} downloads from a site Sour Client does not trust. It was not imported."));
+            return Err(format!("{label} downloads from a site Sour Client doesn’t trust. It was not imported."));
         }
         files.push(PackFile { path, urls, sha1, sha512, size: f["fileSize"].as_u64().unwrap_or(0) });
     }
@@ -309,7 +309,7 @@ pub fn sour(settings: &Value, entries: &[String], mut is_link: impl FnMut(&str) 
         "fabric" => "Fabric",
         "vanilla" => "Vanilla",
         "forge" => "Forge",
-        other => return Err(format!("This profile uses {other}, which Sour Client cannot install.")),
+        other => return Err(format!("This profile uses {other}, which Sour Client can’t install.")),
     };
     if !crate::version::supported(loader, &mc) {
         return Err(format!("This profile is for Minecraft {mc} with {loader}. Sour Client can run {} right now.", crate::version::supported_text()));
@@ -329,7 +329,7 @@ pub fn sour(settings: &Value, entries: &[String], mut is_link: impl FnMut(&str) 
     }
     let mut warnings = Vec::new();
     if settings["extraJavaArgs"].as_str().is_some_and(|a| !a.trim().is_empty()) {
-        warnings.push("The profile had its own Java arguments. They were left out; you can add them in the profile's settings.".into());
+        warnings.push("The profile had its own Java arguments. They were left out; you can add them in the profile’s settings.".into());
     }
     let jars = copies.iter().filter(|(_, to)| to.starts_with("mods/") && to.to_lowercase().ends_with(".jar")).count();
     if jars > 0 {
@@ -412,7 +412,7 @@ pub fn protected(rel: &str) -> Option<&'static str> {
     let lower = rel.to_lowercase();
     let first = lower.split('/').next().unwrap_or("");
     if first == "sourclient" {
-        return Some("Sour Client's own files");
+        return Some("Sour Client’s own files");
     }
     if lower.rsplit('/').next() == Some("experiment-jvm-flags.txt") {
         return Some("a launcher settings file");
@@ -420,7 +420,7 @@ pub fn protected(rel: &str) -> Option<&'static str> {
     if let Some(file) = lower.strip_prefix("mods/") {
         let file = file.rsplit('/').next().unwrap_or(file);
         if OURS.iter().any(|p| file.starts_with(p)) {
-            return Some("Sour Client's own mod");
+            return Some("Sour Client’s own mod");
         }
     }
     None
@@ -442,7 +442,7 @@ async fn start(app: &AppHandle, request: &Value, state: &Value) -> Result<String
     let wanted = request["name"].as_str().filter(|n| !n.trim().is_empty()).map(clean_name).unwrap_or_else(|| plan.name.clone());
     let name = crate::imports::unique_name(&wanted, &names(state));
     let made = crate::profiles::create_imported_profile(app, &name, None).await?;
-    let Some(instance) = made["importInstance"].as_str().map(PathBuf::from) else { return Ok(json!({ "error": "The profile could not be created." }).to_string()) };
+    let Some(instance) = made["importInstance"].as_str().map(PathBuf::from) else { return Ok(json!({ "error": "The profile couldn’t be created." }).to_string()) };
     if let Some(e) = made["importError"].as_str() {
         return Ok(json!({ "error": e }).to_string());
     }
@@ -474,7 +474,7 @@ async fn start(app: &AppHandle, request: &Value, state: &Value) -> Result<String
         let message = match (&report.error, report.failed.len()) {
             (Some(e), _) => format!("{profile_name} was made, but the import stopped: {e}"),
             (None, 0) => format!("{profile_name} is ready"),
-            (None, n) => format!("{profile_name} is ready, but {n} {} could not be downloaded", if n == 1 { "file" } else { "files" }),
+            (None, n) => format!("{profile_name} is ready, but {n} {} couldn’t be downloaded", if n == 1 { "file" } else { "files" }),
         };
         push(json!({ "type": "modpack.done", "profile": profile_name, "added": report.added, "failed": report.failed, "message": message }));
         push(json!({ "type": "toast", "message": message }));
@@ -616,7 +616,7 @@ pub fn fetch(download: &dyn Fn(&str, &Path) -> Result<(), String>, file: &PackFi
         }
         let (sha1, sha512) = (crate::http::sha1_file(&part).unwrap_or_default(), sha512_file(&part).unwrap_or_default());
         if sha1 != file.sha1 || sha512 != file.sha512 {
-            last = "the download did not match the pack's checksum".into();
+            last = "the download didn’t match the pack’s checksum".into();
             continue;
         }
         if to.exists() {
@@ -731,18 +731,18 @@ mod tests {
         assert!(refuse(json!({ "minecraft": "1.20.1", "forge": "47.2.0" })).contains("Minecraft 1.20.1 with Forge"));
         assert!(refuse(json!({ "minecraft": "1.21.11", "neoforge": "21.11.1" })).contains("with NeoForge"));
         assert!(refuse(json!({ "minecraft": "1.21.11", "quilt-loader": "0.26" })).contains("with Quilt"));
-        assert!(refuse(json!({ "minecraft": "1.21.11", "fabric-loader": "0.19.5", "babric": "1" })).contains("babric"));
+        assert!(refuse(json!({ "minecraft": "1.21.11", "fabric-loader": "0.20.1", "babric": "1" })).contains("babric"));
         assert!(mrpack(&index(json!({ "minecraft": "1.8.9", "forge": "11.15.1.2318" }), json!([])), &[], |_| false).is_ok());
         assert_eq!(mrpack(&index(json!({ "minecraft": "1.20.4" }), json!([])), &[], |_| false).unwrap().loader, "Vanilla");
     }
 
     #[test]
     fn a_pack_that_reaches_out_is_refused_whole() {
-        let deps = json!({ "minecraft": "1.21.11", "fabric-loader": "0.19.5" });
+        let deps = json!({ "minecraft": "1.21.11", "fabric-loader": "0.20.1" });
         let one = |f: Value| mrpack(&index(deps.clone(), json!([f])), &[], |_| false).unwrap_err();
         assert!(one(file("../../evil.jar", "https://cdn.modrinth.com/x.jar")).contains("outside its folder"));
-        assert!(one(file("sourclient/runtime-lock.json", "https://cdn.modrinth.com/x")).contains("Sour Client's own files"));
-        assert!(one(file("mods/a.jar", "https://evil.example/a.jar")).contains("does not trust"));
+        assert!(one(file("sourclient/runtime-lock.json", "https://cdn.modrinth.com/x")).contains("Sour Client’s own files"));
+        assert!(one(file("mods/a.jar", "https://evil.example/a.jar")).contains("doesn’t trust"));
         assert!(one(json!({ "path": "mods/a.jar", "hashes": { "sha1": "x" }, "downloads": ["https://cdn.modrinth.com/a.jar"] })).contains("checksum"));
         let bad_entry = vec!["overrides/../x.txt".to_string()];
         assert!(mrpack(&index(deps.clone(), json!([])), &bad_entry, |_| false).unwrap_err().contains("outside its folder"));
@@ -782,7 +782,7 @@ mod tests {
         let mut zip = zip::ZipWriter::new(fs::File::create(&pack).unwrap());
         let o = zip::write::SimpleFileOptions::default();
         zip.start_file("modrinth.index.json", o).unwrap();
-        zip.write_all(index(json!({ "minecraft": "1.21.11", "fabric-loader": "0.19.5" }), json!([])).to_string().as_bytes()).unwrap();
+        zip.write_all(index(json!({ "minecraft": "1.21.11", "fabric-loader": "0.20.1" }), json!([])).to_string().as_bytes()).unwrap();
         zip.start_file("overrides/config/a.toml", o).unwrap();
         zip.write_all(b"x = 1").unwrap();
         zip.finish().unwrap();
@@ -800,7 +800,7 @@ mod tests {
     fn not_a_pack_says_so() {
         let d = tmp("notpack");
         fs::write(d.join("x.mrpack"), b"hello").unwrap();
-        assert!(inspect(&d.join("x.mrpack"), &json!({})).unwrap_err().contains("not a zip"));
+        assert!(inspect(&d.join("x.mrpack"), &json!({})).unwrap_err().contains("isn’t a zip"));
         let cf = d.join("cf.zip");
         let mut zip = zip::ZipWriter::new(fs::File::create(&cf).unwrap());
         zip.start_file("manifest.json", zip::write::SimpleFileOptions::default()).unwrap();

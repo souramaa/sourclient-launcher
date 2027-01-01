@@ -31,11 +31,11 @@ async fn submit(app: &AppHandle, request: &Value) -> Result<String, String> {
     let account = crate::accounts::active_account(&accounts, &active).cloned().ok_or("Sign in before reporting someone.")?;
     let settings = hub.get(&["settings"]).unwrap_or(Value::Null);
     if crate::exports::backend_base_url(&settings).is_empty() {
-        return Err("Reporting needs the Sour backend, which is not configured.".into());
+        return Err("Reporting needs the Sour backend, which isn’t configured.".into());
     }
     let target = crate::jjson::java_trim(request["name"].as_str().unwrap_or("")).to_string();
     if !crate::privacy::valid_name(&target) {
-        return Err("That is not a valid Minecraft username.".into());
+        return Err("That isn’t a valid Minecraft username.".into());
     }
     let cf = crate::curseforge::session(app).await.ok_or("Sign in first \u{2014} a report has to be attributable.")?;
     let body = json!({
@@ -55,7 +55,7 @@ async fn submit(app: &AppHandle, request: &Value) -> Result<String, String> {
         Ok((code, text)) => outcome(code, &text, &target),
         Err(e) => {
             crate::slog!("[report] failed: {e}");
-            Err("Could not reach the report server.".into())
+            Err("Couldn’t reach the report server.".into())
         }
     }
 }
@@ -64,7 +64,7 @@ async fn submit(app: &AppHandle, request: &Value) -> Result<String, String> {
 pub fn outcome(code: u32, body: &str, target: &str) -> Result<String, String> {
     if code == 200 {
         return Ok(if body.contains("\"duplicate\":true") {
-            format!("You have already reported {target} for that. It is on file.")
+            format!("You have already reported {target} for that. It’s on file.")
         } else {
             "Report sent. Thank you.".into()
         });
@@ -72,12 +72,12 @@ pub fn outcome(code: u32, body: &str, target: &str) -> Result<String, String> {
     crate::slog!("[report] -> {code}");
     Err(match code {
         404 if body.contains("no_such_player") => format!("No Minecraft account called \"{target}\"."),
-        404 => "Reports are not available right now. Try again later.".into(),
+        404 => "Reports aren’t available right now. Try again later.".into(),
         429 => "You have sent a lot of reports recently. Try again later.".into(),
         401 | 403 => "Your session has expired. Sign in and try again.".into(),
-        400 if body.contains("cannot_report_self") => "You cannot report yourself.".into(),
+        400 if body.contains("cannot_report_self") => "You can’t report yourself.".into(),
         400 if body.contains("bad_category") => "That reason can’t be used. Pick another one.".into(),
-        400 if body.contains("bad_target") => "That is not a valid Minecraft username.".into(),
+        400 if body.contains("bad_target") => "That isn’t a valid Minecraft username.".into(),
         _ => format!("The report server refused it ({code})."),
     })
 }
@@ -89,10 +89,10 @@ mod tests {
     #[test]
     fn outcomes_use_javas_wording() {
         assert_eq!(outcome(200, "{\"ok\":true}", "Bob"), Ok("Report sent. Thank you.".into()));
-        assert_eq!(outcome(200, "{\"duplicate\":true}", "Bob"), Ok("You have already reported Bob for that. It is on file.".into()));
+        assert_eq!(outcome(200, "{\"duplicate\":true}", "Bob"), Ok("You have already reported Bob for that. It’s on file.".into()));
         assert_eq!(outcome(404, "{\"error\":\"no_such_player\"}", "Bob"), Err("No Minecraft account called \"Bob\".".into()));
-        assert_eq!(outcome(404, "Cannot POST /reports", "Bob"), Err("Reports are not available right now. Try again later.".into()));
-        assert_eq!(outcome(400, "{\"error\":\"cannot_report_self\"}", "Bob"), Err("You cannot report yourself.".into()));
+        assert_eq!(outcome(404, "Cannot POST /reports", "Bob"), Err("Reports aren’t available right now. Try again later.".into()));
+        assert_eq!(outcome(400, "{\"error\":\"cannot_report_self\"}", "Bob"), Err("You can’t report yourself.".into()));
         assert_eq!(outcome(403, "", "Bob"), Err("Your session has expired. Sign in and try again.".into()));
         assert_eq!(outcome(500, "", "Bob"), Err("The report server refused it (500).".into()));
     }

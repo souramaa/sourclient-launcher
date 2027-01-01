@@ -5,7 +5,8 @@
 //! the window is built, so they sat above the bar's centre on any window smaller than the canvas. Here the page
 //! sends its scale (`window.macLights`), and the buttons are moved the way tao's own `inset_traffic_lights` moves
 //! them: the title-bar container is made as tall as the bar and each button is centred in it. AppKit puts them back
-//! on a resize or after fullscreen, so the window's Resized event re-applies the last scale.
+//! on a resize or after fullscreen, so the window's Resized event re-applies the last scale. It also does that on its
+//! own at times (the buttons cut in half at the top edge), so the container is watched too.
 
 use std::sync::Mutex;
 use tauri::WebviewWindow;
@@ -64,6 +65,7 @@ fn place(window: &WebviewWindow, scale: f64) {
         frame.size.height = bar;
         frame.origin.y = ns_window.frame().size.height - bar;
         container.setFrame(frame);
+        watch(window, &container);
         // AppKit coordinates start at the bottom of the buttons' own view: centre each on the bar's middle line.
         let inner = NSView::frame(&holder).size.height.min(bar);
         let y = ((inner - button.size.height) / 2.0).round();
@@ -73,6 +75,49 @@ fn place(window: &WebviewWindow, scale: f64) {
             origin.y = y;
             b.setFrameOrigin(origin);
         }
+    }
+}
+
+/// Puts the buttons back when AppKit gives the title-bar container another height than the bar's.
+#[cfg(target_os = "macos")]
+#[allow(unused_unsafe)]
+fn watch(window: &WebviewWindow, container: &objc2_app_kit::NSView) {
+    use objc2_app_kit::{NSView, NSViewFrameDidChangeNotification};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    static WATCHED: AtomicUsize = AtomicUsize::new(0);
+    static PENDING: AtomicBool = AtomicBool::new(false);
+    let id = container as *const NSView as usize;
+    if WATCHED.swap(id, Ordering::Relaxed) == id {
+        return;
+    }
+    let w = window.clone();
+    let block = block2::RcBlock::new(move |note: std::ptr::NonNull<objc2_foundation::NSNotification>| {
+        let scale = *SCALE.lock().unwrap_or_else(|p| p.into_inner());
+        // SAFETY: AppKit posts this on the main thread, with the live view as its object.
+        let Some(view) = (unsafe { note.as_ref() }).object().and_then(|o| o.downcast::<NSView>().ok()) else { return };
+        // our own setFrame ends here; in full screen the buttons are in macOS's own bar
+        if (view.frame().size.height - BAR_PX * scale).abs() < 1.0 || w.is_fullscreen().unwrap_or(false) {
+            return;
+        }
+        if PENDING.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        // After AppKit's own layout is done; the wait also keeps a tug of war with it from becoming a busy loop.
+        let w = w.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            PENDING.store(false, Ordering::Relaxed);
+            apply(&w);
+        });
+    });
+    // SAFETY: the block only touches Send data and the notification. The observer stays for the life of the app.
+    unsafe {
+        let _ = objc2_foundation::NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
+            Some(NSViewFrameDidChangeNotification),
+            Some(container),
+            None,
+            &block,
+        );
     }
 }
 

@@ -710,7 +710,31 @@ fn stage_delta(info: &Info, ask: &Ask, net: &dyn Net, log: &mut dyn FnMut(String
     }
 }
 
-/// Parse the delta's file index.
+/// `UpdateDelta.parse`.
+/// One file this version was installed with, fetched again because it is missing from the install folder:
+/// the signed manifest names the index, the index names the file's hash. Only while this version is the published one.
+pub fn fetch_missing(rel: &str, target: &Path, version: &str, manifest: &str, net: &dyn Net, key: &str) -> Result<(), String> {
+    let info = parse_manifest(&net.text(manifest).map_err(Fetch::message)?, key)?;
+    if info.version != version {
+        return Err(format!("the published version is {}, this is {version}", info.version));
+    }
+    let (url, sha) = info.delta.ok_or("this version has no file list")?;
+    let body = net.text(&url).map_err(Fetch::message)?;
+    if !sha256_hex(body.as_bytes()).eq_ignore_ascii_case(&sha) {
+        return Err("the file list failed its checksum".into());
+    }
+    let why = |e: StageError| match e {
+        StageError::Unusable(m) | StageError::Failed(m) => m,
+    };
+    let index = parse_index(&body, version).map_err(why)?;
+    let file = index.files.iter().find(|f| f.path == rel).ok_or("the file list does not name it")?;
+    download(&index, file, target, net).map_err(why)
+}
+
+pub fn default_manifest() -> &'static str {
+    DEFAULT_MANIFEST
+}
+
 pub fn parse_index(body: &str, expected_version: &str) -> Result<Index, StageError> {
     let u = |m: &str| StageError::Unusable(m.to_string());
     let map: Value = serde_json::from_str(body).map_err(|_| u("update index is not JSON"))?;

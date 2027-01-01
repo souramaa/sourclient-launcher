@@ -104,6 +104,61 @@ pub fn key_code(name: &str) -> Option<i32> {
     KEYS.iter().find(|(_, t)| *t == tail).map(|(c, _)| *c)
 }
 
+/// The `key_` lines of an options.txt as `target` stores them, for a new profile. One with no equivalent there is
+/// left out, so that action keeps the game's default; an unbound one stays unbound.
+pub fn carried_keys(text: &str, target: Era) -> Vec<(String, String)> {
+    let value_for = |v: &str| match (v.parse::<i32>(), target) {
+        (Ok(_), Era::Legacy) => Some(v.to_string()),
+        (Ok(code), Era::Modern) if code < -100 || (code > 0 && !KEYS.iter().any(|(k, _)| *k == code)) => None,
+        (Ok(code), Era::Modern) => Some(key_name(code)),
+        (Err(_), Era::Legacy) => key_code(v).map(|c| c.to_string()),
+        (Err(_), Era::Modern) if v.starts_with("key.keyboard.") || v.starts_with("key.mouse.") || v.starts_with("scancode.") => Some(v.to_string()),
+        (Err(_), Era::Modern) => key_code(v).map(key_name), // a pre-1446 `key.w`
+    };
+    let (lines, _, _) = parse(text);
+    let keys = lines.iter().filter_map(|l| Some((l.key.as_deref().filter(|k| k.starts_with("key_"))?, value(l).trim())));
+    keys.filter(|(_, v)| !v.is_empty()).filter_map(|(k, v)| Some((k.to_string(), value_for(v)?))).collect()
+}
+
+fn has_keys(text: &str) -> bool {
+    text.lines().any(|l| l.starts_with("key_"))
+}
+
+/// A new profile's keybinds wait here until its first launch: an options.txt written any earlier would switch off
+/// the first-launch defaults (prelaunch.rs).
+fn waiting_keys(instance: &std::path::Path) -> std::path::PathBuf {
+    instance.join("sourclient").join("new-profile-keybinds.txt")
+}
+
+/// Keep `from`'s keybinds for `to`, a profile that has none yet.
+pub fn stage_keys(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    let read = |p: std::path::PathBuf| std::fs::read(p).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    if from == to || has_keys(&read(to.join("options.txt"))) {
+        return Ok(());
+    }
+    // A profile that was never launched still has its own waiting.
+    let text = Some(read(from.join("options.txt"))).filter(|t| has_keys(t)).unwrap_or_else(|| read(waiting_keys(from)));
+    let keys: Vec<&str> = text.lines().filter(|l| l.starts_with("key_")).collect();
+    if keys.is_empty() {
+        return Ok(());
+    }
+    let file = waiting_keys(to);
+    std::fs::create_dir_all(to.join("sourclient"))?;
+    std::fs::write(file, keys.join("\n") + "\n")
+}
+
+/// The waiting keybinds in `version`'s form, taken out of the way. Empty when the profile already has keybinds.
+pub fn take_staged_keys(instance: &std::path::Path, version: &str) -> Vec<(String, String)> {
+    let file = waiting_keys(instance);
+    let Ok(text) = std::fs::read_to_string(&file) else { return vec![] };
+    let own = std::fs::read(instance.join("options.txt")).map(|b| has_keys(&String::from_utf8_lossy(&b))).unwrap_or(false);
+    let _ = std::fs::remove_file(&file);
+    if own {
+        return vec![];
+    }
+    carried_keys(&text, era_of_version(version))
+}
+
 /// One line: `key` is everything before the FIRST colon (as both versions split it), None for a line without.
 struct Line {
     key: Option<String>,
@@ -391,6 +446,20 @@ mod tests {
         assert_eq!(key_code("key.keyboard.f20"), None);
         assert_eq!(key_code("key.w"), Some(17));
         assert_eq!(key_code("scancode.42"), None);
+    }
+
+    #[test]
+    fn a_new_profiles_keys_convert_both_ways_and_unknown_ones_are_left_out() {
+        let to = |text: &str, era| carried_keys(text, era).into_iter().map(|(k, v)| format!("{}={v}", &k[4..])).collect::<Vec<_>>().join(" ");
+        let old = "fov:0.5\nkey_key.attack:-100\nkey_key.use:-99\nkey_key.pickItem:-98\nkey_side:-97\nkey_key.sprint:45\nkey_off:0\nkey_odd:999\nkey_odd2:-300\nkey_blank:\n";
+        assert_eq!(
+            to(old, Era::Modern),
+            "key.attack=key.mouse.left key.use=key.mouse.right key.pickItem=key.mouse.middle side=key.mouse.4 key.sprint=key.keyboard.x off=key.keyboard.unknown"
+        );
+        let new = "version:4671\nkey_key.attack:key.mouse.left\nkey_side:key.mouse.5\nkey_key.sprint:key.keyboard.x\nkey_off:key.keyboard.unknown\nkey_f20:key.keyboard.f20\nkey_scan:scancode.42\n";
+        assert_eq!(to(new, Era::Legacy), "key.attack=-100 side=-96 key.sprint=45 off=0");
+        assert_eq!(to(new, Era::Modern).split(' ').count(), 6, "the same era keeps every key as it is");
+        assert_eq!(to("key_a:key.w\n", Era::Modern), "a=key.keyboard.w");
     }
 
     #[test]

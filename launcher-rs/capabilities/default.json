@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "The launcher page: our own bundled UI only. Remote URLs get no IPC at all.",
   "windows": ["main", "gamelog-*"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "notification:allow-is-permission-granted"]
 }

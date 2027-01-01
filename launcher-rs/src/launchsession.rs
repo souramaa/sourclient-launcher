@@ -47,9 +47,9 @@ pub fn run(app: &AppHandle, line: &dyn Fn(&str)) -> Result<(), String> {
     let mut account = revealed(&stored);
     let now = now_ms();
     if unreadable(&stored, &account) {
-        // On a Mac the Keychain can refuse the key (ad-hoc signed app): both tokens open as "", and the game would
-        // start with an empty session - "your session is invalid, restart your game", which no restart fixes.
-        return Err("Your saved sign-in could not be unlocked on this computer. Remove the account and sign in again.".into());
+        // On a Mac the Keychain refused the key (ad-hoc signed app), both tokens opened as "", and the game
+        // started with an empty session - "your session is invalid, restart your game", which no restart fixed.
+        return Err("Your saved sign-in couldn’t be unlocked on this computer. Remove the account and sign in again.".into());
     }
 
     if !crate::session::has_valid_access_token(&account, now) && !text(&account["refreshToken"]).trim().is_empty() {
@@ -60,13 +60,13 @@ pub fn run(app: &AppHandle, line: &dyn Fn(&str)) -> Result<(), String> {
             Refreshed::Allowlist => {
                 let app2 = app.clone();
                 let _ = tauri::async_runtime::block_on(crate::actions::set(&app2, &["settings", "microsoftAllowlistBlockedAt"], json!(now_ms())));
-                return Err("Your Microsoft session could not be renewed. Remove the account and sign in again.".into());
+                return Err("Your Microsoft session couldn’t be renewed. Remove the account and sign in again.".into());
             }
             Refreshed::Failed => {
                 if !dev_launch_active(app) {
-                    return Err("Your Microsoft session has expired and could not be renewed. Sign in again.".into());
+                    return Err("Your Microsoft session has expired and couldn’t be renewed. Sign in again.".into());
                 }
-                line("Unverified launch (dev): Microsoft session could not be renewed \u{2014} singleplayer and LAN only, online servers will refuse this session.");
+                line("Unverified launch (dev): Microsoft session couldn’t be renewed \u{2014} singleplayer and LAN only, online servers will refuse this session.");
             }
         }
     }
@@ -76,8 +76,8 @@ pub fn run(app: &AppHandle, line: &dyn Fn(&str)) -> Result<(), String> {
     line("Checking your standing\u{2026}");
     if let Some((reason, until)) = ban_check(app, &account) {
         let mut message = match until {
-            None => "This account is permanently banned from SourClient.".to_string(),
-            Some(at) => format!("This account is banned from SourClient until {}.", local_time(at)),
+            None => "This account is permanently banned from Sour Client.".to_string(),
+            Some(at) => format!("This account is banned from Sour Client until {}.", local_time(at)),
         };
         if !reason.trim().is_empty() {
             message.push_str(&format!("\n\nReason: {reason}"));
@@ -222,7 +222,7 @@ pub fn freshen(app: &AppHandle, stored: &Value) -> (String, String) {
                     account = fresh;
                     format!("refreshed the Microsoft session for {} before a backend call", text(&account["displayName"]))
                 }
-                _ => format!("Microsoft session refresh did not produce a live token for {}; not trying again for 60s", text(&account["displayName"])),
+                _ => format!("Microsoft session refresh didn’t produce a live token for {}; not trying again for 60s", text(&account["displayName"])),
             };
             crate::bsession::backend_log(&data_dir(app), &[line]);
         }

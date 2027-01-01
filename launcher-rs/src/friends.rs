@@ -658,14 +658,33 @@ pub fn friend_uuids(snap: &Value) -> Vec<String> {
     out
 }
 
-/// A friend's Sour mark and name colour from the public flags: developer > staff > beta tester take their
-/// reserved pair; Gold the colour they picked; anyone else the green mark and no colour.
+/// A friend's Sour mark and name colour from the public flags: developer > staff > creator > beta tester take their
+/// reserved pair; Gold the colour they picked; anyone else the green mark and no colour. A mark they chose
+/// themselves and may wear comes first (SourLogoMarks.markForPlayer).
 pub fn badge_of(flags: &Value) -> Value {
     let pair = |mark: &str, color: &str| json!({ "mark": mark, "color": color });
+    let (is, picked) = (|k: &str| flags[k] == true, &flags["nameColor"]);
+    if picked["explicit"] == true {
+        let (dev, staff) = (is("developer"), is("developer") || is("staff"));
+        match jstr(&picked["id"]).as_str() {
+            "green" => return json!({ "mark": "green", "color": null }),
+            "maroon" if dev => return pair("maroon", "#B0303C"),
+            "crimson" if staff => return pair("crimson", "#E5484D"),
+            "indigo" if staff || is("creator") => return pair("indigo", "#6C63FF"),
+            "teal" if staff || is("betaTester") => return pair("teal", "#2AA9A0"),
+            "prismatic" if staff || is("gold") => return pair("prismatic", "#C79BFF"),
+            _ if (staff || is("gold")) && !jstr(&picked["mark"]).is_empty() && !["maroon", "crimson", "indigo", "teal"].contains(&jstr(&picked["id"]).as_str()) => {
+                return pair(&jstr(&picked["mark"]), &jstr(&picked["hex"]));
+            }
+            _ => {}
+        }
+    }
     if flags["developer"] == true {
         pair("maroon", "#B0303C")
     } else if flags["staff"] == true {
         pair("crimson", "#E5484D")
+    } else if flags["creator"] == true {
+        pair("indigo", "#6C63FF")
     } else if flags["betaTester"] == true {
         pair("teal", "#2AA9A0")
     } else if flags["gold"] == true {
@@ -675,6 +694,12 @@ pub fn badge_of(flags: &Value) -> Value {
     } else {
         json!({ "mark": "green", "color": null })
     }
+}
+
+/// The active account's own mark, after it was changed on the Logo mark page.
+pub fn refresh_own_badge(app: &AppHandle, uuid: &str) {
+    let (app, uuid) = (app.clone(), uuid.to_string());
+    tauri::async_runtime::spawn(async move { push_badges_for(&app, &[uuid]).await });
 }
 
 /// `POST /players/query`, fifty at a time; pushed as `friends.badges`: uuid -> {mark, color}. A failed batch
@@ -1147,10 +1172,18 @@ mod tests {
         assert_eq!(friend_uuids(&snap), [U]);
         assert_eq!(badge_of(&json!({ "developer": true, "gold": true })), json!({ "mark": "maroon", "color": "#B0303C" }));
         assert_eq!(badge_of(&json!({ "staff": true })), json!({ "mark": "crimson", "color": "#E5484D" }));
+        assert_eq!(badge_of(&json!({ "creator": true, "betaTester": true, "gold": true })), json!({ "mark": "indigo", "color": "#6C63FF" }));
         assert_eq!(badge_of(&json!({ "betaTester": true })), json!({ "mark": "teal", "color": "#2AA9A0" }));
         assert_eq!(badge_of(&json!({ "gold": true })), json!({ "mark": "gold", "color": "#D1A74B" }));
         assert_eq!(badge_of(&json!({ "gold": true, "nameColor": { "mark": "rose", "hex": "#FF88AA" } })), json!({ "mark": "rose", "color": "#FF88AA" }));
         assert_eq!(badge_of(&json!({})), json!({ "mark": "green", "color": null }));
+        let chose = |role: &str, id: &str, mark: Value| badge_of(&json!({ role: true, "nameColor": { "id": id, "mark": mark, "hex": "#68C8F8", "explicit": true } }))["mark"].clone();
+        assert_eq!(chose("developer", "green", json!("green")), "green");
+        assert_eq!(chose("developer", "teal", json!("teal")), "teal");
+        assert_eq!(chose("developer", "sky", json!("blue")), "blue");
+        assert_eq!(chose("betaTester", "crimson", json!("crimson")), "teal", "a role they no longer have");
+        assert_eq!(chose("gold", "prismatic", Value::Null), "prismatic");
+        assert_eq!(chose("other", "sky", json!("blue")), "green", "a Gold mark after Gold ended");
     }
 
     #[test]

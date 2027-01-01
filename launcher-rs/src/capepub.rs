@@ -261,21 +261,21 @@ pub fn screen(app: &AppHandle, started: &mut dyn FnMut()) -> Outcome {
 /// The words for the `cape.check` push: (title, message, level, refused). The official-cape text does not
 /// name the cape it matched - the Outcome does not carry it (it is in backend.log).
 pub fn verdict_text(o: Outcome) -> (&'static str, &'static str, &'static str, bool) {
-    const REMOVED: &str = "We removed your cape";
+    const REFUSED: &str = "Cloak not allowed";
     match o {
-        Outcome::Published => ("Looks good", "Your cape passed the check and is live. Everyone on Sour Client can see it, whatever their Content Filter is set to.", "good", false),
-        Outcome::Pending => ("Only you can see it for now", "Your cape was accepted but has not been checked yet, so for now only you can see it. Once it has been reviewed, other players will see it \u{2014} unless it is rated adult.", "warn", false),
-        Outcome::Suggestive => ("Most players will see it", "Your cape is live. It was rated borderline, so the only players who won't see it are the ones who set their Content Filter to \u{201c}Strict\u{201d}. You always see it yourself.", "warn", false),
-        Outcome::Mature => ("Most players won't see it", "Your cape was rated adult, so it is hidden by default. Only players who set their Content Filter to \u{201c}Show Everything\u{201d} will see it \u{2014} most people never change it, so most people won't. You always see it yourself. If you think this was wrong, email contact@sourclient.com.", "warn", false),
-        Outcome::OfficialCape => (REMOVED, "That image looks like an official Minecraft cape, so it cannot be used. Minecraft's rules do not allow capes that imitate the official ones, and images that match are refused before they are stored. Pick a different image and try again \u{2014} anything you made yourself is fine.", "bad", true),
-        Outcome::RoleCloak => (REMOVED, "That cloak is in the Beta Tester or Developer colours, which only people with that role can wear. Pick one of the other colours, or a different image, and try again.", "bad", true),
-        Outcome::StoreCloak => (REMOVED, "That image is one of the cloaks from the Sour Client store, so it can only be worn by someone who owns it. Pick a different image and try again.", "bad", true),
-        Outcome::ContentRefused => (REMOVED, "That image did not pass our content check, so it has not been uploaded. Nothing was stored. Pick a different image and try again. If you think this was wrong, email contact@sourclient.com and a person will look at it.", "bad", true),
-        Outcome::BadImage => ("That image will not fit a cape", "Capes have to be a 2:1 image, from 64\u{d7}32 up to 1024\u{d7}512, and under 512 KB. Yours is a different shape. It still shows for you locally.", "warn", false),
-        Outcome::Unavailable => ("Could not check it right now", "The check could not run, so nothing was uploaded. Your cape still shows for you, and the launcher will try again next time you start it.", "warn", false),
-        Outcome::Removed => ("Cape taken down", "Your custom cloak is off, so your public cape has been removed. Other players no longer see it.", "good", false),
+        Outcome::Published => ("Cloak approved", "Everyone on Sour Client can see your cloak.", "good", false),
+        Outcome::Pending => ("Waiting for review", "Only you can see your cloak until it\u{2019}s reviewed.", "warn", false),
+        Outcome::Suggestive => ("Cloak approved", "Players with a Strict content filter won\u{2019}t see your cloak.", "warn", false),
+        Outcome::Mature => ("Hidden from most players", "Your cloak was rated adult. Only players who set their content filter to Show Everything can see it. To appeal, email contact@sourclient.com.", "warn", false),
+        Outcome::OfficialCape => (REFUSED, "This image looks like an official Minecraft cape. Choose a different image.", "bad", true),
+        Outcome::RoleCloak => (REFUSED, "These colours are reserved for a Sour Client role. Choose a different image.", "bad", true),
+        Outcome::StoreCloak => (REFUSED, "This cloak is sold in the Sour Client store. Choose a different image.", "bad", true),
+        Outcome::ContentRefused => (REFUSED, "This image didn\u{2019}t pass the content check. Choose a different image, or email contact@sourclient.com to appeal.", "bad", true),
+        Outcome::BadImage => ("Image doesn\u{2019}t fit", "Only you can see this cloak. Choose a different image.", "warn", false),
+        Outcome::Unavailable => ("Couldn\u{2019}t check your cloak", "Only you can see it for now. The check runs again the next time Sour Client starts.", "warn", false),
+        Outcome::Removed => ("Cloak removed", "Other players can\u{2019}t see your cloak.", "good", false),
         Outcome::Skipped => ("", "", "good", false),
-        Outcome::Error => ("Could not upload your cape", "The cape was not uploaded because Sour Client could not be reached. It still shows for you. ", "warn", false),
+        Outcome::Error => ("Couldn\u{2019}t upload your cloak", "Only you can see it for now. Check your connection and equip it again.", "warn", false),
     }
 }
 

@@ -364,7 +364,8 @@ pub fn facts_answer(app: &AppHandle) -> Value {
             f.insert("premium".into(), json!(i.premium));
             f.insert("canUpgrade".into(), json!(i.can_upgrade()));
         }
-        f.insert("resolved".into(), json!(cache.resolved(uuid)));
+        // Only a real answer counts: "asked, no reply" used to read as Free until the next refresh.
+        f.insert("resolved".into(), json!(info.is_some()));
         f.insert("standing".into(), json!(cache.role_standing(uuid)));
         f.insert("session".into(), sessions.status_label(account, now).map(Value::from).unwrap_or(Value::Null));
         facts.insert(id.to_string(), Value::Object(f));
@@ -405,14 +406,43 @@ fn sweep(app: &AppHandle) {
     std::thread::Builder::new()
         .name("Sour-AccountTiers".into())
         .spawn(move || {
+            let mut again = None;
             for account in &pending {
                 if fetch(&app, account).is_some() {
                     push_roster(&app);
+                } else if account["id"].as_str() == Some(active_id.as_str()) {
+                    again = Some(account);
                 }
             }
             app.state::<MeCache>().sweeping.store(false, Ordering::SeqCst);
+            // The account on screen is asked again as soon as it can work, instead of at the 20 s refresh: when its
+            // expired Minecraft token has been renewed, or once a failed handshake may run again.
+            for _ in 0..again.map_or(0, |_| 2) {
+                if app.state::<crate::session::Sessions>().is_refreshing(again.unwrap()) {
+                    let t0 = std::time::Instant::now();
+                    while t0.elapsed().as_secs() < 20 && !stored(&app, &active_id).is_some_and(|a| crate::session::has_valid_access_token(&a, now_ms())) {
+                        std::thread::sleep(std::time::Duration::from_millis(200));
+                    }
+                } else {
+                    std::thread::sleep(std::time::Duration::from_millis(crate::handshake::QUIET_BASE_MS as u64 + 500));
+                }
+                // read again: the account in `pending` still has the old token
+                let Some(account) = stored(&app, &active_id) else { break };
+                if app.state::<MeCache>().cached(account["uuid"].as_str().unwrap_or("")).is_some() {
+                    break;
+                }
+                if fetch(&app, &account).is_some() {
+                    push_roster(&app);
+                    break;
+                }
+            }
         })
         .ok();
+}
+
+/// The account with this id as it is saved now.
+fn stored(app: &AppHandle, id: &str) -> Option<Value> {
+    app.state::<crate::state::StateHub>().get(&["accounts"])?.as_array()?.iter().find(|a| a["id"].as_str() == Some(id)).cloned()
 }
 
 fn push_roster(app: &AppHandle) {

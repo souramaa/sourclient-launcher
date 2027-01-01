@@ -1,7 +1,7 @@
 # SourClient — Privacy Policy
 
-**Effective date:** 2026-12-26
-**Policy version:** `2026-12-26.1`
+**Effective date:** 2027-01-02
+**Policy version:** `2027-01-02.1`
 **Operator / data controller:** sourama (an individual, New Zealand)
 **Contact:** contact@sourclient.com
 **Official site:** https://sourclient.com
@@ -9,6 +9,13 @@
 This policy describes what the SourClient launcher, game-side mod, and backend actually
 collect and do with it. It is written against the real code paths (audited 2026-07-11);
 nothing is collected beyond what is listed here.
+
+**Changed on 2027-01-02 — shared settings profiles.** In the game you can share a settings profile with
+a code, or publish it for everyone (section 1.1). Nothing is shared unless you do it, and you can delete it again.
+
+**Changed on 2027-01-02:** Two new features use outside services (section 1.3). **True Ping** sends the UUIDs
+of players in your Hypixel games to bordic.xyz. It is on by default. **Lyrics** asks LRCLIB for the lyrics of
+the song that's playing. It is off by default.
 
 **Changed on 2026-12-26 — performance data. This one IS new collection, and only from people who
 turn it on.** If you press Share, the launcher sends a weekly summary of how the game runs on your PC
@@ -132,6 +139,19 @@ look up a SourClient user by username.
 | **Cosmetics you own and wear** | Your entitlements | Your public card | Yes |
 | **Username and skin** | Mojang | Identifying whose card it is | Username yes; the skin is loaded from a third party at view time (see below), not stored by us |
 
+**Settings profiles you share (only if you share one).** A settings profile is how your HUD and mods are set
+up. Sharing sends the look and layout settings. The game leaves out keybinds, chat messages, API keys and
+other personal settings.
+
+- **By code:** we store the settings, the profile's name, your UUID and the time. Any signed-in player who has the
+  code gets the settings and the name, not who shared it.
+- **Public:** we also store the text and pictures you add. Staff look at every public profile and every change to
+  one before other players see it. Once approved, signed-in players see it with your username. Pictures come
+  from you, so check that nothing private is in them. Hidden information inside the picture files is removed.
+- **When you add someone's public profile to your game,** we store your UUID with it so you're counted once. Only
+  the total is shown.
+- **When you report a public profile,** we store your UUID, the reason and the time. Staff can see who reported it.
+
 **"Published" and "drawn on the page" are not the same thing, and the difference is in your
 favour.** The switches control what the backend **publishes** — what `GET /profile/by-name/<you>`
 returns to anyone who asks. What any given page chooses to *draw* from that is a separate,
@@ -215,12 +235,19 @@ can judge it, and staff read that copy. The copy is kept with the report (see se
   player UUIDs/usernames you encounter to the Coral API (api.urchin.gg) and displays
   returned tags. Your key stays in your local config; it is never logged or transmitted
   to us.
+- **True Ping:** the client sends the UUIDs of players in your Hypixel games to bordic.xyz and shows the average
+  ping it returns. True Ping in the Tab List settings is on by default and can be turned off there. Show Ping in the
+  Name Tags settings does the same when you turn it on. No key or account details are sent, and answers are kept in memory only.
 - **Denicker:** works out who a nicked player is from what Hypixel already sends your game. If you
   also give it your own key for the Aurora lookup service (bordic.xyz), it sends that service a
   lifetime final-kill or bed count stated in a kill message, the search range you set and your key, and
   gets back a short list of player names. To check a name it can ask Mojang's API for that name's UUID
   and Hypixel's API (with your own Hypixel key) for that player's stats. Results are shown only to you.
   Your keys stay in your local config.
+- **Lyrics:** if you turn on Lyrics, the title, artist and length of the song that's playing are sent to
+  LRCLIB (lrclib.net) to find its lyrics. LRCLIB also receives your IP address. This can include videos in
+  your browser, unless you set Show Media From in the Media Player settings to Spotify. Lyrics are kept in
+  memory only.
 - **Mojang/Microsoft services:** the launcher downloads game files from Mojang servers
   and authenticates via Microsoft; those services see your IP and account data under
   their own privacy policies.
@@ -308,6 +335,7 @@ We do not sell or rent personal information. Data is shared only:
 - with **Mojang** (session server) to verify account ownership during sign-in;
 - with **other SourClient users**, limited to: your cloak image and the fact that your
   UUID has one, plus whichever public-profile details you have left switched on (see 1.1);
+- with **other signed-in SourClient users**, the settings profiles you share (see 1.1);
 - with **your friends**, limited to: your messages to them, whether you are online or in game,
   your game version, and — unless you turn it off — the server you are on (see 1.1). Someone
   who is not your friend sees none of it;
@@ -346,6 +374,11 @@ We do not sell or rent personal information. Data is shared only:
 - Public profile (playtime total, join date, plan, cosmetics, username): until you ask us
   to delete it. Switching yourself off the players page stops it being published; it does
   not by itself erase it.
+- Settings profiles you share by code: until you delete the code, or share more than 20 (the oldest stops working).
+- Public settings profiles: until you delete them. If staff remove one, it's hidden from everyone but stays in your
+  list with the reason until you delete it. Who added it is kept for as long as the profile is. Reports are kept
+  until staff close them.
+- All of these go when your account data is removed.
 - Rate-limit records: minutes, in memory.
 - Anti-tamper checks (mod and launcher): a rolling log capped in size (the oldest entries are dropped first). When a check
   points to a copy of our mod or launcher, the UUIDs seen on that copy are kept with that finding.
@@ -388,7 +421,8 @@ You can, at any time:
   at `GET /profile/by-name/<your-username>`.
 - **Delete** your data: delete your cloak from the launcher (DELETE endpoint) or email
   contact@sourclient.com from a verifiable channel and we will remove your cloak, your
-  public profile, your friends list and your conversations, and any associated records.
+  public profile, your shared settings profiles, your friends list and your conversations, and any
+  associated records.
   To end a single friendship or stop someone contacting you, remove or block them in the
   launcher — no request needed.
 - **Stop publishing** your data without deleting it: switch yourself off the players page,

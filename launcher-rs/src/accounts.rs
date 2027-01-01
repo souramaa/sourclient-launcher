@@ -42,7 +42,7 @@ async fn switch(app: &AppHandle, id: &str) -> Result<String, String> {
     if !signed_in(hub.get(&["accounts"]).as_ref(), id) {
         return Ok(gone());
     }
-    let patch = hub.set(&["activeAccountId"], json!(id)).map_err(|e| format!("500: could not save: {e}"))?;
+    let patch = hub.set(&["activeAccountId"], json!(id)).map_err(|e| format!("500: couldn’t save: {e}"))?;
     let _ = patch;
     crate::cloak::follow_account(app).await;
     let stored = hub.get(&["accounts"]).and_then(|v| v.as_array().and_then(|l| l.iter().find(|a| a["id"].as_str() == Some(id)).cloned()));
@@ -57,7 +57,7 @@ async fn remove(app: &AppHandle, id: &str) -> Result<String, String> {
     if !signed_in(hub.get(&["accounts"]).as_ref(), id) {
         return Ok(gone());
     }
-    match hub.remove_account(id).map_err(|e| format!("500: could not save: {e}"))? {
+    match hub.remove_account(id).map_err(|e| format!("500: couldn’t save: {e}"))? {
         Some(_) => {}
         None => return Ok(gone()), // removed between the check and the write
     }
@@ -382,7 +382,7 @@ mod tests {
         let out = card_view(&json!([]), "", &json!({}), &none);
         assert_eq!(out, json!({ "signedIn": false, "name": "Not signed in", "detail": "Sign in to play", "head": null, "developer": false, "tier": "free", "goldRow": true }));
         let keys: Vec<String> = d.as_object().unwrap().keys().cloned().collect();
-        assert_eq!(keys, ["signedIn", "name", "head", "developer", "goldRow", "tier", "resolving", "detail"], "Java's key order");
+        assert_eq!(keys, ["signedIn", "name", "head", "developer", "goldRow", "tier", "resolving", "detail"], "Java’s key order");
     }
 
     #[test]

@@ -100,7 +100,7 @@ pub async fn handle(app: &AppHandle, action: &str, request: &Value) -> Option<Re
             let path = text(request.get("path"));
             let mut folders = folders(app);
             let before = folders.len();
-            folders.retain(|f| !eq_ignore_case(f, &path));
+            folders.retain(|f| !same_folder(f, &path));
             if folders.len() != before {
                 save_folders(app, folders).await;
             }
@@ -334,6 +334,11 @@ fn folders(app: &AppHandle) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The Mac folder picker ends a path with "/", and the page is sent it without: compared as text, Remove found nothing.
+fn same_folder(a: &str, b: &str) -> bool {
+    eq_ignore_case(&crate::launch::jpath(a), &crate::launch::jpath(b))
+}
+
 async fn save_folders(app: &AppHandle, folders: Vec<String>) {
     if let Err(e) = crate::actions::set(app, &["settings", "screenshotFolders"], json!(folders)).await {
         slog!("[shots] could not save the folder list: {e}");
@@ -341,18 +346,25 @@ async fn save_folders(app: &AppHandle, folders: Vec<String>) {
 }
 
 /// Explorer's folder picker, then it lists like any other.
+/// A Minecraft folder was picked instead of the `screenshots` folder inside it: use the one inside.
+fn screenshots_in(picked: String) -> String {
+    let inner = Path::new(&picked).join("screenshots");
+    let has_png = std::fs::read_dir(&picked).is_ok_and(|rd| rd.filter_map(Result::ok).any(|e| java_lower(&e.file_name().to_string_lossy()).ends_with(".png")));
+    if !has_png && inner.is_dir() { inner.to_string_lossy().into_owned() } else { picked }
+}
+
 fn add_folder(app: &AppHandle) {
     let owner = crate::shots::owner(&app);
     slog!("[shots] folder picker opening (owner {owner:#x})");
     let result = win::pick_folder(owner);
     slog!("[shots] folder picker closed: {}", match &result { Ok(Some(_)) => "picked", Ok(None) => "cancelled", Err(_) => "failed" });
     let picked = match result {
-        Ok(Some(path)) => path,
+        Ok(Some(path)) => screenshots_in(path),
         Ok(None) => return,
         Err(e) => return toast(app, &format!("Could not open the folder picker: {e}")),
     };
     let mut folders = folders(app);
-    if !folders.iter().any(|f| eq_ignore_case(f, &picked)) {
+    if !folders.iter().any(|f| same_folder(f, &picked)) {
         folders.push(picked.clone());
         // A plain thread (the picker is modal), so blocking on the save is safe here - never inside
         // `handle`, which runs on the async runtime (that deadlocked removeFolder once).
@@ -360,7 +372,8 @@ fn add_folder(app: &AppHandle) {
     }
     let name = Path::new(&picked).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| picked.clone());
     // The page shows a "loading" popup until the list and its thumbnails land.
-    push(app, json!({ "type": "screenshots.adding", "name": name, "path": picked }));
+    let key = real_path(&crate::launch::jpath(&picked)).map(|real| hash(&java_lower(&real)));
+    push(app, json!({ "type": "screenshots.adding", "name": name, "path": picked, "key": key }));
     request_scan(app);
 }
 
@@ -568,9 +581,12 @@ pub fn discover(inp: &Inputs) -> Vec<Source> {
     }
     for extra in &inp.custom {
         let extra = crate::launch::jpath(extra);
-        let label = Path::new(&extra)
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
+        // Every game calls its folder "screenshots", so the folder around it is the name that tells them apart.
+        let named = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
+        let own = named(Path::new(&extra));
+        let label = own.clone().filter(|n| !n.eq_ignore_ascii_case("screenshots"))
+            .or_else(|| Path::new(&extra).parent().and_then(named))
+            .or(own)
             .unwrap_or_else(|| extra.clone());
         add(&extra, &label, &mut labels);
     }
@@ -813,8 +829,10 @@ pub(crate) use crate::unixdesk as win;
 pub(crate) fn reveal(path: &Path) -> Result<(), String> {
     #[cfg(windows)]
     {
-        // One argument: Explorer reads "/select,<path>" and highlights the file.
-        std::process::Command::new("explorer.exe").arg(format!("/select,{}", path.display())).spawn().map(|_| ()).map_err(|e| e.to_string())
+        use std::os::windows::process::CommandExt;
+        // Quotes round the path only: `arg` quotes the whole "/select,C:\Users\<name>\..." when it has a space, and
+        // Explorer then opens Documents.
+        std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", path.display())).spawn().map(|_| ()).map_err(|e| e.to_string())
     }
     #[cfg(not(windows))]
     {
@@ -1200,6 +1218,7 @@ mod tests {
         }
         #[cfg(not(windows))]
         assert_eq!(file_uri("/home/a b/shot #1.png"), "file:///home/a%20b/shot%20%231.png");
+        assert!(same_folder("/Users/a/Old shots/", "/Users/a/Old shots") && !same_folder("/Users/a/Old", "/Users/a/Old shots"));
         assert_eq!(compare_ignore_case("abc", "ABD"), Ordering::Less);
         assert_eq!(compare_ignore_case("G", "g"), Ordering::Equal);
         assert_eq!(compare_ignore_case("Modern", "g"), Ordering::Greater);

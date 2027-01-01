@@ -134,7 +134,7 @@ h1, h2, h3, h4 { font-family: var(--display); margin: 0; letter-spacing: -0.02em
 .updpill:hover { background: rgba(255,255,255,.12); }
 .wctl { display: flex; margin-left: 4px; }
 html.mac .wctl { display: none; }
-html.mac .top { padding-left: var(--macpad, 92px); }
+html.mac:not(.macfull) .top { padding-left: var(--macpad, 92px); }
 .wctl span { width: 34px; height: 30px; display: grid; place-items: center; color: var(--faint); }
 
 .content { position: absolute; left: 0; right: 0; top: 62px; bottom: 104px; z-index: 5; }
@@ -1016,6 +1016,7 @@ select.sel-in:disabled { opacity: .5; cursor: default; }
 .stat3 span { font-size: 12px; color: var(--faint); font-weight: 600; }
 .stat3 b { font-family: var(--display); font-size: 20px; font-weight: 800; }
 .hbar { display: grid; grid-template-columns: 120px 1fr 64px; align-items: center; gap: 10px; font-size: 13px; }
+.hbar b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hbar i { height: 8px; border-radius: 4px; background: var(--zest); display: block; }
 .hbar span { text-align: right; color: var(--mute); font-variant-numeric: tabular-nums; font-weight: 700; font-size: 12.5px; }
 
@@ -1974,6 +1975,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
 /* the rail is drawn for five cards; fewer keep that width instead of stretching */
 .rail > .pcard { flex: 0 1 calc((100% - 110px) / 5); }
 </style>
+<link rel="stylesheet" href="look.css">
 </head>
 <body>
 <div id="win"></div>

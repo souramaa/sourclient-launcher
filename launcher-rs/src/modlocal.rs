@@ -235,7 +235,7 @@ fn answer(action: &str, request: &Value, state: &Value, push: &dyn Fn(Value), cf
             rows.into_iter().find(|r| s(r, "key") == key).ok_or_else(|| format!("{key} is no longer in the mods folder."))
         }
         "mods.install" => {
-            let target = crate::modrinth::profile_target(state, &profile_id)?;
+            let target = crate::modrinth::target_for(request, state)?;
             let project = s(request, "id");
             if project.trim().is_empty() {
                 return Err("mods.install needs a project id.".into());
@@ -245,7 +245,10 @@ fn answer(action: &str, request: &Value, state: &Value, push: &dyn Fn(Value), cf
             let _one = INSTALL.lock().unwrap_or_else(|p| p.into_inner());
             let had_own = own_now();
             let version = s(request, "versionId");
-            let added = match install(&api, &instance, &bundled, &target, &project, Some(version.as_str()).filter(|v| !v.trim().is_empty()), &progress("install")) {
+            let version = Some(version.as_str()).filter(|v| !v.trim().is_empty());
+            let pack = crate::modrinth::is_pack(&target);
+            let done = if pack { install_pack(&api, &instance, &target, &project, version).map(|f| vec![f]) } else { install(&api, &instance, &bundled, &target, &project, version, &progress("install")) };
+            let added = match done {
                 Err(e) if e.starts_with(NEEDS_BROWSER) => {
                     // The author turned third-party downloads off: the page shows "Download on CurseForge" and then
                     // calls `mods.pickUpDownload` with this fileName (+ sha1, to check what it finds).
@@ -255,6 +258,10 @@ fn answer(action: &str, request: &Value, state: &Value, push: &dyn Fn(Value), cf
                 }
                 other => other?,
             };
+            if pack {
+                push(json!({ "type": "packs.changed", "profileId": profile_id }));
+                return Ok(json!({ "file": added[0] }));
+            }
             let rows = listed(true);
             tell_java8(had_own);
             let added: Vec<Value> = rows.into_iter().filter(|r| added.contains(&s(r, "file"))).collect();
@@ -284,7 +291,7 @@ pub(crate) fn downloads_dir() -> PathBuf {
 /// The jar the player fetched from CurseForge's site (a `needsBrowser` install): `file` in `downloads`, checked
 /// against `sha1` when one is given, copied into `mods/` (the Downloads copy is left alone). None = not there yet.
 fn pick_up_download(instance: &Path, downloads: &Path, file: &str, sha1: &str) -> Result<Option<String>, String> {
-    let name = safe_file_name(file)?;
+    let name = safe_file_name(file, ".jar")?;
     let from = downloads.join(&name);
     if !from.is_file() {
         return Ok(None);
@@ -292,7 +299,7 @@ fn pick_up_download(instance: &Path, downloads: &Path, file: &str, sha1: &str) -
     if sha1.len() == 40 {
         let got = sha1_file(&from)?;
         if !got.eq_ignore_ascii_case(sha1) {
-            return Err(format!("{name} in Downloads is not the file CurseForge lists (SHA-1 {got}, expected {sha1}). It may still be downloading, or be another version."));
+            return Err(format!("{name} in Downloads isn’t the file CurseForge lists (SHA-1 {got}, expected {sha1}). It may still be downloading, or be another version."));
         }
     }
     let mods = instance.join("mods");
@@ -329,10 +336,10 @@ struct Modrinth<'a> {
 
 impl Api for Modrinth<'_> {
     fn get(&self, url: &str) -> Result<Value, String> {
-        serde_json::from_str(&self.client.get_text(url)?).map_err(|e| format!("Modrinth answered something that is not JSON ({e}): {url}"))
+        serde_json::from_str(&self.client.get_text(url)?).map_err(|e| format!("Modrinth answered something that isn’t JSON ({e}): {url}"))
     }
     fn post(&self, url: &str, body: &Value) -> Result<Value, String> {
-        serde_json::from_str(&self.client.post_json(url, &body.to_string())?).map_err(|e| format!("Modrinth answered something that is not JSON ({e}): {url}"))
+        serde_json::from_str(&self.client.post_json(url, &body.to_string())?).map_err(|e| format!("Modrinth answered something that isn’t JSON ({e}): {url}"))
     }
     fn download(&self, url: &str, temp: &Path) -> Result<(), String> {
         self.client.download_to(url, temp)
@@ -384,9 +391,14 @@ struct Jar {
 /// The jars in `mods` and `mods-disabled`, plus the managed core jars.
 fn scan(instance: &Path) -> Vec<Jar> {
     let managed: HashSet<String> = crate::coremods::managed_runtime_files(instance).into_iter().collect();
+    scan_dirs(&[(instance.join("mods"), true), (instance.join("mods-disabled"), false)], &managed)
+}
+
+fn scan_dirs(dirs: &[(PathBuf, bool)], managed: &HashSet<String>) -> Vec<Jar> {
     let mut out = vec![];
-    for (dir, enabled) in [("mods", true), ("mods-disabled", false)] {
-        let Ok(entries) = fs::read_dir(instance.join(dir)) else { continue };
+    for (dir, enabled) in dirs {
+        let enabled = *enabled;
+        let Ok(entries) = fs::read_dir(dir) else { continue };
         for e in entries.flatten() {
             let path = e.path();
             let file = e.file_name().to_string_lossy().into_owned();
@@ -590,7 +602,7 @@ fn identify_cf(api: &dyn Api, jars: &[Jar], hashes: &HashMap<String, String>, in
             let m = found["matches"].as_array().into_iter().flatten().find(|m| m["fingerprint"].as_u64() == Some(*print as u64));
             match m {
                 Some(m) => {
-                    let about = json!({ "title": m["mod"]["title"].as_str().unwrap_or(""), "author": m["mod"]["author"].as_str().unwrap_or(""), "iconUrl": m["mod"]["iconUrl"] });
+                    let about = json!({ "title": m["mod"]["title"].as_str().unwrap_or(""), "author": m["mod"]["author"].as_str().unwrap_or(""), "iconUrl": m["mod"]["iconUrl"], "optimization": is_optimization(&m["mod"]) });
                     known.insert(h.clone(), known_entry(&crate::curseforge::as_version(&m["file"]), Some(&about)));
                 }
                 // Not CurseForge's either: remembered as a miss in memory only (save_index drops the flag).
@@ -615,6 +627,8 @@ fn identify_modrinth(api: &dyn Api, wanted: &[String], index: &mut Value) {
                 None => true,
                 // Unknown files, and Modrinth ones whose author lookup came back empty, are asked again after a day.
                 // (A CurseForge answer is never replaced by Modrinth's "not mine".)
+                // An index from before 1.2.17 does not say whether a mod is an optimization mod: asked once.
+                Some(k) if s(k, "source") == "modrinth" && k.get("optimization").is_none() => true,
                 Some(k) => {
                     let again = s(k, "source") == "file" || (s(k, "source") == "modrinth" && s(k, "author").is_empty());
                     again && now - k["checked"].as_i64().unwrap_or(0) > RECHECK_UNKNOWN_MS
@@ -636,6 +650,11 @@ fn identify_modrinth(api: &dyn Api, wanted: &[String], index: &mut Value) {
     for h in &ask {
         let entry = match versions.iter().find(|(k, _)| k == h) {
             Some((_, v)) => known_entry(v, projects.get(&s(v, "project_id"))),
+            // Taken off Modrinth since: what it said then stays.
+            None if known.get(h).is_some_and(|k| s(k, "source") == "modrinth") => {
+                known[h]["optimization"] = Value::Null;
+                continue;
+            }
             None => json!({ "source": "file", "checked": now }),
         };
         // A lookup that failed (no project details) is not cached as an answer about the project.
@@ -658,6 +677,7 @@ fn known_entry(version: &Value, project: Option<&Value>) -> Value {
         "title": project.map(|p| p["title"].clone()).unwrap_or(Value::Null),
         "author": project.map(|p| p["author"].clone()).unwrap_or(Value::Null),
         "iconUrl": project.map(|p| p["iconUrl"].clone()).unwrap_or(Value::Null),
+        "optimization": project.map(|p| p["optimization"].clone()).unwrap_or(Value::Null),
         "checked": now_ms(),
     });
     // Modrinth's versions are asked again in one call (fix); CurseForge has no such call, so keep what fix needs.
@@ -677,7 +697,7 @@ fn describe_all(api: &dyn Api, ids: &[String]) -> HashMap<String, Value> {
         let bare: Vec<&str> = theirs.iter().map(|i| &i[CF.len()..]).collect();
         if let Ok(found) = api.cf_post("/curseforge/mods", &json!({ "ids": bare })) {
             for m in found["mods"].as_array().into_iter().flatten() {
-                out.insert(format!("{CF}{}", crate::curseforge::st(m, "id")), json!({ "title": s(m, "title"), "author": s(m, "author"), "iconUrl": m["iconUrl"] }));
+                out.insert(format!("{CF}{}", crate::curseforge::st(m, "id")), json!({ "title": s(m, "title"), "author": s(m, "author"), "iconUrl": m["iconUrl"], "optimization": is_optimization(m) }));
             }
         }
     }
@@ -742,7 +762,7 @@ fn describe(api: &dyn Api, ids: &[String]) -> HashMap<String, Value> {
                 .or(searched.get(&s(p, "id")))
                 .cloned()
                 .unwrap_or_default();
-            (s(p, "id"), json!({ "title": s(p, "title"), "author": author, "iconUrl": icon }))
+            (s(p, "id"), json!({ "title": s(p, "title"), "author": author, "iconUrl": icon, "optimization": is_optimization(p) }))
         })
         .collect()
 }
@@ -950,6 +970,7 @@ fn rows(jars: &[Jar], hashes: &HashMap<String, String>, index: &Value, bundled: 
                 "toggle": toggle,
                 "pinned": pinned,
                 "update": update,
+                "optimization": !j.core && k.is_some_and(|k| k["optimization"] == true),
                 "sha1": hashes.get(&j.file),
                 "sizeBytes": j.size,
             })
@@ -1057,7 +1078,7 @@ fn choose(api: &dyn Api, project: &str, version_id: Option<&str>, target: &crate
         let list = api.cf_get(&format!("/curseforge/mods/{}/files?{}", enc(cf_id), crate::curseforge::query(target)))?;
         let mut list: Vec<Value> = list["versions"].as_array().into_iter().flatten().map(crate::curseforge::as_version).collect();
         if let Some(v) = version_id {
-            return list.into_iter().find(|x| s(x, "id") == v).ok_or_else(|| format!("That CurseForge file is not made for {} {}.", target.loader, target.game_version));
+            return list.into_iter().find(|x| s(x, "id") == v).ok_or_else(|| format!("That CurseForge file isn’t made for {} {}.", target.loader, target.game_version));
         }
         list.sort_by(|a, b| s(b, "date_published").cmp(&s(a, "date_published")));
         return list
@@ -1072,7 +1093,7 @@ fn choose(api: &dyn Api, project: &str, version_id: Option<&str>, target: &crate
         let fits_loader = version["loaders"].as_array().into_iter().flatten().any(|l| l.as_str() == Some(target.loader.as_str()));
         let fits_game = version["game_versions"].as_array().into_iter().flatten().any(|g| g.as_str() == Some(target.game_version.as_str()));
         if !fits_loader || !fits_game {
-            return Err(format!("Version {} is not made for {} {}.", s(&version, "version_number"), target.loader, target.game_version));
+            return Err(format!("Version {} isn’t made for {} {}.", s(&version, "version_number"), target.loader, target.game_version));
         }
         return Ok(version);
     }
@@ -1082,7 +1103,7 @@ fn choose(api: &dyn Api, project: &str, version_id: Option<&str>, target: &crate
         .find(|v| s(v, "version_type") == "release")
         .or(list.first())
         .cloned()
-        .ok_or_else(|| format!("{project} has no version for {} {}.", target.loader, target.game_version))
+        .ok_or_else(|| format!("There’s no version for {} {}.", target.loader, target.game_version))
 }
 
 /// The asked project then its required dependencies (depth first, each project once), skipping `present`.
@@ -1107,7 +1128,7 @@ fn plan(
         let version = match choose(api, &p, v.as_deref(), target) {
             Ok(version) => version,
             Err(e) if asked => return Err(e),
-            Err(e) => return Err(format!("A required mod could not be found: {e}")),
+            Err(e) => return Err(format!("A required mod couldn’t be found: {e}")),
         };
         let id = s(&version, "project_id");
         let id = if id.is_empty() { p.clone() } else { id };
@@ -1156,11 +1177,15 @@ fn primary_file(version: &Value) -> Option<&Value> {
     files.iter().find(|f| f["primary"].as_bool() == Some(true)).or(files.first())
 }
 
-/// A file name Modrinth gave us, kept to one plain path segment.
-fn safe_file_name(name: &str) -> Result<String, String> {
-    let bad = name.is_empty() || name.contains(['/', '\\', ':', '\0']) || name == "." || name == ".." || !name.to_lowercase().ends_with(".jar");
+/// A file name Modrinth or CurseForge gave us, kept to one plain path segment ending in `ext`.
+fn safe_file_name(name: &str, ext: &str) -> Result<String, String> {
+    // Windows opens the device, not a file, for CON.zip, NUL.jar, COM1.zip...
+    let stem = name.split('.').next().unwrap_or("").trim().to_uppercase();
+    let numbered = |p: &str| stem.strip_prefix(p).is_some_and(|n| n.chars().count() == 1 && n.chars().all(|c| "0123456789¹²³".contains(c)));
+    let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") || numbered("COM") || numbered("LPT");
+    let bad = device || name.contains(['/', '\\', ':', '<', '>', '"', '|', '?', '*']) || name.chars().any(char::is_control) || name.len() <= ext.len() || !name.to_lowercase().ends_with(ext);
     if bad {
-        Err(format!("Modrinth named the file {name:?}, which cannot be saved safely."))
+        Err(format!("The file is named {name:?}, which can’t be saved safely."))
     } else {
         Ok(name.to_string())
     }
@@ -1201,6 +1226,110 @@ fn installed_titles(api: &dyn Api, index: &Value, hashes: &HashMap<String, Strin
         }
     }
     out
+}
+
+/// Download `pick` to `temp` and check it: by SHA-1, else by CurseForge's fingerprint. On an error `temp` is gone.
+fn fetch(api: &dyn Api, pick: &Pick, name: &str, title: &str, temp: &Path) -> Result<(), String> {
+    let file = primary_file(&pick.version).cloned().unwrap_or(Value::Null);
+    let sha1 = s(&file["hashes"], "sha1").to_lowercase();
+    let mut print = None;
+    let url = match pick.project.strip_prefix(CF) {
+        None => s(&file, "url"),
+        // Asked for right before the fetch: the author's switch can change, and only forgecdn.net is fetched.
+        Some(cf_id) => {
+            let d = api.cf_get(&format!("/curseforge/mods/{}/files/{}/download", enc(cf_id), enc(&s(&pick.version, "id")))).map_err(|e| format!("{title}: {e}"))?;
+            if d["downloadable"] == Value::from(false) {
+                return Err(needs_browser(&s(&d, "url"), name, &sha1, title));
+            }
+            let url = s(&d, "url");
+            if !crate::curseforge::cdn_ok(&url) {
+                return Err(format!("{title}: CurseForge gave a download address that isn’t on forgecdn.net, so it was not fetched."));
+            }
+            print = d["fingerprint"].as_u64();
+            url
+        }
+    };
+    let checked = api.download(&url, temp).map_err(|e| format!("{title}: {e}")).and_then(|_| {
+        if sha1.len() == 40 {
+            let got = sha1_file(temp)?;
+            if !got.eq_ignore_ascii_case(&sha1) {
+                let site = if pick.project.starts_with(CF) { "CurseForge" } else { "Modrinth" };
+                return Err(format!("{title} downloaded damaged (SHA-1 {got}, {site} says {sha1}). Nothing was changed."));
+            }
+        } else {
+            // CurseForge lists a few old files without a SHA-1, but always with its own fingerprint.
+            let got = fs::read(temp).map(|b| crate::curseforge::fingerprint(&b) as u64).ok();
+            if print.is_none() || got != print {
+                return Err(format!("{title} couldn’t be checked after downloading. Nothing was changed."));
+            }
+        }
+        Ok(())
+    });
+    if checked.is_err() {
+        let _ = fs::remove_file(temp);
+    }
+    checked
+}
+
+// ---------------------------------------------------------------- resource packs from the same two catalogues
+
+fn packs_index_path(instance: &Path) -> PathBuf {
+    instance.join("sourclient").join("packs-index.json")
+}
+
+/// The packs added here from a catalogue that are still in the folder: project id -> version, for `mark_installed`.
+pub(crate) fn installed_packs(instance: &Path) -> HashMap<String, String> {
+    let index: Value = fs::read_to_string(packs_index_path(instance)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+    let there = |v: &&Value| instance.join("resourcepacks").join(s(v, "file")).is_file();
+    index.as_object().into_iter().flatten().filter(|(_, v)| there(v)).map(|(k, v)| (k.clone(), s(v, "version"))).collect()
+}
+
+/// Put `project`'s pack in the profile's `resourcepacks`, switched off like a pack added by hand. The folder is often
+/// shared with `.minecraft`, so nothing in it is ever replaced: a taken name gets " (2)". Returns the file name.
+fn install_pack(api: &dyn Api, instance: &Path, target: &crate::modrinth::Target, project: &str, version_id: Option<&str>) -> Result<String, String> {
+    let version = choose(api, project, version_id, target)?;
+    let file = primary_file(&version).cloned().ok_or("This pack has no file to download.")?;
+    let name = safe_file_name(&s(&file, "filename"), ".zip")?;
+    let title = crate::packs::title_of(&name);
+    let sha1 = s(&file["hashes"], "sha1");
+    if version["downloadable"] == Value::from(false) {
+        return Err(needs_browser(&s(&version, "pageUrl"), &name, &sha1, &title));
+    }
+    let dir = instance.join("resourcepacks");
+    fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let stem = &name[..name.len() - ".zip".len()];
+    let mut to = name.clone();
+    let mut n = 1;
+    let have = loop {
+        let path = dir.join(&to);
+        if fs::symlink_metadata(&path).is_err() {
+            break false;
+        }
+        if path.is_file() && sha1_file(&path).is_ok_and(|h| h.eq_ignore_ascii_case(&sha1)) {
+            break true; // the same pack, from another profile that shares the folder
+        }
+        n += 1;
+        to = format!("{stem} ({n}).zip");
+    };
+    let number = s(&version, "version_number");
+    if !have {
+        let temp = dir.join(format!("{to}.part"));
+        fetch(api, &Pick { project: project.to_string(), version }, &name, &title, &temp)?;
+        let real = fs::File::open(&temp).ok().and_then(|f| zip::ZipArchive::new(f).ok()).is_some_and(|mut z| z.by_name("pack.mcmeta").is_ok());
+        let placed = if real { fs::rename(&temp, dir.join(&to)).map_err(|e| format!("{to}: {e}")) } else { Err(format!("{title} isn’t a resource pack (it has no pack.mcmeta)")) };
+        if let Err(e) = placed {
+            let _ = fs::remove_file(&temp);
+            return Err(e);
+        }
+    }
+    let path = packs_index_path(instance);
+    let mut index = fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).filter(Value::is_object).unwrap_or_else(|| json!({}));
+    index[project] = json!({ "file": to, "version": if project.starts_with(CF) { String::new() } else { number } });
+    let saved = fs::create_dir_all(instance.join("sourclient")).and_then(|_| fs::write(&path, index.to_string()));
+    if let Err(e) = saved {
+        slog!("[mods] {}: {e}", path.display()); // the pack is in; only its tick in the browser is lost
+    }
+    Ok(to)
 }
 
 /// Install `project` (+ required deps). Returns the file names written.
@@ -1253,7 +1382,7 @@ fn install(
         let title = titles.get(&asked.project).map(|t| s(t, "title")).unwrap_or_default();
         let key = name_key(&title);
         if !key.is_empty() && bundled.iter().any(|b| b.names.contains(&key)) {
-            return Err(format!("{title} comes with Sour Client on this profile, so it is already installed."));
+            return Err(format!("{title} comes with Sour Client on this profile, so it’s already installed."));
         }
     }
     for (i, pick) in picks.iter().enumerate() {
@@ -1265,60 +1394,48 @@ fn install(
         }
         progress(i, total, &title);
         let file = primary_file(&pick.version).ok_or_else(|| format!("{title} {} has no file to download.", s(&pick.version, "version_number")))?;
-        let name = safe_file_name(&s(file, "filename"))?;
+        let name = safe_file_name(&s(file, "filename"), ".jar")?;
         let sha1 = s(&file["hashes"], "sha1").to_lowercase();
         // Already there, same bytes: nothing to do (an install asked twice).
         let same = olds.iter().any(|j| hashes.get(&j.file).map(|h| h.eq_ignore_ascii_case(&sha1)) == Some(true));
         if same {
             continue;
         }
-        let target_path = mods.join(&name);
-        let temp = mods.join(format!("{name}.part"));
-        let url = match pick.project.strip_prefix(CF) {
-            None => s(file, "url"),
-            // Asked for right before the fetch: the author's switch can change, and only forgecdn.net is fetched.
-            Some(cf_id) => {
-                let d = api.cf_get(&format!("/curseforge/mods/{}/files/{}/download", enc(cf_id), enc(&s(&pick.version, "id")))).map_err(|e| format!("{title}: {e}"))?;
-                if d["downloadable"] == Value::from(false) {
-                    return Err(needs_browser(&s(&d, "url"), &name, &sha1, &title));
-                }
-                let url = s(&d, "url");
-                if !crate::curseforge::cdn_ok(&url) {
-                    return Err(format!("{title}: CurseForge gave a download address that is not on forgecdn.net, so it was not fetched."));
-                }
-                url
-            }
-        };
-        api.download(&url, &temp).map_err(|e| {
-            let _ = fs::remove_file(&temp);
-            format!("{title}: {e}")
-        })?;
-        if sha1.len() == 40 {
-            let got = sha1_file(&temp)?;
-            if !got.eq_ignore_ascii_case(&sha1) {
-                let _ = fs::remove_file(&temp);
-                let site = if pick.project.starts_with(CF) { "CurseForge" } else { "Modrinth" };
-                return Err(format!("{title} downloaded damaged (SHA-1 {got}, {site} says {sha1}). Nothing was changed."));
-            }
+        // A mod that is switched off stays off at its new version.
+        let folder = if !olds.is_empty() && olds.iter().all(|j| !j.enabled) { instance.join("mods-disabled") } else { mods.clone() };
+        let target_path = folder.join(&name);
+        // Another mod's file under the same name (Sour Client's own jar, or one nobody knows) is never written over.
+        if target_path.exists() && !olds.iter().any(|j| !j.core && j.enabled == (folder == mods) && j.file.eq_ignore_ascii_case(&name)) {
+            return Err(format!("{title}: a different file named {name} is already in this profile. Remove it first."));
         }
+        let temp = folder.join(format!("{name}.part"));
+        fetch(api, pick, &name, &title, &temp)?;
         // The project at another version: its old jar(s) go to today's backup folder first.
         let keep_backup = effective_policy(instance)["backup"].as_bool().unwrap_or(true);
-        for old in olds.iter().filter(|j| !j.core) {
-            if !keep_backup {
-                fs::remove_file(&old.path).map_err(|e| {
-                    let _ = fs::remove_file(&temp);
-                    format!("{} is in use - close the game and try again ({e}).", old.file)
-                })?;
-                continue;
+        let mut moved: Vec<(PathBuf, PathBuf)> = vec![];
+        let swapped = (|| -> Result<(), String> {
+            for old in olds.iter().filter(|j| !j.core) {
+                let backups = backups_dir(instance);
+                fs::create_dir_all(&backups).map_err(|e| format!("{}: {e}", backups.display()))?;
+                let to = backups.join(&old.file);
+                fs::rename(&old.path, &to).map_err(|e| format!("{} is in use - close the game and try again ({e}).", old.file))?;
+                moved.push((old.path.clone(), to));
             }
-            let backups = backups_dir(instance);
-            fs::create_dir_all(&backups).map_err(|e| format!("{}: {e}", backups.display()))?;
-            fs::rename(&old.path, backups.join(&old.file)).map_err(|e| {
-                let _ = fs::remove_file(&temp);
-                format!("{} is in use - close the game and try again ({e}).", old.file)
-            })?;
+            fs::rename(&temp, &target_path).map_err(|e| format!("{}: {e}", target_path.display()))
+        })();
+        if let Err(e) = swapped {
+            // The new jar did not go in: the old ones go back where they were.
+            for (was, now) in &moved {
+                let _ = fs::rename(now, was);
+            }
+            let _ = fs::remove_file(&temp);
+            return Err(e);
         }
-        fs::rename(&temp, &target_path).map_err(|e| format!("{}: {e}", target_path.display()))?;
+        if !keep_backup {
+            for (_, now) in &moved {
+                let _ = fs::remove_file(now);
+            }
+        }
         let entry = known_entry(&pick.version, titles.get(&pick.project));
         let mtime = fs::metadata(&target_path).ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(0);
         let size = fs::metadata(&target_path).map(|m| m.len()).unwrap_or(0);
@@ -1333,6 +1450,170 @@ fn install(
     Ok(written)
 }
 
+// ---------------------------------------------------------------- the mods someone added to another client themselves
+
+/// "Better-Cloaks_1.0.1+1.8.9.jar" -> "bettercloaks": how two builds of a jar no catalogue knows are matched.
+fn file_key(file: &str) -> String {
+    let name = file.rsplit('/').next().unwrap_or(file);
+    let cut = name.char_indices().zip(name.chars().skip(1)).find(|((_, a), b)| matches!(a, '-' | '_' | '+') && b.is_ascii_digit()).map(|((i, _), _)| i);
+    name_key(cut.map_or_else(|| title_from_file(name), |i| name[..i].to_string()).as_str())
+}
+
+/// What a client's own packs put in a mods folder: project ids, SHA-1s and `file_key`s, read from the `.mrpack` files in
+/// `packs` whose name `is_own`. None = no pack could be read, so its mods cannot be told from added ones.
+fn pack_mods(packs: &Path, is_own: &dyn Fn(&str) -> bool) -> Option<HashSet<String>> {
+    let mut own = HashSet::new();
+    for e in fs::read_dir(packs).ok()?.flatten() {
+        if !is_own(&e.file_name().to_string_lossy()) {
+            continue;
+        }
+        let index = fs::File::open(e.path()).ok().and_then(|f| zip::ZipArchive::new(f).ok()).and_then(|mut z| {
+            let mut text = String::new();
+            std::io::Read::read_to_string(&mut z.by_name("modrinth.index.json").ok()?, &mut text).ok()?;
+            serde_json::from_str::<Value>(&text).ok()
+        });
+        for f in index.iter().flat_map(|i| i["files"].as_array().into_iter().flatten()) {
+            own.insert(s(&f["hashes"], "sha1").to_lowercase());
+            own.insert(file_key(&s(f, "path")));
+            own.extend(f["downloads"].as_array().into_iter().flatten().filter_map(|u| u.as_str()?.split("cdn.modrinth.com/data/").nth(1)?.split('/').next().map(str::to_string)));
+        }
+    }
+    own.remove("");
+    (!own.is_empty()).then_some(own)
+}
+
+/// The mods in `m` that `client` put there itself, as in `pack_mods`.
+fn client_own(client: &str, m: &crate::imports::ModDir) -> Result<HashSet<String>, String> {
+    let up = |n: usize| m.dir.ancestors().nth(n).unwrap_or(&m.dir).to_path_buf();
+    let own = match client {
+        "OneClient" => pack_mods(&up(3).join("metadata/caches/bundles/bundles"), &|f| f.contains(&format!("-{}-", m.version))),
+        "Lunar" => {
+            // profiles/<profile>/mods/fabric-<version>, its pack beside `mods`; no pack = Lunar put nothing in
+            let is_own = |f: &str| f.ends_with(".mrpack") && (f.contains(&format!("-{}-{}.", m.loader, m.version)) || f == "base-modpack.mrpack");
+            let any = fs::read_dir(up(2)).into_iter().flatten().flatten().any(|e| is_own(&e.file_name().to_string_lossy()));
+            if any { pack_mods(&up(2), &is_own) } else { Some(HashSet::new()) }
+        }
+        "Dawn" => fs::read_to_string(up(2).join("dawn-managed-client-mods.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| {
+            Some(v["mods"].as_array()?.iter().flat_map(|f| [s(f, "sha1").to_lowercase(), file_key(&s(f, "fileName"))]).filter(|k| !k.is_empty()).collect())
+        }),
+        _ => Some(HashSet::new()),
+    };
+    own.ok_or_else(|| format!("{client}’s own mod list couldn’t be read."))
+}
+
+/// A jar no catalogue knows, in a folder that doesn't say what it is for: only copied when the jar itself names this version.
+/// Other clients' own jars never are.
+fn made_for(path: &Path, target: &crate::modrinth::Target) -> bool {
+    let read = |name: &str| -> Option<Value> {
+        let mut z = zip::ZipArchive::new(fs::File::open(path).ok()?).ok()?;
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut z.by_name(name).ok()?, &mut text).ok()?;
+        serde_json::from_str(&text).ok()
+    };
+    let (ids, fits) = if target.loader == "fabric" {
+        let Some(v) = read("fabric.mod.json") else { return false };
+        let on = &v["depends"]["minecraft"];
+        let names = |x: &Value| x.as_str().is_some_and(|x| x.trim_start_matches(['=', '~']) == target.game_version);
+        (vec![s(&v, "id")], names(on) || on.as_array().is_some_and(|a| a.iter().any(names)))
+    } else {
+        let Some(v) = read("mcmod.info") else { return false };
+        let list = if v.is_array() { v } else { v["modList"].clone() };
+        let list = list.as_array().cloned().unwrap_or_default();
+        (list.iter().map(|m| s(m, "modid")).collect(), list.iter().any(|m| s(m, "mcversion") == target.game_version))
+    };
+    fits && !ids.iter().any(|i| ["sourclient", "feather", "featheropt", "labymod", "optifine"].contains(&i.to_lowercase().as_str()))
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Extras {
+    pub added: Vec<String>,
+    /// "Title: why"
+    pub left: Vec<String>,
+    /// Mods Sour Client comes with.
+    pub had: Vec<String>,
+}
+
+/// Bring the mods someone added to `client` into the new profile, from the folders in `from`. Those are only read.
+pub(crate) fn import_extra(app: &AppHandle, profile_id: &str, client_name: &str, from: &[crate::imports::ModDir]) -> Result<Extras, String> {
+    let state = app.state::<StateHub>().get(&[]).unwrap_or(Value::Null);
+    let profile = find_profile(&state, profile_id)?;
+    let (instance, target) = (instance_dir(&state, profile), crate::modrinth::profile_target(&state, profile_id)?);
+    let client = client()?;
+    let api = Modrinth { client: &client, cf: crate::curseforge::Link::for_app(app) };
+    let ours = bundled_projects(&state, &target.game_version, &target.loader);
+    let _one = INSTALL.lock().unwrap_or_else(|p| p.into_inner());
+    let had_own = !crate::java189::own_mods(&instance).is_empty();
+    let bundled = bundled(&state, profile);
+    let mut done = Ok(Extras::default());
+    for m in from {
+        match (import_extra_with(&api, &instance, &bundled, &ours, &target, client_name, m), &mut done) {
+            (Ok(x), Ok(all)) => {
+                all.added.extend(x.added);
+                all.left.extend(x.left);
+                all.had.extend(x.had);
+            }
+            (Err(e), _) => {
+                done = Err(e);
+                break;
+            }
+            _ => {}
+        }
+    }
+    if let Some(notice) = crate::java189::moved_notice(profile, &instance, had_own) {
+        app.state::<crate::PushQueue>().push(app, notice);
+    }
+    done
+}
+
+fn import_extra_with(api: &dyn Api, instance: &Path, bundled: &[Bundled], ours: &HashMap<String, String>, target: &crate::modrinth::Target, client: &str, from: &crate::imports::ModDir) -> Result<Extras, String> {
+    let Extras { mut added, mut left, mut had } = Extras::default();
+    let jars = scan_dirs(&[(from.dir.clone(), true)], &HashSet::new());
+    if jars.is_empty() {
+        return Ok(Extras { added, left, had });
+    }
+    let own = client_own(client, from)?;
+    let mut index = json!({ "files": {}, "known": {} });
+    let hashes = hashes(&jars, &mut index);
+    let jars: Vec<Jar> = jars.into_iter().filter(|j| !own.contains(&file_key(&j.file)) && hashes.get(&j.file).is_some_and(|h| !own.contains(h))).collect();
+    identify(api, &jars, &hashes, &mut index);
+    let same = target.loader == from.loader && target.game_version == from.version;
+    let mut unknown = vec![];
+    // Known mods first: they bring their libraries, and a jar no catalogue knows is then only copied when it is missing.
+    for j in &jars {
+        let k = &index["known"][&hashes[&j.file]];
+        let (id, title) = (s(k, "id"), s(k, "title"));
+        let title = if title.is_empty() { title_from_file(&j.file) } else { title };
+        if k.is_null() {
+            left.push(format!("{title}: couldn’t be looked up. Check your connection."));
+        } else if !catalogued(k) {
+            unknown.push(j);
+        } else if own.contains(&id) {
+            continue;
+        } else if ours.contains_key(&id) {
+            had.push(title);
+        } else {
+            let exact = Some(s(k, "versionId")).filter(|v| same && !v.is_empty());
+            let done = install(api, instance, bundled, target, &id, exact.as_deref(), &|_, _, _| {});
+            match done {
+                Ok(_) => added.push(title),
+                Err(e) => left.push(format!("{title}: {}", readable(e))),
+            }
+        }
+    }
+    for j in unknown {
+        let to = instance.join("mods").join(&j.file);
+        if !same && !(from.version.is_empty() && made_for(&j.path, target)) {
+            left.push(format!("{}: isn’t on Modrinth or CurseForge, and it may not work with this version.", title_from_file(&j.file)));
+        } else if !to.exists() {
+            match fs::create_dir_all(instance.join("mods")).and_then(|_| fs::copy(&j.path, &to)) {
+                Ok(_) => added.push(title_from_file(&j.file)),
+                Err(e) => left.push(format!("{}: {e}", title_from_file(&j.file))),
+            }
+        }
+    }
+    Ok(Extras { added, left, had })
+}
+
 // ---------------------------------------------------------------- updates, rollback, pins
 
 /// Pins are kept by project id when the jar is known (so they survive the file name changing), else by file name.
@@ -1342,7 +1623,7 @@ fn is_pinned(index: &Value, file: &str, project: &str) -> bool {
 
 fn pin(instance: &Path, key: &str, pinned: bool) -> Result<(), String> {
     let jars = scan(instance);
-    let jar = jars.iter().find(|j| j.file == key && !j.core).ok_or_else(|| format!("{key} is not a mod that can be pinned."))?;
+    let jar = jars.iter().find(|j| j.file == key && !j.core).ok_or_else(|| format!("{key} isn’t a mod that can be pinned."))?;
     let mut index = load_index(instance);
     let hashes = hashes(std::slice::from_ref(jar), &mut index);
     let project = hashes.get(&jar.file).map(|h| s(&index["known"][h], "id")).unwrap_or_default();
@@ -1571,7 +1852,7 @@ fn apply_policy(into: &mut Map<String, Value>, request: &Value, clearable: bool)
             ("fix" | "backup", Value::Bool(_)) => {
                 into.insert(key.into(), v.clone());
             }
-            _ => return Err(format!("mods.policy.set: {key} cannot be {v}.")),
+            _ => return Err(format!("mods.policy.set: {key} can’t be {v}.")),
         }
     }
     Ok(())
@@ -1629,14 +1910,40 @@ pub fn play_pass(app: &AppHandle, ask: &Value) -> Vec<String> {
     };
     let api = Modrinth { client: &client, cf: crate::curseforge::Link::for_app(app) };
     let _one = INSTALL.lock().unwrap_or_else(|p| p.into_inner());
-    let (lines, pushes) = pass(&api, &instance, &bundled(&state, &profile), &target, &s(&profile, "id"));
+    let (mut lines, pushes) = pass(&api, &instance, &bundled(&state, &profile), &target, &s(&profile, "id"));
     for p in pushes {
         push(p);
     }
     let mut rows = list(&api, &instance, &bundled(&state, &profile));
     localize_icons(&api, &mut rows, &icons_dir());
+    let titles = new_optimization_mods(&instance, &rows);
     push(json!({ "type": "mods.installed", "profileId": s(&profile, "id"), "rows": rows }));
+    if !titles.is_empty() {
+        lines.push(format!("Mods: optimization mods the player added: {}.", titles.join(", ")));
+        push(json!({ "type": "mods.optimization", "profileId": s(&profile, "id"), "titles": titles }));
+    }
     lines
+}
+
+/// The player's switched-on optimization mods this profile was not warned about yet, now marked as warned.
+fn new_optimization_mods(instance: &Path, rows: &[Value]) -> Vec<String> {
+    let mut index = load_index(instance);
+    let warned = obj(&mut index, "optimizationWarned");
+    let mut titles = vec![];
+    for r in rows.iter().filter(|r| r["optimization"] == true && r["enabled"] == true) {
+        if warned.insert(s(r, "id"), Value::from(true)).is_none() {
+            titles.push(s(r, "title"));
+        }
+    }
+    if !titles.is_empty() {
+        save_index(instance, &index);
+    }
+    titles
+}
+
+/// Modrinth files these mods under `optimization`, CurseForge under `Performance`.
+fn is_optimization(project: &Value) -> bool {
+    project["categories"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|c| c == "optimization" || c == "Performance")
 }
 
 /// The pass itself (testable): log lines, and the pushes to send.
@@ -1654,7 +1961,7 @@ fn pass(api: &dyn Api, instance: &Path, bundled: &[Bundled], target: &crate::mod
     match policy["updates"].as_str().unwrap_or("auto") {
         "off" => {}
         mode => match check_updates(api, instance, target, bundled) {
-            Err(e) => lines.push(format!("Mods: could not check for updates ({e}).")),
+            Err(e) => lines.push(format!("Mods: couldn’t check for updates ({e}).")),
             Ok(found) if found.is_empty() => {}
             Ok(found) if mode == "ask" => {
                 lines.push(format!("Mods: {} update(s) waiting for the player.", found.len()));
@@ -1665,7 +1972,7 @@ fn pass(api: &dyn Api, instance: &Path, bundled: &[Bundled], target: &crate::mod
                 for f in &found {
                     let error = failed.iter().find(|x| x["key"] == f["key"]).map(|x| s(x, "error"));
                     match error {
-                        Some(e) => lines.push(format!("Mods: could not update {} ({e}).", s(f, "key"))),
+                        Some(e) => lines.push(format!("Mods: couldn’t update {} ({e}).", s(f, "key"))),
                         None => {
                             lines.push(format!("Mods: updated {} {} -> {}.", s(f, "key"), s(f, "from"), s(f, "to")));
                             items.push(json!({ "title": title_from_file(&s(f, "key")), "detail": format!("Updated {} to {}.", s(f, "from"), s(f, "to")), "kind": "update", "ops": [] }));
@@ -1725,7 +2032,7 @@ fn fix(api: &dyn Api, instance: &Path, bundled: &[Bundled], target: &crate::modr
                     lines.push(format!("Mods: {} was in the folder twice; kept {}.", s(k, "title"), s(&keep.1, "version")));
                     items.push(json!({ "title": s(k, "title"), "detail": format!("Two copies were installed. Kept {}, moved {} to Backups.", s(&keep.1, "version"), s(k, "version")), "kind": "duplicate", "ops": [op(&j.path, &to)] }));
                 }
-                Err(e) => lines.push(format!("Mods: could not remove the second copy of {} ({e}).", s(k, "title"))),
+                Err(e) => lines.push(format!("Mods: couldn’t remove the second copy of {} ({e}).", s(k, "title"))),
             }
         }
     }
@@ -1738,7 +2045,7 @@ fn fix(api: &dyn Api, instance: &Path, bundled: &[Bundled], target: &crate::modr
         match api.get(&format!("{API}/versions?ids={}", enc(&Value::from(ids).to_string()))) {
             Ok(list) => versions.extend(list.as_array().into_iter().flatten().map(|v| (s(v, "id"), v.clone()))),
             Err(e) => {
-                lines.push(format!("Mods: could not check the mods against this profile ({e})."));
+                lines.push(format!("Mods: couldn’t check the mods against this profile ({e})."));
                 return items;
             }
         }
@@ -1761,9 +2068,9 @@ fn fix(api: &dyn Api, instance: &Path, bundled: &[Bundled], target: &crate::modr
         let loaders: Vec<String> = v["loaders"].as_array().into_iter().flatten().filter_map(|l| l.as_str().map(str::to_string)).collect();
         let games: Vec<String> = v["game_versions"].as_array().into_iter().flatten().filter_map(|g| g.as_str().map(str::to_string)).collect();
         let why = if !loaders.is_empty() && !loaders.iter().any(|l| l == &target.loader) {
-            Some(format!("It is made for {}, and this profile uses {}.", title_case_list(&loaders), title_case_list(std::slice::from_ref(&target.loader))))
+            Some(format!("It’s made for {}, and this profile uses {}.", title_case_list(&loaders), title_case_list(std::slice::from_ref(&target.loader))))
         } else if !games.is_empty() && !games.iter().any(|g| line_of(g) == line_of(&target.game_version)) {
-            Some(format!("It is made for Minecraft {}, and this profile is {}.", games.last().cloned().unwrap_or_default(), target.game_version))
+            Some(format!("It’s made for Minecraft {}, and this profile is {}.", games.last().cloned().unwrap_or_default(), target.game_version))
         } else {
             None
         };
@@ -1774,7 +2081,7 @@ fn fix(api: &dyn Api, instance: &Path, bundled: &[Bundled], target: &crate::modr
                 lines.push(format!("Mods: turned off {} - {why}", s(k, "title")));
                 items.push(json!({ "title": s(k, "title"), "detail": format!("Turned off. {why}"), "kind": "wrong-version", "ops": [op(&j.path, &to)] }));
             }
-            Err(e) => lines.push(format!("Mods: could not turn off {} ({e}).", s(k, "title"))),
+            Err(e) => lines.push(format!("Mods: couldn’t turn off {} ({e}).", s(k, "title"))),
         }
     }
 
@@ -1799,7 +2106,7 @@ fn fix(api: &dyn Api, instance: &Path, bundled: &[Bundled], target: &crate::modr
                     lines.push(format!("Mods: turned {} back on - {by} needs it.", s(k, "title")));
                     items.push(json!({ "title": s(k, "title"), "detail": format!("Turned back on: {by} needs it."), "kind": "dependency", "ops": [op(&j.path, &to)] }));
                 }
-                Err(e) => lines.push(format!("Mods: could not turn {} back on ({e}).", s(k, "title"))),
+                Err(e) => lines.push(format!("Mods: couldn’t turn {} back on ({e}).", s(k, "title"))),
             }
             continue;
         }
@@ -1810,7 +2117,7 @@ fn fix(api: &dyn Api, instance: &Path, bundled: &[Bundled], target: &crate::modr
                 lines.push(format!("Mods: installed {names} - {by} needs it."));
                 items.push(json!({ "title": names, "detail": format!("Installed: {by} needs it."), "kind": "dependency", "ops": ops }));
             }
-            Err(e) => lines.push(format!("Mods: {by} needs a mod that could not be installed ({}).", readable(e))),
+            Err(e) => lines.push(format!("Mods: {by} needs a mod that couldn’t be installed ({}).", readable(e))),
         }
     }
     items
@@ -1842,7 +2149,7 @@ fn repair_damaged(api: &dyn Api, instance: &Path, bundled: &[Bundled], target: &
             }
             Err(e) => {
                 let _ = fs::rename(&moved, &j.path);
-                lines.push(format!("Mods: {title} looks damaged and could not be downloaded again ({e})."));
+                lines.push(format!("Mods: {title} looks damaged and couldn’t be downloaded again ({e})."));
             }
         }
     }
@@ -1974,7 +2281,7 @@ fn crash_fix(api: &dyn Api, instance: &Path, bundled: &[Bundled], target: &crate
                     lines.push(format!("Mods: {title} crashed the game last time; updated it to {to}."));
                     return vec![json!({ "title": title, "detail": format!("It crashed the game last time. Version {to} is newer, so it was updated."), "kind": "crash", "ops": ops })];
                 }
-                Err(e) => lines.push(format!("Mods: {title} crashed the game last time and could not be updated ({e}).")),
+                Err(e) => lines.push(format!("Mods: {title} crashed the game last time and couldn’t be updated ({e}).")),
             }
         }
     }
@@ -1984,7 +2291,7 @@ fn crash_fix(api: &dyn Api, instance: &Path, bundled: &[Bundled], target: &crate
             vec![json!({ "title": title, "detail": "It crashed the game last time and has no newer version for this profile. It was disabled.", "kind": "crash", "ops": [op(&jar.path, &to)] })]
         }
         Err(e) => {
-            lines.push(format!("Mods: {title} crashed the game last time and could not be turned off ({e})."));
+            lines.push(format!("Mods: {title} crashed the game last time and couldn’t be turned off ({e})."));
             vec![]
         }
     }
@@ -2054,7 +2361,7 @@ fn undo_fixes(instance: &Path) -> Result<usize, String> {
         }
     }
     if !errors.is_empty() {
-        return Err(format!("Some fixes could not be put back: {}", errors.join("; ")));
+        return Err(format!("Some fixes couldn’t be put back: {}", errors.join("; ")));
     }
     index["fixReport"] = Value::Null;
     save_index(instance, &index);
@@ -2221,6 +2528,122 @@ mod tests {
     }
 
     /// extra (needs api, which needs lib), api already present as a hand-dropped jar.
+    /// OneClient: only what the player added comes across, whichever build of its own mods is in the folder.
+    #[test]
+    fn oneclient_extra_mods() {
+        assert_eq!(file_key("mods/Better-Cloaks_1.0.1+1.8.9.jar"), "bettercloaks");
+        assert_eq!(file_key("autotext-0.1.3+1.8.9.jar"), file_key("autotext-0.1.1+1.21.11.jar"));
+        let dir = std::env::temp_dir().join(format!("sour-oneclient-extra-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let (base, bundles) = (dir.join("oc"), dir.join("oc/metadata/caches/bundles/bundles"));
+        fs::create_dir_all(&bundles).unwrap();
+        let mut api = fake();
+        let e1 = version("extra", "E1", "1.0", "2026-03-01", "release", json!([{ "project_id": "api", "dependency_type": "required" }]), b"extra-1.0");
+        api.gets.push((format!("{API}/version/E1"), e1));
+        let target = crate::modrinth::Target { game_version: "1.21.11".into(), loader: "fabric".into() };
+        let from = |v: &str| crate::imports::ModDir { dir: base.join(format!("clusters/{v} Fabric/mods")), version: v.into(), loader: "fabric".into(), profile: String::new() };
+        let run = |inst: &str, version: &str| import_extra_with(&api, &dir.join(inst), &[], &HashMap::new(), &target, "OneClient", &from(version)).map(|x| (x.added, x.left));
+        assert_eq!(run("none", "1.21.11").unwrap(), (vec![], vec![]), "no OneClient version, nothing to do");
+        for v in ["1.21.11", "1.8.9"] {
+            let mods = base.join(format!("clusters/{v} Fabric/mods"));
+            fs::create_dir_all(&mods).unwrap();
+            // theirs by project id, theirs by name at an older build, theirs by hash, added from Modrinth, added by hand, off
+            for (f, b) in [("lib-1.0.jar", "lib-1"), ("autotext-0.1.1+x.jar", "old build"), ("renamed.jar", "same bytes"), ("extra-1.0.jar", "extra-1.0"), ("mine-1.jar", "mine"), ("off-1.jar.disabled", "off")] {
+                fs::write(mods.join(f), b).unwrap();
+            }
+        }
+        assert!(run("early", "1.21.11").is_err(), "without its bundle list nothing is guessed");
+        for v in ["1.21.11", "1.8.9"] {
+            let mut z = zip::ZipWriter::new(fs::File::create(bundles.join(format!("qol-{v}-fabric.mrpack"))).unwrap());
+            z.start_file("modrinth.index.json", zip::write::SimpleFileOptions::default()).unwrap();
+            let files = json!({ "files": [
+                { "path": "mods/library.jar", "hashes": { "sha1": "0" }, "downloads": ["https://cdn.modrinth.com/data/lib/versions/L9/library.jar"] },
+                { "path": "mods/autotext-0.1.3+x.jar", "hashes": { "sha1": "1" }, "downloads": ["https://github.com/x/autotext-0.1.3.jar"] },
+                { "path": "mods/other.jar", "hashes": { "sha1": sha1_bytes(b"same bytes") }, "downloads": [] },
+            ] });
+            std::io::Write::write_all(&mut z, files.to_string().as_bytes()).unwrap();
+            z.finish().unwrap();
+        }
+        let (added, left) = run("made", "1.21.11").unwrap();
+        assert_eq!((added, left), (vec!["Extra".to_string(), "mine-1".to_string()], vec![]));
+        let names: Vec<String> = scan(&dir.join("made")).into_iter().map(|j| j.file).collect();
+        assert!(names.contains(&"mine-1.jar".to_string()) && names.iter().any(|n| n.starts_with("extra")) && !names.iter().any(|n| n.starts_with("autotext") || n == "renamed.jar"), "{names:?}");
+        let (added, left) = run("older", "1.8.9").unwrap();
+        assert_eq!(added, ["Extra"], "the same mod, in the build made for the profile");
+        assert!(left.len() == 1 && left[0].starts_with("mine-1:"), "{left:?}");
+        assert!(base.join("clusters/1.8.9 Fabric/mods/extra-1.0.jar").is_file(), "their folder is only read");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The other clients: each one's folder is found, its own mods stay behind, unknown jars only come when they fit.
+    #[test]
+    fn other_clients_extra_mods() {
+        use crate::imports::{mod_dirs, Source};
+        let home = std::env::temp_dir().join(format!("sour-clients-extra-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        let put = |p: &str, b: &[u8]| {
+            let f = home.join(p);
+            fs::create_dir_all(f.parent().unwrap()).unwrap();
+            fs::write(f, b).unwrap();
+        };
+        let jar = |name: &str, text: Value| {
+            let mut z = zip::ZipWriter::new(std::io::Cursor::new(vec![]));
+            z.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            std::io::Write::write_all(&mut z, text.to_string().as_bytes()).unwrap();
+            z.finish().unwrap().into_inner()
+        };
+        let mc = home.join("mc");
+        let lunar = ".lunarclient/profiles/1.21/mods/fabric-1.21.11";
+        put(&format!("{lunar}/extra-1.0.jar"), b"extra-1.0");
+        put(&format!("{lunar}/lib-1.0.jar"), b"lib-1");
+        put(&format!("{lunar}/mine-1.jar"), b"mine");
+        put(".lunarclient/profiles/1.21/lunar-modpack-fabric-1.21.11.mrpack", &jar("modrinth.index.json", json!({ "files": [{ "path": "mods/lib.jar", "hashes": { "sha1": sha1_bytes(b"lib-1") }, "downloads": [] }] })));
+        put(".feather/user-mods/1.21.11-fabric/extra-1.0.jar", b"extra-1.0");
+        put("dawn/profiles/p/profile.json", json!({ "profile": { "id": "p", "minecraftVersion": "1.21.11", "loader": { "kind": "Fabric" } } }).to_string().as_bytes());
+        put("dawn/profiles/p/private-game-content/mods/extra-1.0.jar", b"extra-1.0");
+        put("dawn/profiles/p/private-game-content/mods/feather-1.jar", b"theirs");
+        put("mc/mods/extra-1.0.jar", b"extra-1.0");
+        put("mc/mods/fits.jar", &jar("fabric.mod.json", json!({ "id": "fits", "depends": { "minecraft": "1.21.11" } })));
+        put("mc/mods/other.jar", &jar("fabric.mod.json", json!({ "id": "other", "depends": { "minecraft": "1.20.1" } })));
+        put("mc/mods/feather.jar", &jar("fabric.mod.json", json!({ "id": "feather", "depends": { "minecraft": "1.21.11" } })));
+        let mut api = fake();
+        api.gets.push((format!("{API}/version/E1"), version("extra", "E1", "1.0", "2026-03-01", "release", json!([]), b"extra-1.0")));
+        let target = crate::modrinth::Target { game_version: "1.21.11".into(), loader: "fabric".into() };
+        let run = |client: &str, ours: &HashMap<String, String>, inst: &str| {
+            let base = (client == "Dawn").then(|| home.join("dawn"));
+            let dirs = mod_dirs(&Source { client: client.into(), root: Some(mc.clone()), base }, &home);
+            assert_eq!(dirs.len(), 1, "{client}: {dirs:?}");
+            import_extra_with(&api, &home.join(inst), &[], ours, &target, client, &dirs[0])
+        };
+        let none = HashMap::new();
+        let names = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(run("Lunar", &none, "i1").unwrap(), Extras { added: names(&["Extra", "mine-1"]), ..Default::default() });
+        assert_eq!(run("Feather", &none, "i2").unwrap().added, ["Extra"]);
+        assert!(run("Dawn", &none, "i3").is_err(), "without Dawn's own list nothing is guessed");
+        put("dawn/profiles/p/dawn-managed-client-mods.json", json!({ "mods": [{ "fileName": "feather-1.jar", "sha1": "0" }] }).to_string().as_bytes());
+        assert_eq!(run("Dawn", &none, "i3").unwrap(), Extras { added: names(&["Extra"]), ..Default::default() });
+        let v = run("Vanilla", &none, "i4").unwrap();
+        assert_eq!((v.added, v.left.len()), (names(&["Extra", "fits"]), 2), "{:?}", v.left);
+        let v = run("Vanilla", &HashMap::from([("extra".to_string(), "Extra".to_string())]), "i5").unwrap();
+        assert_eq!(v.had, ["Extra"], "what Sour Client has already is named, not dropped");
+        assert!(mod_dirs(&Source::new("Badlion", Some(mc.clone())), &home).is_empty());
+        fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// This PC's real OneClient, read only, with Modrinth answering: `cargo test real_oneclient -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn real_oneclient_extras() {
+        let base = PathBuf::from(std::env::var("APPDATA").unwrap()).join("Polyfrost/OneClient");
+        let client = client().unwrap();
+        let api = Modrinth { client: &client, cf: crate::curseforge::Link::none() };
+        let dir = std::env::temp_dir().join(format!("sour-oneclient-real-{}", std::process::id()));
+        let target = crate::modrinth::Target { game_version: "1.8.9".into(), loader: "forge".into() };
+        let from = crate::imports::ModDir { dir: base.join("clusters/1.8.9 Fabric/mods"), version: "1.8.9".into(), loader: "fabric".into(), profile: String::new() };
+        println!("{:#?}", import_extra_with(&api, &dir, &[], &HashMap::new(), &target, "OneClient", &from));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     fn fake() -> Fake {
         let lib1 = version("lib", "L1", "1.0", "2026-01-01", "release", json!([]), b"lib-1");
         let api1 = version("api", "A1", "2.0", "2026-02-01", "release", json!([{ "project_id": "lib", "dependency_type": "required" }]), b"api-2");
@@ -2272,6 +2695,31 @@ mod tests {
         assert_eq!((extra["source"].as_str(), extra["title"].as_str(), extra["author"].as_str()), (Some("modrinth"), Some("Extra"), Some("ann")));
         let api = rows.iter().find(|r| r["file"] == "my-api.jar").unwrap();
         assert_eq!((api["id"].as_str(), api["version"].as_str()), (Some("api"), Some("2.0")));
+        cleanup(&inst);
+    }
+
+    #[test]
+    fn an_added_optimization_mod_is_warned_about_once() {
+        let inst = temp_instance("optim");
+        fs::write(inst.join("mods").join("my-api.jar"), b"api-2").unwrap();
+        fs::write(inst.join("mods").join("my-lib.jar"), b"lib-1").unwrap();
+        let mut f = fake();
+        for (url, list) in f.gets.iter_mut().filter(|(u, _)| u.ends_with("/projects")) {
+            assert!(url.starts_with(API));
+            list[1]["categories"] = json!(["fabric", "optimization"]);
+        }
+        // An index from before this field existed is filled in on the next list.
+        list(&f, &inst, &[]);
+        let mut index = load_index(&inst);
+        for (_, k) in obj(&mut index, "known").iter_mut() {
+            k.as_object_mut().unwrap().remove("optimization");
+        }
+        save_index(&inst, &index);
+        let rows = list(&f, &inst, &[]);
+        let flag = |file: &str| rows.iter().find(|r| r["file"] == file).unwrap()["optimization"].clone();
+        assert_eq!((flag("my-api.jar"), flag("my-lib.jar")), (json!(true), json!(false)));
+        assert_eq!(new_optimization_mods(&inst, &rows), vec!["Api"]);
+        assert!(new_optimization_mods(&inst, &rows).is_empty(), "said once");
         cleanup(&inst);
     }
 
@@ -2433,6 +2881,34 @@ mod tests {
         // An unknown key reports, others still go.
         let (_, failed) = update(&f, &inst, &[], &target(), Some(&["nope.jar".to_string()]), &|_, _, _| {});
         assert_eq!(failed[0]["key"], "nope.jar");
+        cleanup(&inst);
+    }
+
+    #[test]
+    fn an_update_keeps_a_switched_off_mod_off_and_never_writes_over_another_file() {
+        let inst = temp_instance("update-safe");
+        fs::create_dir_all(inst.join("mods-disabled")).unwrap();
+        fs::write(inst.join("mods-disabled/extra-0.9.jar"), b"extra-0.9").unwrap();
+        fs::write(inst.join("mods/lib-1.0.jar"), b"the player's own").unwrap();
+        let mut f = fake();
+        let e1 = version("extra", "E1", "1.0", "2026-03-01", "release", json!([]), b"extra-1.0");
+        f.updates = json!({ sha1_bytes(b"extra-0.9"): e1 });
+        f.gets.insert(0, (format!("{API}/version/E1"), e1));
+        // Only the mod with a known source is offered an update.
+        assert_eq!(check_updates(&f, &inst, &target(), &[]).unwrap().len(), 1);
+        // A damaged download leaves the old jar where it was.
+        let good = f.files.insert("https://cdn/E1".into(), b"half".to_vec()).unwrap();
+        let (written, failed) = update(&f, &inst, &[], &target(), None, &|_, _, _| {});
+        assert_eq!((written.len(), failed.len()), (0, 1));
+        assert_eq!(fs::read(inst.join("mods-disabled/extra-0.9.jar")).unwrap(), b"extra-0.9");
+        f.files.insert("https://cdn/E1".into(), good);
+        assert_eq!(update(&f, &inst, &[], &target(), None, &|_, _, _| {}).0, vec!["extra-1.0.jar"]);
+        assert!(inst.join("mods-disabled/extra-1.0.jar").is_file() && !inst.join("mods/extra-1.0.jar").exists());
+        assert!(backups_dir(&inst).join("extra-0.9.jar").is_file());
+        // lib's file has the name of a jar the player put there: refused, theirs untouched.
+        let e = install(&f, &inst, &[], &target(), "lib", None, &|_, _, _| {}).unwrap_err();
+        assert!(e.contains("a different file named"), "{e}");
+        assert_eq!(fs::read(inst.join("mods/lib-1.0.jar")).unwrap(), b"the player's own");
         cleanup(&inst);
     }
 
@@ -2606,10 +3082,53 @@ mod tests {
 
     #[test]
     fn file_names_stay_one_segment() {
-        assert!(safe_file_name("a.jar").is_ok());
-        for bad in ["../a.jar", "a/b.jar", "c:\\a.jar", "a.zip", ""] {
-            assert!(safe_file_name(bad).is_err(), "{bad}");
+        assert!(safe_file_name("a.jar", ".jar").is_ok() && safe_file_name("§6Pack v1.2 !.ZIP", ".zip").is_ok() && safe_file_name("Com10.zip", ".zip").is_ok());
+        for bad in ["../a.jar", "a/b.jar", "c:\\a.jar", "a.zip", "", ".jar", "a.jar:x.jar", "nul.jar", "COM1.x.jar", "lpt\u{b9}.jar", "conout$.jar", "a\n.jar", "a?.jar"] {
+            assert!(safe_file_name(bad, ".jar").is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_pack_installs_checked_and_never_replaces_or_leaves_the_folder() {
+        let inst = temp_instance("packs");
+        let pack = |note: &str| {
+            let mut z = zip::ZipWriter::new(std::io::Cursor::new(vec![]));
+            z.start_file("pack.mcmeta", zip::write::SimpleFileOptions::default()).unwrap();
+            std::io::Write::write_all(&mut z, note.as_bytes()).unwrap();
+            z.finish().unwrap().into_inner()
+        };
+        let good = pack("{}");
+        let made = |name: &str, bytes: &[u8]| {
+            let mut v = version("faith", "P1", "3", "2026-01-01", "release", json!([]), bytes);
+            v["loaders"] = json!(["minecraft"]);
+            v["files"][0]["filename"] = json!(name);
+            v
+        };
+        let with = |name: &str, listed: &[u8], sent: &[u8]| {
+            let mut f = empty_modrinth();
+            f.gets.push((format!("{API}/project/faith/version"), json!([made(name, listed)])));
+            f.files.insert("https://cdn/P1".into(), sent.to_vec());
+            f
+        };
+        let t = crate::modrinth::Target { game_version: "1.21.11".into(), loader: "minecraft".into() };
+        let dir = inst.join("resourcepacks");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("Faith.zip"), b"the player's own").unwrap();
+        let f = with("Faith.zip", &good, &good);
+        assert_eq!(install_pack(&f, &inst, &t, "faith", None).unwrap(), "Faith (2).zip");
+        assert_eq!(fs::read(dir.join("Faith.zip")).unwrap(), b"the player's own");
+        assert_eq!(installed_packs(&inst).get("faith").map(String::as_str), Some("3"));
+        // Asked again: found by its hash, not downloaded twice.
+        assert_eq!(install_pack(&f, &inst, &t, "faith", None).unwrap(), "Faith (2).zip");
+        assert_eq!(f.calls.lock().unwrap().iter().filter(|c| c.starts_with("DL")).count(), 1);
+        // A path in the name, damaged bytes and a zip that is no pack all leave the folder as it was.
+        assert!(install_pack(&with("..\\..\\evil.zip", &good, &good), &inst, &t, "faith", None).is_err());
+        assert!(install_pack(&with("B.zip", &good, b"half"), &inst, &t, "faith", None).unwrap_err().contains("damaged"));
+        assert!(install_pack(&with("C.zip", b"no zip", b"no zip"), &inst, &t, "faith", None).unwrap_err().contains("isn’t a resource pack"));
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+        fs::remove_file(dir.join("Faith (2).zip")).unwrap();
+        assert!(installed_packs(&inst).is_empty(), "a deleted pack is no longer ticked");
+        cleanup(&inst);
     }
 
     /// Opt-in: SOUR_LIVE_MODRINTH=1 identifies a real jar's hash (Sodium 0.8.14 for 1.21.11 if present).
@@ -2772,7 +3291,7 @@ mod tests {
         seed_modrinth(&inst, "lib-mr.jar", b"lib-mr", "LIBmr", "Lib CF");
         seed_modrinth(&inst, "jei-mr.jar", b"jei-mr", "JEImr", "Just-Enough (Fabric)");
         let added = install(&f, &inst, &[], &target(), "cf:100", None, &|_, _, _| {}).unwrap();
-        assert_eq!(added, vec!["cf100-2.0.jar".to_string()], "Modrinth's Lib CF stands in for the dependency");
+        assert_eq!(added, vec!["cf100-2.0.jar".to_string()], "Modrinth’s Lib CF stands in for the dependency");
         assert!(inst.join("mods/lib-mr.jar").exists());
         assert!(!inst.join("mods/jei-mr.jar").exists() && backups_dir(&inst).join("jei-mr.jar").exists(), "the Modrinth copy went to Backups");
         // Search: a hit from the other catalogue reads as installed, by title.
@@ -2807,6 +3326,11 @@ mod tests {
         let e = install(&f, &inst, &[], &target(), "cf:200", None, &|_, _, _| {}).unwrap_err();
         assert!(e.contains("CurseForge says"), "{e}");
         assert_eq!(fs::read_dir(inst.join("mods")).unwrap().count(), 0, "nothing written, no .part left");
+        // No SHA-1 listed: CurseForge's fingerprint decides, and a file with neither is refused.
+        f.gets[5].1["versions"][0]["hashes"] = json!({});
+        assert!(install(&f, &inst, &[], &target(), "cf:200", None, &|_, _, _| {}).is_err());
+        f.gets[2].1["fingerprint"] = json!(crate::curseforge::fingerprint(b"tampered"));
+        assert_eq!(install(&f, &inst, &[], &target(), "cf:200", None, &|_, _, _| {}).unwrap(), vec!["cf200-1.0.jar"]);
         cleanup(&inst);
     }
 
