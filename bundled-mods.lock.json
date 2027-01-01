@@ -1,26 +1,26 @@
 {
-    "version":  "1.2.16",
+    "version":  "1.2.17",
     "note":  "The mod jars this launcher release ships. Plain Java: open any of them in a decompiler to read the code.",
     "files":  [
                   {
                       "path":  "sour-fabric-1.21.11/core/SourClient-1.21.11.jar",
-                      "sha256":  "8bb9487728dd465ae136da31ed13941cd9aeee5638d61118f822bd42ca5e0d7c",
-                      "url":  "https://github.com/souramaa/sourclient-launcher/releases/download/mods-1.2.16-3/sour-fabric-1.21.11__core__SourClient-1.21.11.jar"
+                      "sha256":  "b5029a95f6c3f444d8872d9e84c65a6232b51673f368310be6aac7ddfcaea2db",
+                      "url":  "https://github.com/souramaa/sourclient-launcher/releases/download/mods-1.2.17/sour-fabric-1.21.11__core__SourClient-1.21.11.jar"
                   },
                   {
                       "path":  "sour-forge-1.8.9/core/SourClient-1.8.9.jar",
-                      "sha256":  "b192ffb94301b5e2806dbd3b17379cdcf63e2ea737c93d11ab2413f2cbeaa9d2",
-                      "url":  "https://github.com/souramaa/sourclient-launcher/releases/download/mods-1.2.16-3/sour-forge-1.8.9__core__SourClient-1.8.9.jar"
+                      "sha256":  "c7d3d8772ad6f825fe554f53f6c614140024e8d92fad7c17df725cb284cbec2e",
+                      "url":  "https://github.com/souramaa/sourclient-launcher/releases/download/mods-1.2.17/sour-forge-1.8.9__core__SourClient-1.8.9.jar"
                   },
                   {
                       "path":  "sour-forge-1.8.9/modern-java/sour-modern-boot.jar",
                       "sha256":  "6f8dbaa63efa6983e7ea69730cff76dbe305a327e282bd2dcd50c7fda547abec",
-                      "url":  "https://github.com/souramaa/sourclient-launcher/releases/download/mods-1.2.16-3/sour-forge-1.8.9__modern-java__sour-modern-boot.jar"
+                      "url":  "https://github.com/souramaa/sourclient-launcher/releases/download/mods-1.2.17/sour-forge-1.8.9__modern-java__sour-modern-boot.jar"
                   },
                   {
                       "path":  "sour-forge-1.8.9/modern-java/sour-modern-java-189.jar",
                       "sha256":  "07cbc8b23368f89afbfab2ecd26c36447c32dda90c0f18e6345fd23bdc7544b0",
-                      "url":  "https://github.com/souramaa/sourclient-launcher/releases/download/mods-1.2.16-3/sour-forge-1.8.9__modern-java__sour-modern-java-189.jar"
+                      "url":  "https://github.com/souramaa/sourclient-launcher/releases/download/mods-1.2.17/sour-forge-1.8.9__modern-java__sour-modern-java-189.jar"
                   }
               ]
 }
